@@ -32,7 +32,9 @@ def configure(env):
 
 def get_doc_classes():
     return [
+        "CSSFile",
         "HTMLDocument",
+        "HTMLFile",
         "HTMLRenderTarget",
         "HTMLSurface3D",
         "HTMLTexture2D",

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CSSFile" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A CSS style sheet file.
+	</brief_description>
+	<description>
+		Resource type of [code].css[/code] files, which show in the FileSystem dock and open in the script editor with CSS syntax highlighting. Apply a style sheet by adding its path to [member HTMLDocument.css_files].
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

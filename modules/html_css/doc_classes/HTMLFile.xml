@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HTMLFile" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		An HTML source file.
+	</brief_description>
+	<description>
+		Resource type of [code].html[/code] and [code].htm[/code] files, which show in the FileSystem dock and open in the script editor with HTML syntax highlighting. Render a page by setting its path as [member HTMLDocument.html_file].
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

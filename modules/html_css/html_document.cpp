@@ -64,7 +64,8 @@ void HTMLDocument::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "css", PROPERTY_HINT_MULTILINE_TEXT), "set_css", "get_css");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "html_file", PROPERTY_HINT_FILE, "*.html,*.htm"), "set_html_file", "get_html_file");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "package_file", PROPERTY_HINT_FILE, "*.hcsrpkg"), "set_package_file", "get_package_file");
-	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "css_files"), "set_css_files", "get_css_files");
+	// A file picker for each entry, so CSSFile assets can be chosen or dropped in.
+	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "css_files", PROPERTY_HINT_TYPE_STRING, vformat("%d/%d:*.css", Variant::STRING, PROPERTY_HINT_FILE)), "set_css_files", "get_css_files");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "resource_root", PROPERTY_HINT_DIR), "set_resource_root", "get_resource_root");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "default_size", PROPERTY_HINT_RANGE, "1,16384,1,or_greater,suffix:px"), "set_default_size", "get_default_size");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "background_color"), "set_background_color", "get_background_color");

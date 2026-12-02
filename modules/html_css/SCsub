@@ -738,9 +738,12 @@ env_html_css.add_source_files(env.modules_sources, "html_document.cpp")
 env_html_css.add_source_files(env.modules_sources, "html_render_target.cpp")
 env_html_css.add_source_files(env.modules_sources, "html_render_surface.cpp")
 env_html_css.add_source_files(env.modules_sources, "html_texture.cpp")
+env_html_css.add_source_files(env.modules_sources, "html_text_files.cpp")
 env_html_css.add_source_files(env.modules_sources, "html_view.cpp")
 env_html_css.add_source_files(env.modules_sources, "html_view_output.cpp")
 env_html_css.add_source_files(env.modules_sources, "register_types.cpp")
+if env.editor_build:
+    env_html_css.add_source_files(env.modules_sources, "editor/html_css_syntax_highlighters.cpp")
 
 if not env["disable_3d"]:
     env_html_css.add_source_files(env.modules_sources, "html_surface_3d.cpp")

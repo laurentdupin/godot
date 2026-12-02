@@ -32,6 +32,7 @@
 
 #include "html_document.h"
 #include "html_render_target.h"
+#include "html_text_files.h"
 #include "html_texture.h"
 #include "html_view.h"
 #include "html_view_output.h"
@@ -62,12 +63,48 @@ static void html_package_editor_init() {
 #include "html_surface_3d.h"
 #endif
 
+#ifdef TOOLS_ENABLED
+#include "editor/editor_node.h"
+#include "editor/html_css_syntax_highlighters.h"
+#include "editor/script/script_editor_plugin.h"
+
+static void html_css_text_editor_init() {
+	// HTML and CSS files open in the script editor's text editor; these pick
+	// themselves by file extension.
+	ScriptEditor *script_editor = ScriptEditor::get_singleton();
+	ERR_FAIL_NULL(script_editor);
+	Ref<EditorHTMLSyntaxHighlighter> html_highlighter;
+	html_highlighter.instantiate();
+	script_editor->register_syntax_highlighter(html_highlighter);
+	Ref<EditorCSSSyntaxHighlighter> css_highlighter;
+	css_highlighter.instantiate();
+	script_editor->register_syntax_highlighter(css_highlighter);
+}
+#endif
+
+static Ref<ResourceFormatLoaderHTMLText> html_text_loader;
+static Ref<ResourceFormatSaverHTMLText> html_text_saver;
+
 void initialize_html_css_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		// EditorSyntaxHighlighter is registered at the editor level.
+		GDREGISTER_INTERNAL_CLASS(EditorHTMLSyntaxHighlighter);
+		GDREGISTER_INTERNAL_CLASS(EditorCSSSyntaxHighlighter);
+		return;
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
 
 	GDREGISTER_CLASS(HTMLDocument);
+	GDREGISTER_CLASS(HTMLFile);
+	GDREGISTER_CLASS(CSSFile);
+	html_text_loader.instantiate();
+	ResourceLoader::add_resource_format_loader(html_text_loader);
+	html_text_saver.instantiate();
+	ResourceSaver::add_resource_format_saver(html_text_saver);
 	GDREGISTER_CLASS(HTMLTexture2D);
 	GDREGISTER_CLASS(HTMLRenderTarget);
 	GDREGISTER_CLASS(HTMLView);
@@ -84,6 +121,9 @@ void initialize_html_css_module(ModuleInitializationLevel p_level) {
 #if defined(TOOLS_ENABLED) && defined(HTML_CSS_USE_HCSR)
 	EditorNode::add_init_callback(html_package_editor_init);
 #endif
+#ifdef TOOLS_ENABLED
+	EditorNode::add_init_callback(html_css_text_editor_init);
+#endif
 }
 
 void uninitialize_html_css_module(ModuleInitializationLevel p_level) {
@@ -91,6 +131,10 @@ void uninitialize_html_css_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	HTMLView::finalize_default_material();
+	ResourceLoader::remove_resource_format_loader(html_text_loader);
+	html_text_loader.unref();
+	ResourceSaver::remove_resource_format_saver(html_text_saver);
+	html_text_saver.unref();
 #if defined(DEBUG_ENABLED) && defined(HTML_CSS_USE_HCSR)
 	HCSRPerformanceMonitor::finalize();
 #endif
