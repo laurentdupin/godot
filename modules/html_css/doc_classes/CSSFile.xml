@@ -8,4 +8,19 @@
 	</description>
 	<tutorials>
 	</tutorials>
+	<methods>
+		<method name="get_text" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the style sheet text.
+			</description>
+		</method>
+		<method name="set_text">
+			<return type="void" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Sets the style sheet text. Save the resource to write it to its file.
+			</description>
+		</method>
+	</methods>
 </class>

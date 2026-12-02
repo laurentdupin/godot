@@ -40,10 +40,16 @@
 
 class HTMLFile : public TextFile {
 	GDCLASS(HTMLFile, TextFile);
+
+protected:
+	static void _bind_methods();
 };
 
 class CSSFile : public TextFile {
 	GDCLASS(CSSFile, TextFile);
+
+protected:
+	static void _bind_methods();
 };
 
 class ResourceFormatLoaderHTMLText : public ResourceFormatLoader {

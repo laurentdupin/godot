@@ -31,6 +31,18 @@
 #include "html_text_files.h"
 
 #include "core/io/file_access.h"
+#include "core/object/class_db.h"
+
+// TextFile does not expose its text to scripts; these types do.
+void HTMLFile::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_text"), &HTMLFile::get_text);
+	ClassDB::bind_method(D_METHOD("set_text", "text"), &HTMLFile::set_text);
+}
+
+void CSSFile::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_text"), &CSSFile::get_text);
+	ClassDB::bind_method(D_METHOD("set_text", "text"), &CSSFile::set_text);
+}
 
 static bool _is_html_extension(const String &p_extension) {
 	return p_extension == "html" || p_extension == "htm";
