@@ -35,13 +35,13 @@
 
 // TextFile does not expose its text to scripts; these types do.
 void HTMLFile::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("get_text"), &HTMLFile::get_text);
-	ClassDB::bind_method(D_METHOD("set_text", "text"), &HTMLFile::set_text);
+	ClassDB::bind_method(D_METHOD("get_text"), &HTMLFile::_get_text_bind);
+	ClassDB::bind_method(D_METHOD("set_text", "text"), &HTMLFile::_set_text_bind);
 }
 
 void CSSFile::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("get_text"), &CSSFile::get_text);
-	ClassDB::bind_method(D_METHOD("set_text", "text"), &CSSFile::set_text);
+	ClassDB::bind_method(D_METHOD("get_text"), &CSSFile::_get_text_bind);
+	ClassDB::bind_method(D_METHOD("set_text", "text"), &CSSFile::_set_text_bind);
 }
 
 static bool _is_html_extension(const String &p_extension) {

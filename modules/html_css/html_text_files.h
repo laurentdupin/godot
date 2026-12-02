@@ -38,8 +38,13 @@
 // the FileSystem dock with their own type and open, save and reload in the script
 // editor's text editor. HTMLDocument consumes them by path (html_file, css_files).
 
+// Script bindings need methods declared on the bound class itself: binding the
+// inherited TextFile methods would register them on TextFile's finalized type.
 class HTMLFile : public TextFile {
 	GDCLASS(HTMLFile, TextFile);
+
+	String _get_text_bind() const { return get_text(); }
+	void _set_text_bind(const String &p_text) { set_text(p_text); }
 
 protected:
 	static void _bind_methods();
@@ -47,6 +52,9 @@ protected:
 
 class CSSFile : public TextFile {
 	GDCLASS(CSSFile, TextFile);
+
+	String _get_text_bind() const { return get_text(); }
+	void _set_text_bind(const String &p_text) { set_text(p_text); }
 
 protected:
 	static void _bind_methods();
