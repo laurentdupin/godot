@@ -888,6 +888,27 @@ Error GDScript::reload(bool p_keep_state) {
 			// TODO: Provide the script function as the first argument.
 			EngineDebugger::get_script_debugger()->send_error("GDScript::reload", get_script_path(), warning.start_line, warning.get_name(), warning.get_message(), false, ERR_HANDLER_WARNING, si);
 		}
+#ifdef TOOLS_ENABLED
+		else if (!Engine::get_singleton()->is_editor_hint()) {
+			// Console runs and --check-only have no debugger to receive warnings, so print them
+			// instead. Editor binaries only: the editor and export templates stay quiet. Scripts
+			// can reload more than once per run, so each warning is printed once.
+			static Mutex printed_mutex;
+			static HashSet<String> printed;
+			const String key = vformat("%s:%d:%d:%s", get_script_path(), warning.start_line, warning.start_column, warning.get_name());
+			bool first_time;
+			{
+				MutexLock lock(printed_mutex);
+				first_time = !printed.has(key);
+				if (first_time) {
+					printed.insert(key);
+				}
+			}
+			if (first_time) {
+				_err_print_error("GDScript::reload", get_script_path().utf8().get_data(), warning.start_line, vformat("%s: %s", warning.get_name(), warning.get_message()), false, ERR_HANDLER_WARNING);
+			}
+		}
+#endif // TOOLS_ENABLED
 	}
 #endif
 
