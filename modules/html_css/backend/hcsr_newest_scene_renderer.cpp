@@ -218,8 +218,18 @@ bool HCSRNewestSceneRenderer::prepare(const hcsr_draw_packet_view_t &submitted, 
     const bool retained_surfaces=packet.struct_size>=sizeof(packet) && packet.format==HCSR_DRAW_PACKET_FORMAT_SURFACES
         && gpu_geometry && geometry_generation==packet.gpu.geometry_generation;
     if (!hcsr::render::validate_gpu_packet(packet,next_hierarchy,!retained_surfaces)) return false;
-    if(next_hierarchy && hierarchy.geometry!=local.geometry_generation)hierarchy_uploaded_revision=0;
-    if(next_hierarchy && !hierarchy.prepare(local,packet.gpu.geometry_generation,packet.gpu.state_count,packet.gpu.clip_count))return false;
+    // A new appearance generation still requires full ABI validation. Retain the
+    // old bytes only when they describe exactly what is in this device buffer.
+    const bool replacing = next_hierarchy && hierarchy.geometry != local.geometry_generation;
+    const bool compare_nodes = replacing && hierarchy_uploaded_revision != 0 &&
+            hierarchy_uploaded_revision == hierarchy.revision && hierarchy.nodes.size() == local.node_count;
+    if (compare_nodes) previous_hierarchy_nodes.swap(hierarchy.nodes);
+    if (next_hierarchy && !hierarchy.prepare(local, packet.gpu.geometry_generation, packet.gpu.state_count, packet.gpu.clip_count)) {
+        if (compare_nodes) previous_hierarchy_nodes.swap(hierarchy.nodes);
+        return false;
+    }
+    if (replacing) hierarchy_uploaded_revision = 0;
+    if (!compare_nodes) previous_hierarchy_nodes.clear();
     if(!next_hierarchy) {hierarchy.clear();hierarchy_uploaded_revision=0;}
     local_hierarchy=next_hierarchy;gpu_state_count=next_gpu?packet.gpu.state_count:0;
     auto copy_table = [](auto &destination, const auto *source, size_t count) {
@@ -835,6 +845,8 @@ bool HCSRNewestSceneRenderer::upload(RenderingDevice *device) {
         if(inject_failure && !injected){injected=true;rid=RID();}
         else rid=device->storage_buffer_create(capacity);
         if (&rid == &buffer) { geometry_dirty=true; uploaded_vertices.clear(); }
+        if (&rid == &primitive_buffer) { geometry_dirty=true; uploaded_primitives.clear(); }
+        if (&rid == &hierarchy_buffer) previous_hierarchy_nodes.clear();
     };
     const uint32_t bytes=vertices.size()*sizeof(hcsr::render::scene_word);
     ensure_buffer(buffer,buffer_capacity,bytes);
@@ -851,26 +863,40 @@ bool HCSRNewestSceneRenderer::upload(RenderingDevice *device) {
         if(geometry) geometry_uploaded_bytes+=count; else state_uploaded_bytes+=count;
         return true;
     };
-    if (geometry_dirty) {
-        // Local drawing changes usually touch a few boxes. Keep unchanged GPU
-        // storage, including offscreen geometry, instead of uploading the scene.
-        if (gpu_geometry && uploaded_vertices.size() == vertices.size()) {
-            constexpr uint32_t block = 1024 * sizeof(Vertex);
-            const auto *next = reinterpret_cast<const uint8_t *>(vertices.ptr());
-            const auto *previous = reinterpret_cast<const uint8_t *>(uploaded_vertices.ptr());
-            for (uint32_t offset = 0; offset < bytes; offset += block) {
-                const uint32_t count = MIN(block, bytes - offset);
-                if (memcmp(next + offset, previous + offset, count) == 0) continue;
-                if (device->buffer_update(buffer, offset, count, next + offset) != OK) return false;
-                geometry_uploaded_bytes += count;
+    // Compare exact device inputs. Coalesce adjacent changed blocks so a
+    // complete replacement costs one write. Never trust a partially written base.
+    auto upload_blocks = [&](RID rid, const void *data, const void *base, uint32_t size, uint64_t &counter) {
+        const auto *next = static_cast<const uint8_t *>(data);
+        const auto *old = static_cast<const uint8_t *>(base);
+        constexpr uint32_t block = 4096;
+        uint32_t start = 0;
+        for (uint32_t offset = 0; offset < size;) {
+            const uint32_t count = MIN(block, size - offset);
+            const bool same = old && memcmp(next + offset, old + offset, count) == 0;
+            if (same || offset + count == size) {
+                const uint32_t end = same ? offset : size;
+                if (end > start) {
+                    if (device->buffer_update(rid, start, end - start, next + start) != OK) return false;
+                    counter += end - start;
+                }
+                start = offset + count;
             }
-        } else if (!update(buffer, bytes, vertices.ptr(), true)) return false;
-        uploaded_vertices = vertices;
-    }
-    const uint32_t instance_bytes=primitives.size()*sizeof(Primitive);
-    if(geometry_dirty && instance_bytes) {
-        if(device->buffer_update(primitive_buffer,0,instance_bytes,primitives.ptr())!=OK) return false;
-        instance_uploaded_bytes+=instance_bytes;
+            offset += count;
+        }
+        return true;
+    };
+    if (geometry_dirty) {
+        auto upload_table = [&](RID rid, const auto &current, auto &previous, uint64_t &counter) {
+            const auto *base = gpu_geometry && previous.size() == current.size() ? previous.ptr() : nullptr;
+            if (!upload_blocks(rid, current.ptr(), base, current.size() * sizeof(*current.ptr()), counter)) {
+                previous.clear();
+                return false;
+            }
+            previous = current;
+            return true;
+        };
+        if (!upload_table(buffer, vertices, uploaded_vertices, geometry_uploaded_bytes) ||
+                !upload_table(primitive_buffer, primitives, uploaded_primitives, instance_uploaded_bytes)) return false;
     }
     if(local_hierarchy) {
         RID &hierarchy_shader = shared_programs->hierarchy_shader;
@@ -900,7 +926,13 @@ bool HCSRNewestSceneRenderer::upload(RenderingDevice *device) {
                 hierarchy_uploaded_bytes+=bytes;state_uploaded_bytes+=bytes;return true;
             };
             if(hierarchy.full_update || hierarchy_uploaded_revision==0 || hierarchy_uploaded_revision!=hierarchy.base_revision) {
-                if(!upload_nodes(0,hierarchy.nodes.size()))return false;
+                if (!previous_hierarchy_nodes.empty()) {
+                    auto previous = std::move(previous_hierarchy_nodes);
+                    const auto before = hierarchy_uploaded_bytes;
+                    if (!upload_blocks(hierarchy_buffer, hierarchy.nodes.data(), previous.data(),
+                            hierarchy.nodes.size() * sizeof(hcsr_hierarchy_node_t), hierarchy_uploaded_bytes)) return false;
+                    state_uploaded_bytes += hierarchy_uploaded_bytes - before;
+                } else if (!upload_nodes(0, hierarchy.nodes.size())) return false;
             } else {
                 for(size_t i=0;i<hierarchy.changed.size();) {
                     size_t first=hierarchy.changed[i],last=first;
@@ -1463,6 +1495,8 @@ void HCSRNewestSceneRenderer::release(RenderingDevice *device) {
     hierarchy_capacity=gpu_state_count=0;hierarchy_uploaded_revision=0;local_hierarchy=false;hierarchy.clear();
     geometry_generation=0; gpu_geometry=false; primitives.clear();
     uploaded_vertices.clear();
+    uploaded_primitives.clear();
+    previous_hierarchy_nodes.clear();
 }
 
 // Compile the same paint program used by the GPU adapters for the CPU path.

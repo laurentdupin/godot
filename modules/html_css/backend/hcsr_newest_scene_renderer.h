@@ -94,6 +94,9 @@ class HCSRNewestSceneRenderer {
     // Six vertex invocations per instance: triangle (0), quad (1), or triangle pair (2).
     using Primitive = hcsr::render::scene_primitive;
     Vector<Primitive> primitives;
+    Vector<Primitive> uploaded_primitives;
+    // Transfer the last synchronized input across a geometry replacement until upload.
+    std::vector<hcsr_hierarchy_node_t> previous_hierarchy_nodes;
     void update_compositing_bounds(const hcsr_draw_packet_view_t &packet);
     Vector<hcsr_gpu_state_t> gpu_states;
     Vector<hcsr_gpu_clip_t> gpu_clips;
