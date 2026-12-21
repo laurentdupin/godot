@@ -60,7 +60,7 @@ of the original eight-point review.
 | macOS universal bundle | Yes | Merge logic only, with synthetic files. Needs a Mac. |
 | ExtractAndTranslate on Windows | Yes | Exported and packaged. Its Windows template scripts are gone. macOS keeps its own profile. |
 | DeepDesktop on Windows | Yes | Exported and packaged. Its Windows template scripts are gone. |
-| DeepDesktop on Quest | Yes | The full application, with its rebuilt InferBridge components, exported as a debug APK and ran in VR on a Quest 3S for an hour at 72 fps with no stale frames, idle in its menu. Its HCSR menu loaded and InferBridge found its bundled model. Installing that model, depth inference, controllers and a release-signed export are not verified. |
+| DeepDesktop on Quest | Yes | The full application, with its rebuilt InferBridge components, exported as a debug APK and ran in VR on a Quest 3S for an hour at 72 fps with no stale frames, idle in its menu. Its HCSR menu loaded and InferBridge found its bundled model. In a short session the right controller was detected as a Touch controller and used to operate the menu, and ZipDepth computed one frame on the GPU. Continuous depth is not verified: the model installation reported an error because its warm-up looks for the library outside the APK, and the app never recorded that frame as finished, so it sent no other. The first is an older InferBridge bug; the cause of the second was not found. Both are left alone at the owner's request. A release-signed export is not verified. |
 | DeepDesktop on Linux and macOS | No | Still uses its own templates. Linux releases need the Steam Runtime container. |
 | Steam | Wrapping | Not launched through the Steam client. |
 
