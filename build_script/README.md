@@ -8,8 +8,8 @@ From a Windows x86_64 checkout, build the native editor with both players.
 python build_script/build.py --non-interactive --no-mono --windows-exports both
 ```
 
-Distribute `bin/godot.windows.editor.x86_64.portable.exe` on its own. The
-adjacent portable console wrapper is optional. Leave custom templates empty
+The runtimes are stored inside `bin/godot.windows.editor.x86_64.exe`. Use and
+distribute that one file. The console wrapper beside it is optional. Leave custom templates empty
 on a standard Windows preset. Each export copies the launcher and
 `godot_runtime.dll`. The PCK may be embedded or external. Use an external
 PCK for Steam. Enable `binary_format/runtime_manifest` for packaging tools

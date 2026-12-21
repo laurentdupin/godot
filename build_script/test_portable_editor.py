@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export a new, unrelated project with a finished portable editor and run the results.
 
-python build_script/test_portable_editor.py --editor bin/godot.windows.editor.x86_64.portable.exe [--gradle] [--wsl Ubuntu-22.04]
+python build_script/test_portable_editor.py --editor bin/godot.windows.editor.x86_64.exe [--gradle] [--wsl Ubuntu-22.04]
 
 The editor is copied alone into an empty directory with its own settings, so nothing
 installed on this computer can stand in for a missing runtime.

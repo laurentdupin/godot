@@ -20,7 +20,6 @@ class PortableEditorTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.editor = self.root / "editor"
         self.editor.write_bytes(b"editor")
-        self.target = self.root / "portable"
         self.revisions = {"engine": "a" * 40, "hcsr": "b" * 40, "cgd_abi": 4}
 
     def bundle(self, mode):
@@ -34,9 +33,9 @@ class PortableEditorTests(unittest.TestCase):
 
     def test_roundtrip(self):
         bundles = [self.bundle(mode) for mode in exports.MODES]
-        exports.pack(self.editor, self.target, self.revisions, bundles)
-        data = self.target.read_bytes()
-        self.assertTrue(data.startswith(self.editor.read_bytes()))
+        exports.pack(self.editor, self.revisions, bundles)
+        data = self.editor.read_bytes()
+        self.assertTrue(data.startswith(b"editor"))
         self.assertEqual(len(data) % 8, 0)
         size, magic = exports.FOOTER.unpack(data[-12:])
         self.assertEqual(magic, b"GDEXP001")
@@ -53,11 +52,23 @@ class PortableEditorTests(unittest.TestCase):
         self.assertEqual(len(offsets), 3)
 
     def test_failed_build_preserves_previous_editor(self):
-        self.target.write_bytes(b"old")
         bundle = self.bundle("debug")
-        with self.assertRaises(RuntimeError):
-            exports.pack(self.editor, self.target, self.revisions, [bundle, bundle])
-        self.assertEqual(self.target.read_bytes(), b"old")
+        exports.pack(self.editor, self.revisions, [bundle])
+        previous = self.editor.read_bytes()
+        for bundles in ([bundle, bundle], []):
+            with self.assertRaises(RuntimeError):
+                exports.pack(self.editor, self.revisions, bundles)
+            self.assertEqual(self.editor.read_bytes(), previous)
+
+    def test_repacking_replaces_previous_runtimes(self):
+        debug, release = (self.bundle(mode) for mode in exports.MODES)
+        exports.pack(self.editor, self.revisions, [release])
+        expected = self.editor.read_bytes()
+        exports.pack(self.editor, self.revisions, [debug, release])
+        self.assertNotEqual(self.editor.read_bytes(), expected)
+        exports.pack(self.editor, self.revisions, [release])
+        self.assertEqual(self.editor.read_bytes(), expected)
+        self.assertEqual(exports.editor_size(self.editor), len(b"editor"))
 
     def test_import_identity_and_dependencies(self):
         bundle = self.bundle("release")

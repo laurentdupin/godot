@@ -1,4 +1,4 @@
-"""Build portable editor overlays. File offsets are relative to the start of the editor."""
+"""Append export runtimes to the editor. File offsets are relative to the start of the editor."""
 import hashlib
 import io
 import json
@@ -219,13 +219,35 @@ def imported_bundle(manifest, revisions):
     return name, files, metadata
 
 
-def pack(editor, destination, revisions, bundles):
-    # Publish only complete builds. Keep the original SCons target unmodified.
+def editor_size(editor):
+    """Size of the editor without the runtimes a previous build appended."""
+    size = editor.stat().st_size
+    if size < FOOTER.size:
+        return size
+    with editor.open("rb") as stream:
+        stream.seek(size - FOOTER.size)
+        length, magic = FOOTER.unpack(stream.read(FOOTER.size))
+        if magic != MAGIC:
+            return size
+        stream.seek(size - FOOTER.size - length)
+        index = json.loads(stream.read(length))
+    return min(entry["offset"] for bundle in index["bundles"].values() for entry in bundle["files"].values())
+
+
+def pack(editor, revisions, bundles):
+    """Append the runtimes to the editor, replacing those of a previous build.
+
+    SCons does not relink an editor whose sources are unchanged, so the file may
+    already hold runtimes. Publish only complete builds.
+    """
+    if not bundles:
+        raise RuntimeError("No export runtimes to embed.")
     index = dict(revisions, bundles={})
     blobs = {}
-    with tempfile.TemporaryDirectory(dir=destination.parent) as temp:
-        target = Path(temp) / destination.name
+    with tempfile.TemporaryDirectory(dir=editor.parent) as temp:
+        target = Path(temp) / editor.name
         shutil.copyfile(editor, target)
+        os.truncate(target, editor_size(editor))
         with target.open("ab") as stream:
             for name, files, metadata in bundles:
                 if not TEMPLATE.fullmatch(name) or name in index["bundles"] or name not in files:
@@ -249,6 +271,6 @@ def pack(editor, destination, revisions, bundles):
             stream.write(payload)
             stream.write(FOOTER.pack(len(payload), MAGIC))
         shutil.copymode(editor, target)
-        os.replace(target, destination)
-    print(f"Portable editor: {destination} ({destination.stat().st_size / 2**20:.1f} MiB)")
+        os.replace(target, editor)
+    print(f"Editor with export runtimes: {editor} ({editor.stat().st_size / 2**20:.1f} MiB)")
     return index

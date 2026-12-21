@@ -10,7 +10,6 @@ import os
 import platform as host_platform
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 from dataclasses import asdict, dataclass, replace
@@ -836,9 +835,7 @@ def run() -> int:
         bundles = embedded_exports.merge_macos(bundles, GODOT_ROOT / "bin/macos.universal.player.zip")
         stem = GODOT_ROOT / "bin" / editor_binary_name(settings, godot_platform)
         extension = ".exe" if godot_platform == "windows" else ""
-        embedded_exports.pack(Path(str(stem) + extension), Path(str(stem) + ".portable" + extension), revisions, bundles)
-        if godot_platform == "windows":
-            shutil.copyfile(str(stem) + ".console.exe", str(stem) + ".portable.console.exe")
+        embedded_exports.pack(Path(str(stem) + extension), revisions, bundles)
     return 0
 
 

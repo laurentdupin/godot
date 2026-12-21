@@ -96,8 +96,11 @@ python build_script/build.py --non-interactive --no-mono --windows-exports both
 Test a finished editor with new projects that have no template settings:
 
 ```powershell
-python build_script/test_portable_editor.py --editor bin/godot.windows.editor.x86_64.portable.exe --gradle --wsl Ubuntu-22.04
+python build_script/test_portable_editor.py --editor bin/godot.windows.editor.x86_64.exe --gradle --wsl Ubuntu-22.04
 ```
+
+There is one editor file. The build appends the runtimes to it under its usual
+name and replaces those of an earlier build. The console wrapper is optional.
 
 The script copies the editor alone into an empty directory. It covers normal
 and embedded packs, ZIP archives, concurrent exports, a damaged cache, error
