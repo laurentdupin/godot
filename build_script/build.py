@@ -15,9 +15,11 @@ import subprocess
 import sys
 from dataclasses import asdict, dataclass, replace
 
-import embedded_exports
 from pathlib import Path
 from typing import Sequence
+
+import android_toolchain
+import embedded_exports
 
 SCRIPT_DIRECTORY = Path(__file__).resolve().parent
 GODOT_ROOT = SCRIPT_DIRECTORY.parent
@@ -36,6 +38,7 @@ SETTINGS_VERSION = 2
 TARGETS = ("editor", "template_debug", "template_release")
 ARCHITECTURES = ("x86_64", "arm64", "x86_32")
 HTML_CSS_RENDERERS = ("hcsr_newest", "hcsr_newest_dll", "none")
+ANDROID_EXPORTS = {"none": (), "arm32": ("arm32",), "arm64": ("arm64",), "both": ("arm32", "arm64")}
 
 
 @dataclass
@@ -346,7 +349,8 @@ def display_settings(settings: BuildSettings, godot_platform: str) -> None:
         print(f"  Windows x86_64 exports: {settings.windows_exports} (HCSR {settings.player_hcsr})")
         print(f"  Android exports: {settings.android_exports}")
     else:
-        print(f"  Native export templates: {settings.unix_exports}")
+        linkage = f" (HCSR {settings.player_hcsr})" if godot_platform == "linuxbsd" else ""
+        print(f"  Native export templates: {settings.unix_exports}{linkage}")
     print(f"  Target:         {settings.target}")
     print(f"  Mono:           {'included' if settings.mono else 'excluded'}")
     print(f"  HTML/CSS renderer: {settings.html_css_renderer}")
@@ -378,6 +382,8 @@ def configure_interactively(settings: BuildSettings, godot_platform: str) -> Bui
             print("  A. Embed Android APKs and Gradle source")
         else:
             print("  E. Build native export templates")
+            if godot_platform == "linuxbsd":
+                print("  H. Choose player HCSR linkage")
         print("  C. Clear output suffix")
         print("  R. Reset defaults")
         print("  B. Save and build")
@@ -415,8 +421,8 @@ def configure_interactively(settings: BuildSettings, godot_platform: str) -> Bui
         elif response == "e":
             settings.unix_exports = choose("Native exports", ("none", "debug", "release", "both"), settings.unix_exports)
         elif response == "a" and godot_platform == "windows":
-            settings.android_exports = choose("Android exports", ("none", "arm32", "arm64"), settings.android_exports)
-        elif response == "h" and godot_platform == "windows":
+            settings.android_exports = choose("Android exports", tuple(ANDROID_EXPORTS), settings.android_exports)
+        elif response == "h" and godot_platform in ("windows", "linuxbsd"):
             settings.player_hcsr = choose("Player HCSR", ("static", "dynamic"), settings.player_hcsr)
         elif response == "c":
             settings.suffix = ""
@@ -628,7 +634,7 @@ def parse_arguments() -> tuple[argparse.Namespace, list[str]]:
         help="Select and persist the HTML/CSS renderer (new configurations default to hcsr_newest).",
     )
     parser.add_argument("--mono", action=argparse.BooleanOptionalAction, help="Enable or disable Mono for the editor")
-    parser.add_argument("--android-exports", choices=("none", "arm32", "arm64"))
+    parser.add_argument("--android-exports", choices=tuple(ANDROID_EXPORTS))
     parser.add_argument("--unix-exports", choices=("none", "debug", "release", "both"))
     parser.add_argument("--runtime-output", type=Path, help="Also write reusable native runtime directories")
     parser.add_argument("--windows-exports", choices=("none", "debug", "release", "both"))
@@ -707,21 +713,27 @@ def run() -> int:
     players = []
     unix_modes = ()
     native_commands = []
+    android_architectures = ANDROID_EXPORTS[settings.android_exports] if embed else ()
+    android_environment = None
+    dynamic = settings.player_hcsr == "dynamic"
+    player_suffix = "player_dynamic" if dynamic else "player"
+    player_renderer = "hcsr_newest_dll" if dynamic else "hcsr_newest"
     if embed:
         if settings.mono or settings.html_css_renderer != "hcsr_newest":
             raise RuntimeError("Portable builds require a native editor with static HCSR. Disable Mono in the build menu.")
         if godot_platform == "macos" and (not arguments.runtime_output or arguments.embed_runtime):
             raise RuntimeError("Use --runtime-output to build macOS templates for embedding on Windows or Linux.")
         revisions = embedded_exports.identity(GODOT_ROOT)
+        changes = embedded_exports.uncommitted(GODOT_ROOT)
+        if changes:
+            print(f"WARNING: {len(changes)} uncommitted changes. The runtimes will still be labelled {revisions['engine'][:10]}.")
         if settings.windows_exports != "none":
             if godot_platform != "windows" or settings.architecture != "x86_64":
                 raise RuntimeError("Build Windows players on Windows x86_64 or import a matching receipt.")
             modes = embedded_exports.MODES if settings.windows_exports == "both" else (settings.windows_exports,)
-            dynamic = settings.player_hcsr == "dynamic"
             for mode in modes:
                 player = replace(settings, target="template_" + mode, developer_build=False,
-                                 suffix="player_dynamic" if dynamic else "player",
-                                 html_css_renderer="hcsr_newest_dll" if dynamic else "hcsr_newest")
+                                 suffix=player_suffix, html_css_renderer=player_renderer)
                 args = build_command(player, godot_platform, False, [
                     *extra_arguments, "library_type=shared_library", "windows_player=yes"
                 ])
@@ -732,16 +744,25 @@ def run() -> int:
                 raise RuntimeError("Build Unix exports on the target OS and import the receipt with --embed-runtime.")
             unix_modes = embedded_exports.MODES if settings.unix_exports == "both" else (settings.unix_exports,)
             for mode in unix_modes:
-                player = replace(settings, target="template_" + mode, developer_build=False, suffix="player")
-                native_commands.append(build_command(player, godot_platform, False, extra_arguments))
-        if settings.android_exports != "none":
+                # HCSR is always static on macOS.
+                linux = godot_platform == "linuxbsd"
+                player = replace(settings, target="template_" + mode, developer_build=False,
+                                 suffix=player_suffix if linux else "player",
+                                 html_css_renderer=player_renderer if linux else "hcsr_newest")
+                native_commands.append((godot_platform, build_command(player, godot_platform, False, extra_arguments)))
+        if android_architectures:
             if godot_platform != "windows":
                 raise RuntimeError("Android HCSR builds require the Windows NDK toolchain.")
+            android_environment, tools = android_toolchain.environment(
+                GODOT_ROOT, dependency_environment(extra_arguments))
+            print("Android toolchain:", tools)
             for mode in embedded_exports.MODES:
-                player = replace(settings, target="template_" + mode, developer_build=False, suffix="",
-                                 architecture=settings.android_exports)
-                native_commands.append(build_command(player, "android", False, ["swappy=no", "generate_android_binaries=no"]))
-        for args in native_commands:
+                for architecture in android_architectures:
+                    player = replace(settings, target="template_" + mode, developer_build=False, suffix="",
+                                     architecture=architecture)
+                    native_commands.append(("android", build_command(
+                        player, "android", False, ["swappy=no", "generate_android_binaries=no"])))
+        for _, args in native_commands:
             print("Template command:", format_command(args))
     if arguments.print_command:
         return 0
@@ -749,17 +770,28 @@ def run() -> int:
 
     if not arguments.clean:
         ensure_accesskit(extra_arguments)
-    for mode, args in players:
-        result = subprocess.run(args, cwd=GODOT_ROOT, env=dependency_environment(extra_arguments))
+    # Every SCons run rewrites the module list, so describe each target right after building it.
+    build_metadata = {}
+    for target_platform, args in [("windows", args) for _, args in players] + native_commands:
+        result = subprocess.run(args, cwd=GODOT_ROOT, env=android_environment if target_platform == "android"
+                                else dependency_environment(extra_arguments))
         if result.returncode:
             return result.returncode
-    for args in native_commands:
-        result = subprocess.run(args, cwd=GODOT_ROOT, env=dependency_environment(extra_arguments))
-        if result.returncode:
-            return result.returncode
-    if embed and settings.android_exports != "none":
+        described = embedded_exports.build_metadata(GODOT_ROOT, args)
+        mode = next(argument for argument in args if argument.startswith("target="))[len("target=template_"):]
+        if target_platform in ("android", "macos"):
+            # These packages hold several builds. Report what all of them provide.
+            mode = "all"
+            described.pop("build_options")
+            previous = build_metadata.get((target_platform, mode))
+            if previous:
+                described["modules"] = sorted(set(previous["modules"]) & set(described["modules"]))
+        build_metadata[target_platform, mode] = described
+    if android_architectures:
         java = GODOT_ROOT / "platform/android/java"
-        result = subprocess.run([str(java / "gradlew.bat"), "generateGodotTemplates", "--no-daemon"], cwd=java)
+        abis = ",".join(android_toolchain.ABIS[architecture] for architecture in android_architectures)
+        result = subprocess.run([str(java / "gradlew.bat"), "generateGodotTemplates", "--no-daemon",
+                                 "-PtemplateAbis=" + abis], cwd=java, env=android_environment)
         if result.returncode:
             return result.returncode
     force_macos_hcsr_relink(settings, godot_platform)
@@ -787,15 +819,21 @@ def run() -> int:
         bundles = [embedded_exports.windows_bundle(GODOT_ROOT, mode, settings.player_hcsr, settings.angle)
                    for mode, _ in players]
         if unix_modes:
-            bundles.extend(embedded_exports.unix_bundles(GODOT_ROOT, godot_platform, settings.architecture, unix_modes, "static"))
-        if settings.android_exports != "none":
-            bundles.extend(embedded_exports.android_bundles(GODOT_ROOT, settings.android_exports))
+            linkage = settings.player_hcsr if godot_platform == "linuxbsd" else "static"
+            bundles.extend(embedded_exports.unix_bundles(GODOT_ROOT, godot_platform, settings.architecture, unix_modes, linkage))
+        if android_architectures:
+            bundles.extend(embedded_exports.android_bundles(GODOT_ROOT, android_architectures))
+        for _, _, metadata in bundles:
+            target_platform = "linuxbsd" if metadata["platform"] == "linux" else metadata["platform"]
+            mode = "all" if target_platform in ("android", "macos") else metadata["configuration"]
+            metadata.update(build_metadata[target_platform, mode])
         if arguments.runtime_output:
             for bundle in bundles:
                 embedded_exports.write_receipt(arguments.runtime_output, revisions, bundle)
         if godot_platform == "macos":
             return 0
         bundles.extend(embedded_exports.imported_bundle(path, revisions) for path in arguments.embed_runtime)
+        bundles = embedded_exports.merge_macos(bundles, GODOT_ROOT / "bin/macos.universal.player.zip")
         stem = GODOT_ROOT / "bin" / editor_binary_name(settings, godot_platform)
         extension = ".exe" if godot_platform == "windows" else ""
         embedded_exports.pack(Path(str(stem) + extension), Path(str(stem) + ".portable" + extension), revisions, bundles)

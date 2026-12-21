@@ -17,8 +17,11 @@ that consume `godot_runtime.json`. Sign the editor after packing.
 
 * Choose `none`, `debug`, `release` or `both` for Windows. The default player
   links HCSR inside the DLL. Use `--player-hcsr dynamic` for separate HCSR DLLs.
-* Add `--android-exports arm64` or `arm32` on Windows with ANDROID_HOME,
-  JAVA_HOME and the pinned NDK configured. Use the same ABI in the preset.
+* Add `--android-exports arm64`, `arm32` or `both` on Windows. The helper
+  finds the Android SDK, the pinned NDK and a JDK (17 to 24), and names what
+  is missing. Set ANDROID_HOME or JAVA_HOME to choose others. Presets can only
+  enable the ABIs that were built. With Gradle enabled, a new project gets its
+  `android/build` directory from the editor on the first command line export.
 * On Linux or macOS build with `--unix-exports both --runtime-output out`.
   Move complete runtime directories to a Windows or Linux editor build from
   the same engine and HCSR commits. Repeat `--embed-runtime path/to/runtime.json`

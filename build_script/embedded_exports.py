@@ -1,5 +1,6 @@
 """Build portable editor overlays. File offsets are relative to the start of the editor."""
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -11,10 +12,13 @@ import tempfile
 import zlib
 import zipfile
 
+from android_toolchain import ABIS
+
 MAGIC = b"GDEXP001"
 FOOTER = struct.Struct("<I8s")
 TEMPLATE = re.compile(r"windows_(debug|release)_(x86_64|arm64|x86_32)\.exe|linux_(debug|release)\.(x86_64|arm64|x86_32)|macos\.zip|android_(debug\.apk|release\.apk|source\.zip)|web_\w+\.zip")
 MODES = ("debug", "release")
+OPTIONAL_METADATA = ("precision", "modules", "build_options")
 HCSR_DLLS = ("hcsr_scene.dll", "hcsr_render_d3d12.dll", "hcsr_render_vulkan.dll")
 
 
@@ -24,6 +28,22 @@ def identity(root):
 
     return {"engine": revision(root), "hcsr": revision(root / "thirdparty/hcsr_newest"),
             "cgd_abi": 4}
+
+
+def uncommitted(root):
+    """Tracked changes that the recorded revisions do not describe."""
+    changes = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=root, text=True)
+    return [line[3:] for line in changes.splitlines()]
+
+
+def build_metadata(root, command):
+    """Describe the build that just finished. The module header always belongs to the latest one."""
+    header = (root / "modules/modules_enabled.gen.h").read_text(encoding="utf-8")
+    local = ("cache_path=", "cache_limit=", "extra_suffix=", "ANDROID_HOME=", "-j")
+    options = sorted(argument for argument in command[3:] if not argument.startswith(local))
+    double = "precision=double" in options
+    return {"precision": "double" if double else "single", "build_options": options,
+            "modules": sorted(name.lower() for name in re.findall(r"#define MODULE_(\w+)_ENABLED", header))}
 
 
 def write_receipt(folder, revisions, bundle):
@@ -53,13 +73,14 @@ def unix_bundles(root, platform, architecture, modes, linkage):
                     archive.write(path, path.relative_to(skeleton.parent))
             for mode in modes:
                 archive.write(output / f"godot.macos.template_{mode}.{architecture}.player",
-                              f"macos_template.app/Contents/MacOS/godot_macos_{mode}.{architecture}")
+                              f"{MACOS_BINARIES}godot_macos_{mode}.{architecture}")
         yield "macos.zip", {"macos.zip": package}, dict(platform=platform, architecture=architecture,
             configuration="both" if len(modes) == 2 else modes[0], hcsr_linkage=linkage, dependencies=[])
         return
+    suffix = "player_dynamic" if linkage == "dynamic" else "player"
     for mode in modes:
         name = f"linux_{mode}.{architecture}"
-        files = {name: output / f"godot.linuxbsd.template_{mode}.{architecture}.player"}
+        files = {name: output / f"godot.linuxbsd.template_{mode}.{architecture}.{suffix}"}
         if linkage == "dynamic":
             for lib in ("libhcsr_scene.so", "libhcsr_render_vulkan.so", "libhcsr_native_codecs.so"):
                 files[lib] = output / lib
@@ -68,20 +89,85 @@ def unix_bundles(root, platform, architecture, modes, linkage):
                                 hcsr_linkage=linkage, dependencies=[])
 
 
-def android_bundles(root, architecture):
-    abi = {"arm32": "armeabi-v7a", "arm64": "arm64-v8a"}[architecture]
+MACOS_BINARIES = "macos_template.app/Contents/MacOS/"
+MACHO_ALIGNMENT = 14
+
+
+def universal_binary(images):
+    """Join thin 64-bit Mach-O images, as lipo does, so any host can assemble a universal template."""
+    header = struct.pack(">II", 0xcafebabe, len(images))
+    offset = 1 << MACHO_ALIGNMENT
+    body = b""
+    for image in images:
+        magic, cpu, subtype = struct.unpack_from("<III", image)
+        if magic != 0xfeedfacf:
+            raise RuntimeError("Expected a thin 64-bit Mach-O image.")
+        header += struct.pack(">IIIII", cpu, subtype, offset, len(image), MACHO_ALIGNMENT)
+        padding = -len(image) % (1 << MACHO_ALIGNMENT)
+        body += image + b"\0" * padding
+        offset += len(image) + padding
+    return header.ljust(1 << MACHO_ALIGNMENT, b"\0") + body
+
+
+def merge_macos(bundles, destination):
+    """The editor holds one macos.zip. Combine receipts from Intel and Apple silicon hosts."""
+    bundles = list(bundles)
+    macos = [bundle for bundle in bundles if bundle[0] == "macos.zip"]
+    if len(macos) < 2:
+        return bundles
+    metadata = [bundle[2] for bundle in macos]
+    if sorted(data["architecture"] for data in metadata) != ["arm64", "x86_64"]:
+        raise RuntimeError("Import at most one macOS runtime for each of arm64 and x86_64.")
+    if any(metadata[0].get(key) != metadata[1].get(key) for key in ("configuration", "hcsr_linkage", "precision")):
+        raise RuntimeError("The macOS runtimes were built with different configurations.")
+    modes = MODES if metadata[0]["configuration"] == "both" else (metadata[0]["configuration"],)
+    archives = {data["architecture"]: zipfile.ZipFile(bundle[1]["macos.zip"]) for bundle, data in zip(macos, metadata)}
+    try:
+        with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as output:
+            source = archives["arm64"]
+            for name in source.namelist():
+                if not name.startswith(MACOS_BINARIES):
+                    output.writestr(name, source.read(name))
+            for mode in modes:
+                images = [archives[arch].read(f"{MACOS_BINARIES}godot_macos_{mode}.{arch}") for arch in ("x86_64", "arm64")]
+                output.writestr(f"{MACOS_BINARIES}godot_macos_{mode}.universal", universal_binary(images))
+    finally:
+        for archive in archives.values():
+            archive.close()
+    merged = dict(metadata[0], architecture="arm64,x86_64")
+    if all("modules" in data for data in metadata):
+        merged["modules"] = sorted(set(metadata[0]["modules"]) & set(metadata[1]["modules"]))
+    merged.pop("build_options", None)
+    return [bundle for bundle in bundles if bundle[0] != "macos.zip"] + [("macos.zip", {"macos.zip": destination}, merged)]
+
+
+def android_abis(archive, prefix):
+    return {path.split("/")[1] for path in archive.namelist()
+            if path.startswith(prefix) and path.endswith("/libgodot_android.so")}
+
+
+def android_bundles(root, architectures):
+    expected = {ABIS[architecture] for architecture in architectures}
     for mode in (*MODES, "source"):
         name = "android_source.zip" if mode == "source" else f"android_{mode}.apk"
         package = root / "bin" / name
+        found = {}
         with zipfile.ZipFile(package) as archive:
             if mode == "source":
                 for variant in MODES:
-                    if not any(path.endswith(f"godot-lib.template_{variant}.aar") for path in archive.namelist()):
+                    path = f"libs/{variant}/godot-lib.template_{variant}.aar"
+                    if path not in archive.namelist():
                         raise RuntimeError(f"Missing {variant} AAR in {package}")
-            elif f"lib/{abi}/libgodot_android.so" not in archive.namelist():
-                raise RuntimeError(f"Missing {abi} engine in {package}")
-        yield name, {name: package}, dict(platform="android", architecture=architecture,
-                                          configuration=mode, hcsr_linkage="static", dependencies=[])
+                    with zipfile.ZipFile(io.BytesIO(archive.read(path))) as library:
+                        found[path] = android_abis(library, "jni/")
+            else:
+                found[name] = android_abis(archive, "lib/")
+        for source, abis in found.items():
+            # An extra ABI is an engine left over from an older build.
+            if abis != expected:
+                raise RuntimeError(f"{package}: {source} contains {sorted(abis)} instead of {sorted(expected)}")
+        yield name, {name: package}, dict(platform="android", architecture=",".join(architectures),
+            configuration="both" if mode == "source" else mode, hcsr_linkage="static", dependencies=[])
 
 
 def windows_bundle(root, mode, linkage, angle=False):
@@ -125,6 +211,7 @@ def imported_bundle(manifest, revisions):
             raise RuntimeError(f"Runtime checksum mismatch: {path}")
         files[filename] = path
     metadata = {k: data[k] for k in ("platform", "architecture", "configuration", "hcsr_linkage", "dependencies")}
+    metadata.update({key: data[key] for key in OPTIONAL_METADATA if key in data})
     if "player_abi" in data:
         if data["player_abi"] != 1 or "godot_runtime.dll" not in metadata["dependencies"]:
             raise RuntimeError(f"Unsupported player layout in {manifest}")

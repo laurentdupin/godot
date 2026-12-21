@@ -38,18 +38,67 @@ of the original eight-point review.
    and ExtractAndTranslate. Both editor exports completed their packaging
    checks. SteamCMD wrapped staging launchers for both applications and the
    code-section checks passed. No publishing or Steam launch was authorized.
-4. **Handoff after the Windows DLL player** — Android ARM64 HCSR support
-   is committed. Android engine compilation was interrupted during debug.
-   Resume with the pinned NDK 29.0.14206865 and JDK 17, then build and
-   inspect both APKs and the source archive with `--android-exports arm64`.
-   Use native hosts to produce Linux and macOS bundles. Keep device, Steam
-   client, accessibility and native-host validation separate from local checks.
+4. **Android, Linux and macOS** — add their native formats to the same
+   archive. See the status table and the platform decisions below.
+5. **Retire application templates** — remove a script only after its
+   replacement has exported and started the same application.
+
+### Status
+
+*Implemented* means the code exists. *Verified* names what was run.
+
+| Area | Implemented | Verified |
+| --- | --- | --- |
+| Windows x86_64 player, debug and release | Yes | Export, start from another directory, D3D12 and Vulkan first frame, 137 reference images. Repeat after engine changes. |
+| Packed editor, cache, signing layout | Yes | Synthetic certificate table. A real certificate has not been tried. |
+| Unused caches removed after 30 days | Yes | Pending |
+| Precision, ABI and configuration checks | Yes | Pending |
+| Runtime list in the export dialog | Yes | Pending |
+| Android ARM64 engine | Yes | Debug links with NDK 29. It has 16 KB pages and exposes no HCSR symbols. Release pending. |
+| Android APK, Gradle and OpenXR exports | Yes | Pending |
+| Quest hardware | Yes | Not tested. No headset was connected. |
+| Linux x86_64, static and dynamic HCSR | Yes | Pending |
+| macOS universal bundle | Yes | Merge logic only, with synthetic files. Needs a Mac. |
+| ExtractAndTranslate on Windows | Yes | Exported and packaged. Its template scripts are gone. |
+| DeepDesktop on Windows | Yes | Exported and packaged. |
+| Steam | Wrapping | Not launched through the Steam client. |
+
+### Platform decisions
+
+* **Windows** splits the launcher from the engine because the Steam wrapper
+  rewrites the executable, which breaks embedded NativeAOT code.
+* **Linux** keeps the conventional executable. That wrapper only handles
+  Windows files, so a launcher would add a file without a benefit. HCSR can
+  still be linked statically or placed in shared libraries beside it.
+* **Android** already loads the engine as `libgodot_android.so` from a small
+  Java activity. Ready-made APKs and the Gradle source come from one build.
+* **macOS** keeps the standard application bundle, which signing and
+  notarization expect. Receipts for both architectures merge into one.
+* The Linux runtime needs the C library of its build host or newer. Build in
+  the Steam Runtime container for wide distribution. A build on Ubuntu 22.04
+  requires glibc 2.35.
+* Android builds use `swappy=no`, since the library is a separate download.
+
+NativeAOT and the NDK each carry a libunwind. NDK 29 no longer links when both
+use the same names, and older versions silently mixed the two. The build now
+renames NativeAOT's copy, so each runtime unwinds with its own code. This is
+done for ARM64. ARMv7 uses another unwinder and was not rebuilt with NDK 29.
 
 Build a Windows editor with both configurations from the repository root:
 
 ```powershell
 python build_script/build.py --non-interactive --no-mono --windows-exports both
 ```
+
+Test a finished editor with new projects that have no template settings:
+
+```powershell
+python build_script/test_portable_editor.py --editor bin/godot.windows.editor.x86_64.portable.exe --gradle --wsl Ubuntu-22.04
+```
+
+The script copies the editor alone into an empty directory. It covers normal
+and embedded packs, ZIP archives, concurrent exports, a damaged cache, error
+messages, APKs and Gradle. Add `--keep-apk out` to keep the APKs for a device.
 
 The sections below describe the design and acceptance criteria. Items listed
 there are test goals unless confirmed above.
@@ -126,6 +175,5 @@ Show missing features and targets clearly. Keep stock export paths working.
 * Verify both packaged applications outside their repositories, including
   DeepDesktop's XR controller textures and ExtractAndTranslate's native CGD
   and text rendering. Retire manual provisioning only after parity.
-* Add Linux and macOS bundles using their native formats. For Quest, first
-  restore HCSR Android ARM64 support and validate the Gradle source archive
-  and APKs. Track SDK and signing prerequisites separately for each platform.
+* Add Linux and macOS bundles using their native formats. For Quest, validate
+  the Gradle source archive and APKs. Track SDK and signing prerequisites separately for each platform.

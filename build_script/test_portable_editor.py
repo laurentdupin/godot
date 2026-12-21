@@ -1,0 +1,375 @@
+#!/usr/bin/env python3
+"""Export a new, unrelated project with a finished portable editor and run the results.
+
+python build_script/test_portable_editor.py --editor bin/godot.windows.editor.x86_64.portable.exe [--gradle] [--wsl Ubuntu-22.04]
+
+The editor is copied alone into an empty directory with its own settings, so nothing
+installed on this computer can stand in for a missing runtime.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+import android_toolchain
+import embedded_exports as exports
+
+SCRIPT = '''extends Node
+func _ready():
+	var data := FileAccess.get_file_as_string("res://data.txt")
+	print("PROBE:", JSON.stringify({"data": data, "debug": OS.is_debug_build(), "args": OS.get_cmdline_user_args(),
+		"hash": Engine.get_version_info().hash, "html": ClassDB.class_exists("HTMLView"),
+		"openxr": ClassDB.class_exists("OpenXRInterface"), "template": OS.has_feature("template")}))
+	get_tree().quit(7)
+'''
+PROJECT = '''config_version=5
+[application]
+config/name="Unrelated Project"
+run/main_scene="res://main.tscn"
+[rendering]
+textures/vram_compression/import_etc2_astc=true
+textures/vram_compression/import_s3tc_bptc=true
+'''
+SCENE = '''[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://main.gd" id="1"]
+[node name="Main" type="Node"]
+script = ExtResource("1")
+'''
+
+
+def engine_version():
+    values = {}
+    exec((Path(__file__).resolve().parent.parent / "version.py").read_text(encoding="utf-8"), values)
+    return f"{values['major']}.{values['minor']}"
+
+
+def read_index(editor):
+    with editor.open("rb") as stream:
+        stream.seek(-exports.FOOTER.size, os.SEEK_END)
+        size, magic = exports.FOOTER.unpack(stream.read())
+        if magic != exports.MAGIC:
+            raise SystemExit(f"{editor} has no built-in runtimes.")
+        stream.seek(-exports.FOOTER.size - size, os.SEEK_END)
+        return json.loads(stream.read(size))
+
+
+class Workspace:
+    def __init__(self, root, editor):
+        self.root = root
+        self.home = root / "editor"
+        self.home.mkdir(parents=True)
+        self.editor = self.home / editor.name
+        shutil.copy2(editor, self.editor)
+        (self.home / "_sc_").touch()
+        self.configure({})
+
+    def configure(self, settings):
+        """The tests read messages, so the editor must not follow the system language."""
+        folder = self.home / "editor_data"
+        folder.mkdir(exist_ok=True)
+        text = '[gd_resource type="EditorSettings" format=3]\n[resource]\n'
+        for key, value in {"interface/editor/localization/editor_language": "en", **settings}.items():
+            text += f"{key} = {json.dumps(value)}\n"
+        (folder / f"editor_settings-{engine_version()}.tres").write_text(text, encoding="utf-8")
+
+    def project(self, name, presets):
+        directory = self.root / name
+        directory.mkdir()
+        (directory / "project.godot").write_text(PROJECT, encoding="utf-8")
+        (directory / "main.tscn").write_text(SCENE, encoding="utf-8")
+        (directory / "main.gd").write_text(SCRIPT, encoding="utf-8")
+        (directory / "data.txt").write_text("payload é", encoding="utf-8")
+        text = ""
+        for index, (preset, platform, options) in enumerate(presets):
+            text += (f'[preset.{index}]\nname="{preset}"\nplatform="{platform}"\nrunnable=true\nexport_filter="all_resources"\n'
+                     f'include_filter="*.txt"\nexclude_filter=""\nexport_path=""\n[preset.{index}.options]\n')
+            text += "".join(f"{key}={json.dumps(value)}\n" for key, value in options.items())
+        (directory / "export_presets.cfg").write_text(text, encoding="utf-8")
+        return directory
+
+    def export(self, project, preset, output, mode="release", timeout=300):
+        output.parent.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run([str(self.editor), "--headless", "--path", str(project), f"--export-{mode}", preset, str(output)],
+                                capture_output=True, timeout=timeout)
+        return result.returncode, (result.stdout + result.stderr).decode("utf-8", "replace")
+
+
+class Skip(Exception):
+    pass
+
+
+def expect(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def probe(command, directory):
+    result = subprocess.run(command, cwd=directory, capture_output=True, timeout=60)
+    text = (result.stdout + result.stderr).decode("utf-8", "replace")
+    line = next((line for line in text.splitlines() if line.startswith("PROBE:")), None)
+    expect(line, f"No output from the exported project (exit {result.returncode}):\n{text[-1500:]}")
+    expect(result.returncode == 7, f"Exit code {result.returncode} instead of 7")
+    return json.loads(line[len("PROBE:"):])
+
+
+def check_probe(data, index, mode, modules):
+    expect(data["data"] == "payload é", "The project data is wrong")
+    expect(data["hash"] == index["engine"], "The runtime comes from another revision")
+    expect(data["debug"] == (mode == "debug") and data["template"], "The wrong configuration was exported")
+    expect(data["html"] == ("html_css" in modules), "HCSR support differs from the metadata")
+    expect(data["args"] == ["ünïcode"], f"Arguments were changed: {data['args']}")
+
+
+class Tests:
+    def __init__(self, root, editor, options):
+        self.root, self.source, self.options = root, editor, options
+        self.index = read_index(editor)
+        self.workspace = Workspace(root / "main", editor)
+        self.elsewhere = root / "elsewhere"
+        self.elsewhere.mkdir()
+
+    def names(self, platform):
+        return [name for name, info in self.index["bundles"].items() if info["platform"] == platform]
+
+    def skip(self, reason):
+        raise Skip(reason)
+
+    # Desktop targets of this host: export, then run from another directory.
+    def native(self, platform, preset, extension):
+        names = self.names(platform)
+        if not names:
+            self.skip(f"no {platform} runtime")
+
+        def one(name):
+            info = self.index["bundles"][name]
+            mode = info["configuration"]
+            project = self.workspace.project(f"{platform}-{mode} ü", [(preset, preset, {"binary_format/architecture": info["architecture"]})])
+            output = self.root / f"out-{platform}-{mode} ü" / f"My App{extension or '.' + info['architecture']}"
+            code, log = self.workspace.export(project, preset, output, mode)
+            expect(code == 0 and output.is_file(), f"Export failed ({code}):\n{log[-3000:]}")
+            for dependency in info["dependencies"]:
+                expect((output.parent / dependency).is_file(), f"{dependency} was not exported")
+            return output, info, mode
+
+        with ThreadPoolExecutor() as pool:
+            return list(pool.map(one, names))
+
+    def test_windows(self):
+        """Export and run every Windows runtime"""
+        for output, info, mode in self.native("windows", "Windows Desktop", ".exe"):
+            if sys.platform == "win32":
+                check_probe(probe([str(output), "--headless", "--", "ünïcode"], self.elsewhere), self.index, mode, info["modules"])
+
+    def test_linux(self):
+        """Export and run every Linux runtime"""
+        results = self.native("linux", "Linux", "")
+        for output, info, mode in results:
+            command = [str(output), "--headless", "--", "ünïcode"]
+            directory = self.elsewhere
+            if sys.platform == "win32":
+                if not self.options.wsl:
+                    self.skip("exported, but not run: pass --wsl DISTRIBUTION")
+                path = "/mnt/" + output.drive[0].lower() + output.as_posix()[2:]
+                command = ["wsl", "-d", self.options.wsl, "--cd", "/", "--", path, *command[1:]]
+            check_probe(probe(command, directory), self.index, mode, info["modules"])
+
+    def small(self):
+        """One quick export for tests of the packaging itself."""
+        for platform, preset, extension in (("windows", "Windows Desktop", ".exe"), ("linux", "Linux", "")):
+            for name in sorted(self.names(platform), reverse=True):
+                info = self.index["bundles"][name]
+                return name, info, preset, extension or "." + info["architecture"]
+        self.skip("no desktop runtime")
+
+    def test_cache(self):
+        """Export concurrently from an empty cache, then repair a damaged one"""
+        name, info, preset, extension = self.small()
+        workspace = Workspace(self.root / "cache", self.source)
+        options = {"binary_format/architecture": info["architecture"]}
+        projects = [workspace.project(f"project{i}", [(preset, preset, options)]) for i in range(4)]
+        outputs = [self.root / "cache" / f"out{i}" / f"app{extension}" for i in range(4)]
+        with ThreadPoolExecutor() as pool:
+            results = list(pool.map(lambda pair: workspace.export(pair[0], preset, pair[1], info["configuration"]), zip(projects, outputs)))
+        for (code, log), output in zip(results, outputs):
+            expect(code == 0 and output.is_file(), f"Concurrent export failed:\n{log[-2000:]}")
+        cached = [path for path in workspace.home.rglob(name) if path.is_file()]
+        expect(len(cached) == 1, f"Expected one cached template, found {cached}")
+        expect(not list(cached[0].parent.glob("*.tmp")), "Temporary files were left in the cache")
+        reference = cached[0].read_bytes()
+        cached[0].write_bytes(b"damaged")
+        # An unused cache of an older editor goes away. A recent one stays.
+        caches = cached[0].parent.parent.parent
+        for digest, age in (("0" * 64, 90), ("1" * 64, 1)):
+            (caches / digest).mkdir()
+            (caches / digest / ".last_used").write_text(str(int(time.time()) - age * 86400))
+        code, log = workspace.export(projects[0], preset, self.root / "cache/again" / f"app{extension}", info["configuration"])
+        expect(code == 0 and cached[0].read_bytes() == reference, f"The damaged cache was not repaired:\n{log[-2000:]}")
+        expect(not (caches / ("0" * 64)).exists() and (caches / ("1" * 64)).exists(), "Old caches were not pruned correctly")
+
+    def test_variants(self):
+        """Embed the PCK and export a ZIP archive"""
+        name, info, preset, extension = self.small()
+        base = {"binary_format/architecture": info["architecture"]}
+        project = self.workspace.project("variants", [("Embedded", preset, dict(base, **{"binary_format/embed_pck": True})),
+                                                      ("Zip", preset, base)])
+        output = self.root / "variants" / f"app{extension}"
+        code, log = self.workspace.export(project, "Embedded", output, info["configuration"])
+        expect(code == 0 and not output.with_suffix(".pck").exists(), f"Embedding failed:\n{log[-2000:]}")
+        if info["platform"] == {"win32": "windows", "linux": "linux"}.get(sys.platform):
+            check_probe(probe([str(output), "--headless", "--", "ünïcode"], self.elsewhere), self.index, info["configuration"], info["modules"])
+        archive = self.root / "variants/app.zip"
+        code, log = self.workspace.export(project, "Zip", archive, info["configuration"])
+        expect(code == 0, f"ZIP export failed:\n{log[-2000:]}")
+        with zipfile.ZipFile(archive) as package:
+            contents = {Path(path).name for path in package.namelist()}
+        expect(set(info["dependencies"]) <= contents, f"The ZIP lacks dependencies: {contents}")
+
+    def test_errors(self):
+        """Report invalid overrides and runtimes this editor does not contain"""
+        name, info, preset, extension = self.small()
+        presets = [("Override", preset, {"binary_format/architecture": info["architecture"], "custom_template/debug": "missing",
+                                         "custom_template/release": "missing"}),
+                   ("Absent", preset, {"binary_format/architecture": "x86_32"})]
+        project = self.workspace.project("errors", presets)
+        for preset_name, expected in (("Override", "Custom release template not found"), ("Absent", "Built-in runtimes:")):
+            code, log = self.workspace.export(project, preset_name, self.root / "errors-out" / f"app{extension}")
+            expect(code != 0 and expected in log, f"{preset_name}: exit {code}, missing '{expected}':\n{log[-2000:]}")
+
+    def test_signed_editor(self):
+        """Find the runtimes in an editor that carries an Authenticode certificate table"""
+        if sys.platform != "win32":
+            self.skip("Windows only")
+        name, info, preset, extension = self.small()
+        workspace = Workspace(self.root / "signed", self.source)
+        with workspace.editor.open("r+b") as stream:
+            stream.seek(0, os.SEEK_END)
+            offset = stream.tell()
+            expect(offset % 8 == 0, "The overlay is not aligned for signing")
+            stream.write(struct.pack("<IHH", 64, 0x0200, 2) + b"\0" * 56)
+            stream.seek(0x3c)
+            header = struct.unpack("<I", stream.read(4))[0]
+            stream.seek(header + 24 + 112 + 4 * 8)
+            stream.write(struct.pack("<II", offset, 64))
+        project = workspace.project("project", [(preset, preset, {"binary_format/architecture": info["architecture"]})])
+        code, log = workspace.export(project, preset, self.root / "signed/out" / f"app{extension}", info["configuration"])
+        expect(code == 0, f"Export failed:\n{log[-2000:]}")
+
+    def android(self, name):
+        if name not in self.index["bundles"]:
+            self.skip("no Android runtime")
+        environment, _ = android_toolchain.environment(Path(__file__).resolve().parent.parent, dict(os.environ))
+        workspace = Workspace(self.root / name, self.source)
+        keystore = workspace.root / "debug.keystore"
+        java = Path(environment["JAVA_HOME"])
+        subprocess.run([str(java / "bin/keytool"), "-genkeypair", "-keystore", str(keystore), "-alias", "androiddebugkey",
+                        "-storepass", "android", "-keypass", "android", "-dname", "CN=Test", "-keyalg", "RSA", "-validity", "30"],
+                       check=True, capture_output=True)
+        workspace.configure({"export/android/java_sdk_path": java.as_posix(),
+                             "export/android/android_sdk_path": Path(environment["ANDROID_HOME"]).as_posix()})
+        info = self.index["bundles"][name]
+        enabled = info["architecture"].split(",")
+        options = {f"architectures/{abi}": architecture in enabled for architecture, abi in
+                   (("arm32", "armeabi-v7a"), ("arm64", "arm64-v8a"), ("x86_32", "x86"), ("x86_64", "x86_64"))}
+        options.update({"package/unique_name": "org.example.unrelated", "keystore/debug": keystore.as_posix(),
+                        "keystore/debug_user": "androiddebugkey", "keystore/debug_password": "android",
+                        "keystore/release": keystore.as_posix(), "keystore/release_user": "androiddebugkey",
+                        "keystore/release_password": "android"})
+        return workspace, options, {android_toolchain.ABIS[architecture] for architecture in enabled}, environment
+
+    def check_apk(self, apk, abis, environment):
+        with zipfile.ZipFile(apk) as package:
+            names = package.namelist()
+        found = {path.split("/")[1] for path in names if path.startswith("lib/") and path.endswith("/libgodot_android.so")}
+        expect(found == abis, f"{apk.name} contains {found}, expected {abis}")
+        expect(any("main.gd" in path for path in names), "The project data is missing")
+        tools = Path(environment["ANDROID_HOME"]) / "build-tools"
+        latest = sorted(tools.iterdir())[-1]
+        result = subprocess.run([str(latest / ("apksigner.bat" if sys.platform == "win32" else "apksigner")), "verify", str(apk)],
+                                capture_output=True, env=environment)
+        expect(result.returncode == 0, f"Invalid APK signature: {result.stderr.decode(errors='replace')}")
+        if self.options.keep_apk:
+            self.options.keep_apk.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(apk, self.options.keep_apk / apk.name)
+        return names
+
+    def test_android_apk(self):
+        """Export debug and release APKs, and reject an ABI that is not built in"""
+        workspace, options, abis, environment = self.android("android_release.apk")
+        project = workspace.project("project", [("Android", "Android", options),
+                                                ("Unsupported", "Android", dict(options, **{"architectures/x86_64": True}))])
+        for mode in exports.MODES:
+            apk = workspace.root / "out" / f"template-{mode}.apk"
+            code, log = workspace.export(project, "Android", apk, mode)
+            expect(code == 0 and apk.is_file(), f"APK export failed:\n{log[-3000:]}")
+            self.check_apk(apk, abis, environment)
+        code, log = workspace.export(project, "Unsupported", workspace.root / "out/unsupported.apk")
+        expect(code != 0 and "does not support x86_64" in log, f"The missing ABI was not reported:\n{log[-2000:]}")
+
+    def test_android_gradle(self):
+        """Build an OpenXR project with Gradle from the built-in source archive"""
+        if not self.options.gradle:
+            self.skip("pass --gradle")
+        workspace, options, abis, environment = self.android("android_source.zip")
+        options.update({"gradle_build/use_gradle_build": True, "xr_features/xr_mode": 1})
+        project = workspace.project("project", [("Android", "Android", options)])
+        with (project / "project.godot").open("a", encoding="utf-8") as stream:
+            stream.write("[xr]\nopenxr/enabled=true\nshaders/enabled=true\n")
+        for mode in exports.MODES:
+            apk = workspace.root / "out" / f"gradle-xr-{mode}.apk"
+            command = [str(workspace.editor), "--headless", "--path", str(project), f"--export-{mode}", "Android", str(apk)]
+            apk.parent.mkdir(exist_ok=True)
+            result = subprocess.run(command, capture_output=True, timeout=900)
+            log = (result.stdout + result.stderr).decode("utf-8", "replace")
+            expect(result.returncode == 0 and apk.is_file(), f"Gradle export failed:\n{log[-4000:]}")
+            names = self.check_apk(apk, abis, environment)
+            for abi in abis:
+                expect(f"lib/{abi}/libopenxr_loader.so" in names, "The OpenXR loader is missing")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--editor", type=Path, required=True)
+    parser.add_argument("--only", nargs="*", help="Test names, such as windows or cache")
+    parser.add_argument("--jobs", type=int, default=4, help="Tests to run at the same time")
+    parser.add_argument("--gradle", action="store_true", help="Also run the Gradle export (downloads its dependencies)")
+    parser.add_argument("--wsl", help="Run exported Linux projects in this WSL distribution")
+    parser.add_argument("--keep-apk", type=Path, help="Copy the exported APKs here for device tests")
+    options = parser.parse_args()
+    failed = 0
+    with tempfile.TemporaryDirectory(prefix="godot-portable-", ignore_cleanup_errors=True) as directory:
+        tests = Tests(Path(directory), options.editor.resolve(), options)
+        names = [name[len("test_"):] for name in dir(tests) if name.startswith("test_")]
+        names = [name for name in names if not options.only or name in options.only]
+
+        def run(name):
+            test = getattr(tests, "test_" + name)
+            start = time.monotonic()
+            try:
+                test()
+                status, detail = "PASS", ""
+            except Skip as reason:
+                status, detail = "SKIP", f" - {reason}"
+            except Exception as error:
+                status, detail = "FAIL", f"\n{type(error).__name__}: {error}"
+            return status, f"{status} {name} ({time.monotonic() - start:.0f}s): {test.__doc__}{detail}"
+
+        # Each test has its own project and output.
+        with ThreadPoolExecutor(options.jobs) as pool:
+            for status, line in pool.map(run, names):
+                print(line, flush=True)
+                failed += status == "FAIL"
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    raise SystemExit(main())

@@ -1,10 +1,15 @@
 import hashlib
+import io
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
+from unittest.mock import patch
+import zipfile
 import zlib
 
+import android_toolchain
 import embedded_exports as exports
 
 
@@ -76,3 +81,120 @@ class PortableEditorTests(unittest.TestCase):
         receipt.write_text(json.dumps(content))
         with self.assertRaises(RuntimeError):
             exports.imported_bundle(receipt, self.revisions)
+
+    def test_optional_metadata_survives_import(self):
+        name, files, metadata = self.bundle("release")
+        metadata.update(precision="single", modules=["gdscript"], build_options=["arch=x86_64"])
+        exports.write_receipt(self.root / "dist", self.revisions, (name, files, metadata))
+        imported = exports.imported_bundle(self.root / "dist" / name / "runtime.json", self.revisions)
+        self.assertEqual(imported[2], metadata)
+
+
+def thin_image(cpu, payload):
+    return struct.pack("<IIII", 0xfeedfacf, cpu, 3, 2) + payload
+
+
+class NativePackageTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+
+    def macos(self, architecture, cpu, configuration="both"):
+        package = self.root / f"{architecture}.zip"
+        with zipfile.ZipFile(package, "w") as archive:
+            archive.writestr("macos_template.app/Contents/Info.plist", "plist")
+            for mode in exports.MODES:
+                archive.writestr(f"{exports.MACOS_BINARIES}godot_macos_{mode}.{architecture}",
+                                 thin_image(cpu, f"{architecture} {mode}".encode()))
+        return "macos.zip", {"macos.zip": package}, dict(platform="macos", architecture=architecture,
+            configuration=configuration, hcsr_linkage="static", dependencies=[], modules=["common", architecture])
+
+    def test_macos_universal_merge(self):
+        intel, arm = self.macos("x86_64", 0x01000007), self.macos("arm64", 0x0100000c)
+        self.assertEqual(exports.merge_macos([arm], self.root / "out.zip"), [arm])
+        (name, files, metadata), = exports.merge_macos([intel, arm], self.root / "out.zip")
+        self.assertEqual((metadata["architecture"], metadata["modules"]), ("arm64,x86_64", ["common"]))
+        with zipfile.ZipFile(files[name]) as archive:
+            self.assertEqual(sorted(path.rsplit("/", 1)[1] for path in archive.namelist()),
+                             ["Info.plist", "godot_macos_debug.universal", "godot_macos_release.universal"])
+            data = archive.read(exports.MACOS_BINARIES + "godot_macos_debug.universal")
+        self.assertEqual(struct.unpack_from(">II", data), (0xcafebabe, 2))
+        for index, expected in enumerate((b"x86_64 debug", b"arm64 debug")):
+            _, _, offset, size, align = struct.unpack_from(">IIIII", data, 8 + index * 20)
+            self.assertEqual(offset % (1 << align), 0)
+            self.assertTrue(data[offset:offset + size].endswith(expected))
+
+    def test_macos_merge_rejects_mismatches(self):
+        arm = self.macos("arm64", 0x0100000c)
+        with self.assertRaises(RuntimeError):
+            exports.merge_macos([arm, arm], self.root / "out.zip")
+        with self.assertRaises(RuntimeError):
+            exports.merge_macos([arm, self.macos("x86_64", 0x01000007, "release")], self.root / "out.zip")
+
+    def android(self, apk_abis, library_abis):
+        output = self.root / "bin"
+        output.mkdir(exist_ok=True)
+        library = io.BytesIO()
+        with zipfile.ZipFile(library, "w") as archive:
+            for abi in library_abis:
+                archive.writestr(f"jni/{abi}/libgodot_android.so", "engine")
+        with zipfile.ZipFile(output / "android_source.zip", "w") as archive:
+            for mode in exports.MODES:
+                archive.writestr(f"libs/{mode}/godot-lib.template_{mode}.aar", library.getvalue())
+        for mode in exports.MODES:
+            with zipfile.ZipFile(output / f"android_{mode}.apk", "w") as archive:
+                for abi in apk_abis:
+                    archive.writestr(f"lib/{abi}/libgodot_android.so", "engine")
+
+    def test_android_bundles_match_selected_abis(self):
+        self.android(["arm64-v8a"], ["arm64-v8a"])
+        bundles = list(exports.android_bundles(self.root, ("arm64",)))
+        self.assertEqual([bundle[0] for bundle in bundles],
+                         ["android_debug.apk", "android_release.apk", "android_source.zip"])
+        self.assertEqual({bundle[2]["architecture"] for bundle in bundles}, {"arm64"})
+        with self.assertRaises(RuntimeError):
+            list(exports.android_bundles(self.root, ("arm32", "arm64")))
+
+    def test_android_rejects_stale_engines(self):
+        for apk, library in ((["arm64-v8a", "x86_64"], ["arm64-v8a"]), (["arm64-v8a"], ["arm64-v8a", "x86_64"])):
+            self.android(apk, library)
+            with self.assertRaisesRegex(RuntimeError, "x86_64"):
+                list(exports.android_bundles(self.root, ("arm64",)))
+
+
+class AndroidToolchainTests(unittest.TestCase):
+    required = {"ndk": "29.0.1", "platform": "android-36", "build_tools": "36.1.0"}
+
+    def test_sdk_contents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            sdk = Path(directory)
+            for path, text in (("platforms/android-36/android.jar", ""), ("build-tools/36.1.0/source.properties", "")):
+                (sdk / path).parent.mkdir(parents=True)
+                (sdk / path).write_text(text)
+            environment = {"ANDROID_HOME": directory}
+            # The directory alone is what a removed or partial installation leaves behind.
+            (sdk / "ndk/29.0.1").mkdir(parents=True)
+            with self.assertRaisesRegex(RuntimeError, "ndk;29.0.1"):
+                android_toolchain.find_sdk(self.required, environment)
+            (sdk / "ndk/29.0.1/source.properties").write_text("Pkg.Revision = 29.0.1")
+            self.assertEqual(android_toolchain.find_sdk(self.required, environment), sdk)
+
+    def test_java_prefers_the_supported_version(self):
+        homes = {Path("new"): 25, Path("newer"): 21, Path("pinned"): 17}
+        with patch.object(android_toolchain, "java_candidates", return_value=list(homes)), \
+             patch.object(android_toolchain, "java_version", side_effect=homes.get):
+            self.assertEqual(android_toolchain.find_java({}), Path("pinned"))
+            homes.pop(Path("pinned")), homes.pop(Path("newer"))
+            with patch.object(android_toolchain, "java_candidates", return_value=[Path("new")]):
+                with self.assertRaisesRegex(RuntimeError, "JDK 17"):
+                    android_toolchain.find_java({})
+
+    def test_repository_requirements(self):
+        found = android_toolchain.requirements(Path(__file__).resolve().parent.parent)
+        self.assertRegex(found["ndk"], r"^\d+\.\d+\.\d+$")
+        self.assertRegex(found["build_tools"], r"^\d+\.\d+\.\d+$")
+
+
+if __name__ == "__main__":
+    unittest.main()
