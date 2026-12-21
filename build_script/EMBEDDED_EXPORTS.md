@@ -54,8 +54,8 @@ of the original eight-point review.
 | Precision, ABI and configuration checks | Yes | A missing architecture, a missing ABI and an invalid override. Double precision was not built. |
 | Runtime list in the export dialog | Yes | Built in, missing and overridden runtimes |
 | Android ARM64 engine | Yes | NDK 29, 16 KB pages, no HCSR symbols exposed. ARMv7 was not rebuilt. |
-| Android APK, Gradle and OpenXR exports | Yes | Signatures and contents. Release APKs ran in an x86_64 emulator that translates ARM64. An HCSR page rendered and changed there. |
-| Quest hardware | Yes | Not tested. No headset was connected. |
+| Android APK, Gradle and OpenXR exports | Yes | Signatures and contents. Debug and release APKs ran in an x86_64 emulator that translates ARM64. An HCSR page rendered and changed there. |
+| Quest hardware | Yes | Debug and release Gradle exports of a generic OpenXR project with the Meta vendor extension ran on a Quest 3S. The session reached focus at 72 Hz, and 90 of 90 HCSR changes were drawn in the same frame. Passthrough, controllers and hands were not exercised. |
 | Linux x86_64, static and dynamic HCSR | Yes | Exported from Linux and Windows, ran in WSL. Both linkages rendered identical images with Vulkan and with OpenGL. |
 | macOS universal bundle | Yes | Merge logic only, with synthetic files. Needs a Mac. |
 | ExtractAndTranslate on Windows | Yes | Exported and packaged. Its Windows template scripts are gone. macOS keeps its own profile. |
