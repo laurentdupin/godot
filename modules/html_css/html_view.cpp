@@ -464,6 +464,10 @@ void HTMLView::_frame_pre_draw() {
 	}
 	frame_render_serviced_generation = frame_render_request_generation;
 	frame_render_pending = surface->has_pending_frame_request() || surface->has_pending_output();
+	// An unchanged edit can finish without a new generation or activation signal.
+	if (frame_budget_request_usec != 0 && !frame_render_pending && surface->get_active_frame_generation() == frame_budget_request_after_generation && !surface->has_terminal_render_failure()) {
+		_finish_frame_budget_request(frame_budget_request_after_generation, SNAME("no_visual_output"));
+	}
 	set_process_internal(frame_render_pending);
 #else
 	if (!frame_render_pending) {

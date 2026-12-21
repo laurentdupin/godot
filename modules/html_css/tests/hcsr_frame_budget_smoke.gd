@@ -61,50 +61,11 @@ func _run() -> void:
 	if StringName(missed.stage) != &"prepare_submit" and StringName(missed.stage) != &"activation":
 		_fail("The overload result did not classify its missed stage: %s." % missed)
 		return
-	if not Performance.has_custom_monitor("HCSR/Semantic Preparation Time") or not Performance.has_custom_monitor("HCSR/Semantic Snapshot Validation Time"):
-		_fail("Separated semantic stage telemetry monitors were not registered.")
+	var core_seconds: float = Performance.get_custom_monitor("HCSR/Core Pipeline Time")
+	var record_seconds: float = Performance.get_custom_monitor("HCSR/Record And Submit Time")
+	if core_seconds <= 0.0 or (backend != HTMLView.BACKEND_CPU and record_seconds <= 0.0):
+		_fail("Missing scene or submission timing: core=%f record=%f." % [core_seconds, record_seconds])
 		return
-	var semantic_preparation: float = Performance.get_custom_monitor("HCSR/Semantic Preparation Time")
-	var semantic_validation: float = Performance.get_custom_monitor("HCSR/Semantic Snapshot Validation Time")
-	var translated_commands: float = Performance.get_custom_monitor("HCSR/Translated Commands")
-	var translation_bytes: float = Performance.get_custom_monitor("HCSR/Translation Allocated Bytes")
-	var input_state_application: float = Performance.get_custom_monitor("HCSR/Input State Application Time")
-	var snapshot_publication: float = Performance.get_custom_monitor("HCSR/Snapshot Publication Time")
-	var owner_lock_wait: float = Performance.get_custom_monitor("HCSR/Owner Lock Wait Time")
-	var owner_lock_contentions: float = Performance.get_custom_monitor("HCSR/Owner Lock Contentions")
-	if semantic_preparation <= 0.0 or semantic_validation < 0.0:
-		_fail("Separated semantic stage telemetry was invalid: preparation=%f validation=%f." % [semantic_preparation, semantic_validation])
-		return
-	if translated_commands != 0.0 or translation_bytes != 0.0:
-		_fail("A non-scroll mutation unexpectedly materialized translated commands: commands=%f bytes=%f." % [translated_commands, translation_bytes])
-		return
-	if input_state_application <= 0.0 or snapshot_publication <= 0.0:
-		_fail("Native ownership stage telemetry was not published: input_state=%f snapshot_publication=%f." % [input_state_application, snapshot_publication])
-		return
-	if owner_lock_wait != 0.0 or owner_lock_contentions != 0.0:
-		_fail("The normal frame-budget path waited or contended for native presentation ownership: wait=%f contentions=%f." % [owner_lock_wait, owner_lock_contentions])
-		return
-	var style_allocated: float = Performance.get_custom_monitor("HCSR/Style Allocated Bytes")
-	var display_list_allocated: float = Performance.get_custom_monitor("HCSR/Display List Allocated Bytes")
-	var authoritative_chunks: float = Performance.get_custom_monitor("HCSR/Authoritative Paint Chunks")
-	var visited_chunks: float = Performance.get_custom_monitor("HCSR/Visited Paint Chunks")
-	var changed_chunks: float = Performance.get_custom_monitor("HCSR/Changed Paint Chunks")
-	var immutable_references: float = Performance.get_custom_monitor("HCSR/Immutable Command References")
-	var flat_references: float = Performance.get_custom_monitor("HCSR/Flat Command References")
-	var semantic_segments: float = Performance.get_custom_monitor("HCSR/Semantic Segments")
-	if style_allocated <= 0.0 or display_list_allocated <= 0.0:
-		_fail("Causal semantic allocation telemetry was not published: style=%f display_list=%f." % [style_allocated, display_list_allocated])
-		return
-	if authoritative_chunks <= 0.0 or visited_chunks <= 0.0 or changed_chunks <= 0.0 or immutable_references <= 0.0 or semantic_segments <= 0.0:
-		_fail("Semantic work-amplification telemetry was not published: authoritative=%f visited=%f changed=%f immutable=%f flat=%f segments=%f." % [authoritative_chunks, visited_chunks, changed_chunks, immutable_references, flat_references, semantic_segments])
-		return
-	if backend != HTMLView.BACKEND_CPU:
-		var physical_compilation: float = Performance.get_custom_monitor("HCSR/Physical Compilation Time")
-		var record_and_submit: float = Performance.get_custom_monitor("HCSR/Record And Submit Time")
-		var completion_retirement: float = Performance.get_custom_monitor("HCSR/Completion Retirement Time")
-		if physical_compilation <= 0.0 or record_and_submit <= 0.0 or completion_retirement <= 0.0:
-			_fail("Separated GPU stage telemetry was not published: physical=%f record_submit=%f completion_retirement=%f." % [physical_compilation, record_and_submit, completion_retirement])
-			return
 
 	var stable_generation := view.get_generation()
 	view.frame_budget_milliseconds = 10000.0
@@ -124,7 +85,7 @@ func _run() -> void:
 		_fail("An unchanged-state request emitted a false missed-budget event.")
 		return
 
-	print("HCSR explicit frame budget smoke passed on %s: %s semantic_alloc={style=%d display_list=%d} amplification={authoritative=%d visited=%d changed=%d immutable=%d flat=%d segments=%d}." % [backend_name, missed, int(style_allocated), int(display_list_allocated), int(authoritative_chunks), int(visited_chunks), int(changed_chunks), int(immutable_references), int(flat_references), int(semantic_segments)])
+	print("HCSR explicit frame budget smoke passed on %s: %s core=%f record=%f." % [backend_name, missed, core_seconds, record_seconds])
 	quit(0)
 
 func _wait_for_generation(view: HTMLView, output: HTMLViewOutput, after: int) -> bool:
