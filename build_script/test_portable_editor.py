@@ -194,15 +194,15 @@ class Tests:
         name, info, preset, extension = self.small()
         workspace = Workspace(self.root / "cache", self.source)
         options = {"binary_format/architecture": info["architecture"]}
-        projects = [workspace.project(f"project{i}", [(preset, preset, options)]) for i in range(4)]
-        outputs = [self.root / "cache" / f"out{i}" / f"app{extension}" for i in range(4)]
+        projects = [workspace.project(f"project{i}", [(preset, preset, options)]) for i in range(8)]
+        outputs = [self.root / "cache" / f"out{i}" / f"app{extension}" for i in range(8)]
         with ThreadPoolExecutor() as pool:
             results = list(pool.map(lambda pair: workspace.export(pair[0], preset, pair[1], info["configuration"]), zip(projects, outputs)))
         for (code, log), output in zip(results, outputs):
             expect(code == 0 and output.is_file(), f"Concurrent export failed:\n{log[-2000:]}")
         cached = [path for path in workspace.home.rglob(name) if path.is_file()]
         expect(len(cached) == 1, f"Expected one cached template, found {cached}")
-        expect(not list(cached[0].parent.glob("*.tmp")), "Temporary files were left in the cache")
+        expect(not list(cached[0].parent.parent.glob("*.tmp*")), "Temporary files were left in the cache")
         reference = cached[0].read_bytes()
         cached[0].write_bytes(b"damaged")
         # An unused cache of an older editor goes away. A recent one stays.

@@ -49,18 +49,19 @@ of the original eight-point review.
 
 | Area | Implemented | Verified |
 | --- | --- | --- |
-| Windows x86_64 player, debug and release | Yes | Export, start from another directory, D3D12 and Vulkan first frame, 137 reference images. Repeat after engine changes. |
-| Packed editor, cache, signing layout | Yes | Synthetic certificate table. A real certificate has not been tried. |
-| Unused caches removed after 30 days | Yes | Pending |
-| Precision, ABI and configuration checks | Yes | Pending |
-| Runtime list in the export dialog | Yes | Pending |
-| Android ARM64 engine | Yes | Debug links with NDK 29. It has 16 KB pages and exposes no HCSR symbols. Release pending. |
-| Android APK, Gradle and OpenXR exports | Yes | Pending |
+| Windows x86_64 player, debug and release | Yes | Export, start from another directory, D3D12 and Vulkan first frame, 137 reference images. The images predate the export checks, which did not change the player's code. |
+| Packed editor, cache, signing layout | Yes | Eight exports at once, repair of a damaged cache, removal of old caches. Synthetic certificate table only. A real certificate has not been tried. |
+| Precision, ABI and configuration checks | Yes | A missing architecture, a missing ABI and an invalid override. Double precision was not built. |
+| Runtime list in the export dialog | Yes | Built in, missing and overridden runtimes |
+| Android ARM64 engine | Yes | NDK 29, 16 KB pages, no HCSR symbols exposed. ARMv7 was not rebuilt. |
+| Android APK, Gradle and OpenXR exports | Yes | Signatures and contents. Release APKs ran in an x86_64 emulator that translates ARM64. An HCSR page rendered and changed there. |
 | Quest hardware | Yes | Not tested. No headset was connected. |
-| Linux x86_64, static and dynamic HCSR | Yes | Pending |
+| Linux x86_64, static and dynamic HCSR | Yes | Exported from Linux and Windows, ran in WSL. Both linkages rendered identical images with Vulkan and with OpenGL. |
 | macOS universal bundle | Yes | Merge logic only, with synthetic files. Needs a Mac. |
-| ExtractAndTranslate on Windows | Yes | Exported and packaged. Its template scripts are gone. |
-| DeepDesktop on Windows | Yes | Exported and packaged. |
+| ExtractAndTranslate on Windows | Yes | Exported and packaged. Its Windows template scripts are gone. macOS keeps its own profile. |
+| DeepDesktop on Windows | Yes | Exported and packaged. Its Windows template scripts are gone. |
+| DeepDesktop on Quest | Yes | The preset exported from a copy without InferBridge. The full application needs its Android components rebuilt first. |
+| DeepDesktop on Linux and macOS | No | Still uses its own templates. Linux releases need the Steam Runtime container. |
 | Steam | Wrapping | Not launched through the Steam client. |
 
 ### Platform decisions
@@ -77,6 +78,8 @@ of the original eight-point review.
 * The Linux runtime needs the C library of its build host or newer. Build in
   the Steam Runtime container for wide distribution. A build on Ubuntu 22.04
   requires glibc 2.35.
+* An Android export needs the SDK packages that Godot checks: platform-tools,
+  build-tools 36.1.0, platforms/android-36 and cmdline-tools/latest.
 * Android builds use `swappy=no`, since the library is a separate download.
 
 NativeAOT and the NDK each carry a libunwind. NDK 29 no longer links when both

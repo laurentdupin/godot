@@ -101,6 +101,13 @@ String cache_directory(const String &p_name) {
 	return cache_root().path_join(archive().digest).path_join(p_name);
 }
 
+void erase(const String &p_directory) {
+	Ref<DirAccess> dir = DirAccess::open(p_directory);
+	if (dir.is_valid() && dir->erase_contents_recursive() == OK) {
+		DirAccess::remove_absolute(p_directory);
+	}
+}
+
 // Every editor build has its own cache. Remove those that no editor used for a
 // month. Recent ones may belong to another editor that is exporting right now.
 void prune_cache() {
@@ -121,25 +128,18 @@ void prune_cache() {
 		}
 		const uint64_t used = FileAccess::get_file_as_string(marker).to_int();
 		if (digest.length() == 64 && used > 0 && used + CACHE_LIFETIME < now) {
-			Ref<DirAccess> dir = DirAccess::open(cache_root().path_join(digest));
-			if (dir.is_valid() && dir->erase_contents_recursive() == OK) {
-				DirAccess::remove_absolute(cache_root().path_join(digest));
-			}
+			erase(cache_root().path_join(digest));
 		}
 	}
 }
 
-bool extract(const Dictionary &p_info, const String &p_path) {
-	const String hash = p_info.get("sha256", "");
+bool unpack(const Dictionary &p_info, const String &p_path) {
 	const int64_t size = p_info.get("size", 0);
 	const int64_t packed_size = p_info.get("packed", 0);
 	const int64_t offset = p_info.get("offset", -1);
-	if (hash.length() != 64 || size <= 0 || size > INT32_MAX || packed_size <= 0 || packed_size > INT32_MAX ||
+	if (size <= 0 || size > INT32_MAX || packed_size <= 0 || packed_size > INT32_MAX ||
 			offset < 0 || uint64_t(offset) > archive().end || uint64_t(packed_size) > archive().end - offset) {
 		return false;
-	}
-	if (FileAccess::exists(p_path) && FileAccess::get_sha256(p_path) == hash) {
-		return true;
 	}
 	Ref<FileAccess> source = FileAccess::open(OS::get_singleton()->get_executable_path(), FileAccess::READ);
 	ERR_FAIL_COND_V(source.is_null(), false);
@@ -150,17 +150,52 @@ bool extract(const Dictionary &p_info, const String &p_path) {
 			Compression::decompress(bytes.ptrw(), size, packed.ptr(), packed_size, Compression::MODE_DEFLATE) != size) {
 		return false;
 	}
-	const String tmp = p_path + vformat(".%d.%d.tmp", OS::get_singleton()->get_process_id(), OS::get_singleton()->get_ticks_usec());
-	Ref<FileAccess> out = FileAccess::open(tmp, FileAccess::WRITE);
+	Ref<FileAccess> out = FileAccess::open(p_path, FileAccess::WRITE);
 	ERR_FAIL_COND_V(out.is_null(), false);
-	out->store_buffer(bytes);
-	out.unref();
-	if (FileAccess::get_sha256(tmp) == hash && DirAccess::rename_absolute(tmp, p_path) == OK) {
-		return true;
+	return out->store_buffer(bytes);
+}
+
+bool verify(const Dictionary &p_files, const String &p_directory) {
+	for (const KeyValue<Variant, Variant> &entry : p_files) {
+		const String path = p_directory.path_join(entry.key);
+		const Dictionary info = entry.value;
+		const String hash = info.get("sha256", "");
+		if (hash.length() != 64 || !FileAccess::exists(path) || FileAccess::get_sha256(path) != hash) {
+			return false;
+		}
 	}
-	DirAccess::remove_absolute(tmp);
-	// A second editor may already have published the same verified file.
-	return FileAccess::exists(p_path) && FileAccess::get_sha256(p_path) == hash;
+	return true;
+}
+
+// Other editors may export at the same time, so never replace files that they
+// could be reading. Renaming a directory fails when the target has content.
+bool publish(const Dictionary &p_files, const String &p_directory) {
+	const String staging = p_directory + vformat(".%d.%d.tmp", OS::get_singleton()->get_process_id(), OS::get_singleton()->get_ticks_usec());
+	bool ok = DirAccess::make_dir_recursive_absolute(staging) == OK;
+	for (const KeyValue<Variant, Variant> &entry : p_files) {
+		const String name = entry.key;
+		ok = ok && name.is_valid_filename() && unpack(entry.value, staging.path_join(name));
+	}
+	bool published = false;
+	// A virus scanner can briefly hold new files, which blocks the rename on Windows.
+	for (int i = 0; ok && !published && i < 40; i++) {
+		if (DirAccess::rename_absolute(staging, p_directory) == OK || verify(p_files, p_directory)) {
+			published = true;
+		} else if (DirAccess::exists(p_directory)) {
+			const String damaged = staging + ".damaged";
+			if (DirAccess::rename_absolute(p_directory, damaged) == OK) {
+				erase(damaged);
+				continue;
+			}
+		}
+		if (!published) {
+			OS::get_singleton()->delay_usec(50000);
+		}
+	}
+	if (DirAccess::exists(staging)) {
+		erase(staging);
+	}
+	return published && verify(p_files, p_directory);
 }
 } // namespace
 
@@ -230,21 +265,11 @@ String resolve(const String &p_name, String *r_error) {
 	if (info.is_empty() || !p_name.is_valid_filename()) {
 		return String();
 	}
-	Dictionary files = info.get("files", Dictionary());
+	const Dictionary files = info.get("files", Dictionary());
 	const String dir = cache_directory(p_name);
-	if (files.has(p_name) && DirAccess::make_dir_recursive_absolute(dir) == OK) {
-		bool ok = true;
-		for (const KeyValue<Variant, Variant> &entry : files) {
-			const String name = entry.key;
-			if (!name.is_valid_filename() || !extract(entry.value, dir.path_join(name))) {
-				ok = false;
-				break;
-			}
-		}
-		if (ok) {
-			prune_cache();
-			return dir.path_join(p_name);
-		}
+	if (files.has(p_name) && (verify(files, dir) || publish(files, dir))) {
+		prune_cache();
+		return dir.path_join(p_name);
 	}
 	const String message = vformat("Failed to unpack or verify embedded export %s in %s.", p_name, dir);
 	if (r_error) {
