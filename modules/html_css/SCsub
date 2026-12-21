@@ -65,11 +65,27 @@ if _html_css_renderer in ("hcsr_newest", "hcsr_newest_dll") and env["platform"] 
             newest_is_current = stamp_file.read().strip() == newest_commit
     else:
         newest_is_current = False
+    # The HCSR stamp covers its sources, not the NDK that compiled them.
+    newest_ndk_stamp = os.path.join(newest_bundle_directory, ".godot_android_ndk")
+    newest_ndk = os.path.basename(os.path.normpath(env["ANDROID_NDK_ROOT"])) if env["platform"] == "android" else ""
+    if newest_ndk:
+        recorded_ndk = ""
+        if os.path.isfile(newest_ndk_stamp):
+            with open(newest_ndk_stamp, encoding="utf-8") as stamp_file:
+                recorded_ndk = stamp_file.read().strip()
+        newest_is_current = newest_is_current and recorded_ndk == newest_ndk
     if not newest_is_current:
         if not env["module_html_css_hcsr_auto_build"]:
             print("hcsr_newest %s bundle is missing or stale and auto-build is disabled." % ("Android" if env["platform"] == "android" else "Unix"))
             Exit(1)
         if env["platform"] == "android":
+            if recorded_ndk != newest_ndk:
+                # CMake keeps the first toolchain it was configured with.
+                for component in ("native-codecs", "renderers"):
+                    cmake_cache = os.path.join(hcsr_newest_root, "build",
+                        "%s-android-%s" % (component, "arm64" if env["arch"] == "arm64" else "arm"), "CMakeCache.txt")
+                    if os.path.isfile(cmake_cache):
+                        os.remove(cmake_cache)
             command = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                 os.path.join(hcsr_newest_root, "tools", "build-hcsr-bundle-android.ps1"),
                 "-AndroidNdkRoot", env["ANDROID_NDK_ROOT"], "-Architecture", env["arch"], "-Python", sys.executable]
@@ -80,6 +96,15 @@ if _html_css_renderer in ("hcsr_newest", "hcsr_newest_dll") and env["platform"] 
         if completed.returncode != 0 or not all(os.path.isfile(path) for path in newest_products):
             print("hcsr_newest %s bundle build failed." % ("Android" if env["platform"] == "android" else "Unix"))
             Exit(1)
+        if newest_ndk:
+            with open(newest_ndk_stamp, "w", encoding="utf-8") as stamp_file:
+                stamp_file.write(newest_ndk)
+    if env["platform"] == "android" and env["arch"] == "arm64":
+        newest_isolated_library = os.path.join(newest_bundle_directory, "libhcsr_scene_private_unwind.a")
+        if not os.path.isfile(newest_isolated_library) or os.path.getmtime(newest_isolated_library) < os.path.getmtime(newest_scene_library):
+            _platform_helpers.isolate_unwinder(env["ANDROID_NDK_ROOT"], newest_scene_library, newest_isolated_library)
+        newest_scene_library = newest_isolated_library
+        newest_products[0] = newest_isolated_library
     newest_defines = ["HTML_CSS_USE_HCSR_NEWEST"]
     if newest_linkage == "static":
         newest_defines += ["HCSR_SCENE_STATIC", "HCSR_RENDER_STATIC"]
@@ -209,7 +234,7 @@ if _html_css_renderer in ("hcsr_newest", "hcsr_newest_dll"):
         env.Append(LINKFLAGS=["-Wl,-z,nostart-stop-gc", newest_initializer])
         env.Append(LIBS=[env.File(newest_scene_library), "dl", "pthread", "m", "z", "rt"])
     elif env["platform"] == "android":
-        env.Append(LINKFLAGS=["-Wl,-z,nostart-stop-gc", "-Wl,--exclude-libs,libhcsr_scene_combined.a", newest_initializer])
+        env.Append(LINKFLAGS=["-Wl,-z,nostart-stop-gc", "-Wl,--exclude-libs," + os.path.basename(newest_scene_library), newest_initializer])
         env.Append(LIBS=[env.File(newest_scene_library), "dl", "m", "z", "atomic", "log"])
     elif env["platform"] != "windows":
         env.Append(LINKFLAGS=_platform_helpers.unix_link_flags(env["platform"], newest_initializer, newest_scene_library))

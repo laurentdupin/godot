@@ -17,7 +17,8 @@ class Environment(dict):
     editor_build = False
     def __init__(self, platform, arch, renderer="hcsr_newest"):
         super().__init__(module_html_css_renderer=renderer, platform=platform, arch=arch,
-                         module_html_css_hcsr_auto_build=True, vulkan=True, d3d12=platform=='windows', metal=platform=='macos' and arch=='arm64', disable_3d=False)
+                         module_html_css_hcsr_auto_build=True, vulkan=True, d3d12=platform=='windows', metal=platform=='macos' and arch=='arm64', disable_3d=False,
+                         ANDROID_NDK_ROOT='sdk/ndk/revision')
         self.modules_sources = []
     def Clone(self): return self
     def Append(self, **kwargs):
@@ -34,7 +35,7 @@ class PlatformTests(unittest.TestCase):
     def configure(self, platform, arch, host, renderer="hcsr_newest", metal=None):
         env = Environment(platform, arch, renderer)
         if metal is not None: env["metal"] = metal
-        with patch('sys.platform', host), patch('os.path.isfile', return_value=True), \
+        with patch('sys.platform', host), patch('os.path.isfile', return_value=True), patch('os.path.getmtime', return_value=1), \
              patch('builtins.open', side_effect=lambda path, *args, **kwargs: mock_open(
                  read_data='0\n' if str(path).endswith('.allocation_trace_build') else 'revision\n')()), \
              patch('subprocess.run', return_value=SimpleNamespace(stdout='revision\n', returncode=0)) as build:
@@ -83,9 +84,29 @@ class PlatformTests(unittest.TestCase):
         self.assertIn('HTML_CSS_HCSR_NEWEST_D3D12',env['CPPDEFINES'])
         self.assertIn('HTML_CSS_HCSR_NEWEST_VULKAN',env['CPPDEFINES'])
         self.assertIn('d3d12.lib',env['LINKFLAGS'])
+    def test_android_ndk_change_rebuilds_bundle(self):
+        env = Environment('android', 'arm64')
+        env['ANDROID_NDK_ROOT'] = 'sdk/ndk/other'
+        with patch('sys.platform', 'win32'), patch('os.path.isfile', return_value=True), patch('os.remove') as remove, patch('os.path.getmtime', return_value=1), \
+             patch('builtins.open', side_effect=lambda *args, **kwargs: mock_open(read_data='revision\n')()), \
+             patch('subprocess.run', return_value=SimpleNamespace(stdout='revision\n', returncode=0)) as build:
+            runpy.run_path(str(MODULE/'SCsub'), init_globals={'env':env, 'env_modules':env, 'Import':lambda _:None, 'Copy':lambda *args:None})
+        self.assertEqual(build.call_count, 2)
+        self.assertEqual([os.path.basename(call.args[0]) for call in remove.call_args_list], ['CMakeCache.txt'] * 2)
+
     def test_android_arm64(self):
         env = self.configure('android', 'arm64', 'win32')
         self.assertIn('linux-bionic-arm64', str(env['LINKFLAGS']))
+
+    def test_android_unwinders_stay_separate(self):
+        flags = ' '.join(self.configure('android', 'arm64', 'win32')['LINKFLAGS'])
+        self.assertIn('--exclude-libs,libhcsr_scene_private_unwind.a', flags)
+        sys.path.insert(0, str(MODULE))
+        import hcsr_platform
+        # The shared C++ exception API and unrelated names keep their names.
+        self.assertEqual(hcsr_platform.unwinder_renames(
+            ['__unw_step', '_ZN9libunwind1AE', '_Unwind_Resume', 'memcpy', 'unw_private'],
+            ['__unw_step', '_ZN9libunwind1AE', '_Unwind_Resume', 'memcpy']), ['_ZN9libunwind1AE', '__unw_step'])
 
     def test_android_arm32(self):
         env = self.configure('android', 'arm32', 'win32')
@@ -111,7 +132,7 @@ class PlatformTests(unittest.TestCase):
     def test_android_arm32_rebuilds_with_powershell(self):
         env = Environment('android', 'arm32')
         env['ANDROID_NDK_ROOT'] = 'C:/Android/ndk/29.0.14206865'
-        with patch('sys.platform', 'win32'), \
+        with patch('sys.platform', 'win32'), patch('os.remove'), \
              patch('os.path.isfile', side_effect=lambda path: not str(path).endswith('.godot_hcsr_newest_commit')), \
              patch('builtins.open', side_effect=lambda path, *args, **kwargs: mock_open(
                  read_data='0\n' if str(path).endswith('.allocation_trace_build') else 'revision\n')()), \
