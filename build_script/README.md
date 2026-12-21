@@ -1,5 +1,8 @@
 # Desktop build helper
 
+See the [embedded export plan](EMBEDDED_EXPORTS.md) for the proposed Windows
+launcher, engine DLL and portable editor workflow.
+
 Run `python3 build_script/build.py` for interactive configuration. The helper
 creates its own Python/SCons environment and saves selections in the ignored
 `build_script/settings.json`. New configurations use `hcsr_newest`; existing
