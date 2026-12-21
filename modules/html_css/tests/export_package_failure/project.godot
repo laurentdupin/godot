@@ -1,5 +1,0 @@
-[application]
-config/name="HCSR Export Package Failure Smoke"
-
-[rendering]
-renderer/rendering_method="gl_compatibility"

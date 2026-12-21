@@ -162,7 +162,7 @@
 			<param index="0" name="id" type="StringName" />
 			<param index="1" name="block_alignment" type="StringName" default="&amp;&quot;start&amp;&quot;" />
 			<description>
-				Scrolls the element with [param id] into view while preserving the live document. With hcsr_newest, [param block_alignment] accepts [code]start[/code], [code]center[/code], [code]end[/code], or [code]nearest[/code]; ancestor scroll containers and the document viewport can scroll, with offsets clamped to their limits. The legacy backend supports only [code]start[/code] alignment in the nearest element overflow container.
+				Scrolls the element with [param id] into view while preserving the live document. With hcsr_newest, [param block_alignment] accepts [code]start[/code], [code]center[/code], [code]end[/code], or [code]nearest[/code]; ancestor scroll containers and the document viewport can scroll, with offsets clamped to their limits.
 			</description>
 		</method>
 		<method name="set_form_control_value">

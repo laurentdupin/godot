@@ -1,6 +1,6 @@
 param(
-    [ValidateSet("hcsr_old", "hcsr_old_2", "none")]
-    [string]$Renderer = "hcsr_old",
+    [ValidateSet("hcsr_newest", "none")]
+    [string]$Renderer = "hcsr_newest",
 
     [ValidateRange(1, 64)]
     [int]$Jobs = 6,
@@ -62,8 +62,8 @@ try {
         return
     }
 
-    if ($Renderer -ne "hcsr_old") {
-        throw "-ExportBackdrop currently requires -Renderer hcsr_old so the editor's HCSR package compiler and release runtime match."
+    if ($Renderer -ne "hcsr_newest") {
+        throw "-ExportBackdrop currently requires -Renderer hcsr_newest to render the gallery."
     }
 
     $projectDirectory = Join-Path $godotRoot "modules\html_css\examples\backdrop_2d"
@@ -80,13 +80,13 @@ try {
     Remove-Item -LiteralPath $outputExecutable, $outputPackage, $diagnosticConsole -Force -ErrorAction SilentlyContinue
     Copy-Item -LiteralPath $template -Destination $outputExecutable -Force
 
-    $editor = Join-Path $godotRoot "bin\godot.windows.editor.dev.x86_64.console.exe"
+    $editor = Join-Path $godotRoot "bin\godot.windows.editor.x86_64.console.exe"
     if (-not (Test-Path -LiteralPath $editor)) {
         throw "A Godot editor build is required to compile the release PCK: $editor"
     }
 
     & $editor --headless --path $projectDirectory --export-pack "Windows Desktop" $outputPackage
-    if (-not (Test-Path -LiteralPath $outputPackage)) {
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $outputPackage)) {
         throw "The backdrop release package was not produced. Editor exit code: $LASTEXITCODE"
     }
 

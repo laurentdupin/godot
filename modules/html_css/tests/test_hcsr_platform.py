@@ -39,8 +39,16 @@ class PlatformTests(unittest.TestCase):
                  read_data='0\n' if str(path).endswith('.allocation_trace_build') else 'revision\n')()), \
              patch('subprocess.run', return_value=SimpleNamespace(stdout='revision\n', returncode=0)) as build:
             runpy.run_path(str(MODULE/'SCsub'), init_globals={'env':env, 'env_modules':env, 'Import':lambda _:None, 'Copy':lambda *args:None})
-        self.assertEqual(build.call_count, 1, 'A current package must not rebuild')
+        self.assertEqual(build.call_count, 0 if renderer == 'none' else 1, 'Unexpected renderer build or revision check')
         return env
+
+    def test_no_renderer(self):
+        env = self.configure('windows', 'x86_64', 'win32', 'none')
+        self.assertIn('backend/html_surface_no_renderer_factory.cpp', env.modules_sources)
+        self.assertIn('backend/html_surface_cpu_backend.cpp', env.modules_sources)
+        self.assertFalse(any('hcsr' in source for source in env.modules_sources))
+        self.assertFalse(env.get('LIBS'))
+
     def test_unix_matrix(self):
         for platform, host, prefix in [('linuxbsd','linux','linux-'),('macos','darwin','osx-')]:
             for arch, suffix in [('x86_64','x64'),('arm64','arm64')]:

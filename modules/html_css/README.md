@@ -2,20 +2,22 @@
 
 ## Renderer selection
 
-The module has one mutually exclusive renderer selector:
+Initialize the renderer from the Godot root and build a Windows editor with
 
-```text
-module_html_css_renderer=hcsr_newest|hcsr_newest_dll|hcsr_old|hcsr_old_dll|hcsr_old_2|none
+```sh
+git submodule update --init --recursive thirdparty/hcsr_newest
+python -m SCons platform=windows target=editor arch=x86_64 module_html_css_renderer=hcsr_newest
 ```
 
-`hcsr_old` is the default. It uses the frozen old architecture in
-`thirdparty/hcsr_old` and statically links its NativeAOT bridge. `hcsr_old_2`
-uses the sunset replacement architecture pinned in `thirdparty/hcsr_old_2` and
-links its `hcsr_runtime` ABI. The choices are mutually exclusive; one
-Godot executable contains at most one HCSR version and keeps the normal Godot
-executable name. `none` keeps the raw CPU-frame receiver without an HTML engine.
-On Windows x86_64, `hcsr_old_dll` uses the same frozen old backend and C ABI as
-`hcsr_old`, but links its NativeAOT publication through `hcsr_renderer.dll`.
+| `module_html_css_renderer` | Linkage | Supported targets |
+| --- | --- | --- |
+| `hcsr_newest` (default) | Static | Windows x86_64, Linux and macOS x86_64/ARM64, Android ARMv7 |
+| `hcsr_newest_dll` | Dynamic | Windows x86_64, Linux x86_64/ARM64 |
+| `none` | No HCSR | Raw CPU frame receiver only |
+
+Use matching renderer settings for the editor and export templates. Build Linux
+and macOS bundles on the target OS. On Unix and Android,
+`module_html_css_hcsr_auto_build=no` requires a current bundle.
 
 ### Newest HCSR on Metal (macOS ARM64)
 
@@ -73,50 +75,22 @@ canvas sampling, multiple outputs and resize. Also run `hcsr_newest_image_atlas_
 residency of shared Metal texture views under the default barrier synchronization
 mode. These GPU tests require a display session; `--headless` disables GPU rendering.
 
-The HCSR integration supports x86_64 and ARM64 builds on Windows, Linux, and
-macOS, plus Android ARM64 and x86_64. A Windows editor can be built with:
+### Android ARMv7
 
-```text
-python -m SCons platform=windows target=editor module_html_css_renderer=hcsr_old
-```
-
-The sunset `hcsr_old_2` editor is limited to Windows x86_64 with D3D12 and is
-built only from its pinned submodule:
-
-```text
-python -m SCons platform=windows target=editor module_html_css_renderer=hcsr_old_2
-```
-
-An old-HCSR-enabled Linux release template can select the provider explicitly:
-
-```bash
-scons platform=linuxbsd target=template_release production=yes module_html_css_renderer=hcsr_old -j8
-```
-
-Select `module_html_css_renderer=none` explicitly to build the module without an
-external renderer provider. Such a build is not a valid packaged-player template
-for an HCSR project.
-
-For Android, set `ANDROID_HOME` to an SDK containing Godot's pinned NDK
-`29.0.14206865`, set `JAVA_HOME`, and run:
+For Android ARMv7 with `hcsr_newest`, run SCons on Windows with `platform=android arch=arm32 module_html_css_renderer=hcsr_newest`. Set `ANDROID_HOME` to the Android SDK directory with Godot's pinned NDK installed. The build uses CMake, Ninja, .NET 10, and its `linux-bionic-arm` NativeAOT runtime pack. To build just the renderer bundle:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File modules\html_css\tools\build_html_ui_android.ps1 -ExportBackdrop
+powershell -NoProfile -ExecutionPolicy Bypass -File thirdparty/hcsr_newest/tools/build-hcsr-bundle-android.ps1 -AndroidNdkRoot C:/Android/ndk/29.0.14206865
 ```
 
-The script builds the HCSR NativeAOT/codecs archive, statically links it into
-the ARM64 Godot template, and optionally exports the backdrop APK. Pass
-`-Architecture x86_64` when producing an emulator template. Add
-`-Install -Launch -DeviceSerial <serial>` to deploy it through ADB. The APK
-contains HCSR inside `libgodot_android.so`; it does not ship an HCSR DLL or
-sidecar shared library. The initial Android profile disables Swappy because it
-is not vendored in this checkout; add Swappy before doing final frame-pacing
-performance work.
+Use `target=template_release generate_apk=yes` to package the Godot template. Enable only `armeabi-v7a` in the Android export preset for this template.
 
-An animated 2D backdrop-filter gallery is available under
-`modules/html_css/examples/backdrop_2d`. It demonstrates eight simultaneous
-rounded regions over live Godot canvas content and is intended as the visual
-smoke example for backdrop resize behavior.
+Set `JAVA_HOME` and run the helper from Windows to build the debug template
+and export the example. Add `-Install -Launch -DeviceSerial <serial>` to deploy.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File modules/html_css/tools/build_html_ui_android.ps1 -ExportBackdrop
+```
 
 ## Size-optimized HTML UI release
 
@@ -138,38 +112,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File modules\html_css\tools\build
 Add `-ExportBackdrop` to also create a runnable backdrop gallery under
 `modules/html_css/examples/backdrop_2d/build-size-optimized`.
 
-By default, a missing HCSR archive is produced by the matching platform build
-script under `thirdparty/hcsr_old/tools`. Windows and Android packages can be built
-from Windows. Linux packages must be built on the matching Linux architecture;
-macOS can produce either architecture from a macOS host. Set
-`module_html_css_hcsr_auto_build=no` to require an existing archive, or pass
-`module_html_css_hcsr_lib_path=<path>` to use an explicit one. HCSR currently
-supports CPU, Vulkan, D3D12, and Metal presentation. `BACKEND_GPU_AUTO` selects
-the backend matching Godot's active Vulkan, D3D12, or Metal renderer; explicit
-GPU requests never silently upload a CPU frame while claiming GPU mode. Windows
-supports CPU, Vulkan, and D3D12; Linux and Android support CPU and Vulkan; macOS
-supports CPU and Metal.
+## Exporting source assets
 
-Current platform packages:
-
-| Godot target | Architectures | HCSR backends |
-| --- | --- | --- |
-| Windows | x86_64, ARM64 | CPU, Vulkan, D3D12 |
-| Linux | x86_64, ARM64 | CPU, Vulkan |
-| Android API 24+ | ARMv7, ARM64, x86_64 | CPU, Vulkan |
-| macOS | x86_64, ARM64 | CPU, Metal |
-
-Android renderer support differs by architecture: `hcsr_newest` supports only ARMv7 (`armeabi-v7a`), while ARM64 and x86_64 use `hcsr_old`.
-
-For Android ARMv7 with `hcsr_newest`, run SCons on Windows with `platform=android arch=arm32 module_html_css_renderer=hcsr_newest`. Set `ANDROID_HOME` to the Android SDK directory with Godot's pinned NDK installed. The build uses CMake, Ninja, .NET 10, and its `linux-bionic-arm` NativeAOT runtime pack. To build just the renderer bundle:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File thirdparty/hcsr_newest/tools/build-hcsr-bundle-android.ps1 -AndroidNdkRoot C:/Android/ndk/29.0.14206865
-```
-
-Use `target=template_release generate_apk=yes` to package the Godot template. Enable only `armeabi-v7a` in the Android export preset for this template.
-
-BSD, iOS, visionOS, and Web remain rejected by the HCSR build selection.
+HCSR reads HTML and CSS through Godot's file APIs in editor and exported
+builds. Include `*.html,*.css` and any other source assets loaded by path in
+the export preset. Keep relative paths intact. See the backdrop gallery's
+`export_presets.cfg`. The serialized `HTMLDocument.package_file` field remains
+for compatibility. Compiled packages are no longer produced or consumed.
 
 ## Frame lifecycle notifications
 
@@ -181,101 +130,12 @@ hit-test snapshot. `HTMLRenderTarget.rendered` is a compatibility alias for
 activation; successful DOM mutation setters schedule work on an engine frame
 and do not emit it early.
 
-For HCSR GPU output, activation uses the borrowed Godot command queue's GPU
-ordering and never waits for a fence on the game or render thread. HCSR's
-opaque submission token correlates the queued frame with later nonblocking
-producer-completion polling. It is not exposed as a native D3D12, Vulkan, or
-Metal synchronization object and must not be CPU-waited. Godot keeps sampling
-the last active texture while a newer packet is pending. Once an engine-queue-
-ordered packet is submitted, Godot atomically activates its primary and every
-secondary texture together with the matching metadata and hit-test snapshot.
-Later engine consumers are ordered after all of those producers on the same
-queue. Producer completion is polled asynchronously for retirement only. Each
-activated native resource remains borrowed until the engine frame that last
-sampled it retires on the GPU. `RenderingDevice` then returns its exact handle,
-resource generation, logical frame generation, and submission token through
-HCSR's consumer-release API. The callback runs as part of normal frame-resource
-reclamation; it adds no render-thread fence wait or queue flush. Resize,
-presentation reset, and renderer teardown retain old producer generations until
-those callbacks run. D3D12, Vulkan, and Metal use this same public lifecycle
-contract.
-
-The render-thread activation edge is published back to the scene-thread surface
-as a one-shot changed flag. Consuming that flag refreshes the cached texture and
-frame metadata before `frame_activated` observers use them; an activation racing
-the poll remains set for the following engine frame.
-
-To prepare Unix packages explicitly before invoking SCons, run one of:
-
-```bash
-bash thirdparty/hcsr_old/tools/build-unix-native.sh --platform linux --architecture x86_64
-bash thirdparty/hcsr_old/tools/build-unix-native.sh --platform linux --architecture arm64
-bash thirdparty/hcsr_old/tools/build-unix-native.sh --platform macos --architecture x86_64
-bash thirdparty/hcsr_old/tools/build-unix-native.sh --platform macos --architecture arm64
-```
-
-Linux ARM64 currently requires an ARM64 Linux build host. macOS packaging
-requires CMake, .NET 10, `llvm-objcopy`, and Xcode's Metal Toolchain; install
-the latter with `xcodebuild -downloadComponent MetalToolchain`. Ninja is used
-when available and the default CMake generator is supported otherwise.
-Homebrew's keg-only LLVM
-installation is detected in its standard Apple Silicon and Intel prefixes.
-macOS can build either architecture from one host when the corresponding .NET
-SDK architecture and Rosetta (for executing x86_64 tests on Apple Silicon) are
-available. HCSR macOS packages and HCSR-enabled Godot binaries target macOS 12
-or newer, matching the .NET 10 NativeAOT runtime requirement. Set
-`HCSR_MACOS_DEPLOYMENT_TARGET` only when deliberately targeting a newer macOS.
-
-After packaging, validate the static C ABI, system-font path, and raster-image
-codec without Godot:
-
-```bash
-bash thirdparty/hcsr_old/tools/run-linux-static-smoke.sh --architecture x86_64
-bash thirdparty/hcsr_old/tools/run-linux-static-smoke.sh --architecture arm64
-bash thirdparty/hcsr_old/tools/run-macos-static-smoke.sh --architecture arm64
-bash thirdparty/hcsr_old/tools/run-macos-static-smoke.sh --architecture x86_64
-bash thirdparty/hcsr_old/tools/run-macos-metal-static-smoke.sh --architecture arm64
-bash thirdparty/hcsr_old/tools/run-macos-metal-static-smoke.sh --architecture x86_64
-```
-
-The smoke executables link only the public `hcsr_renderer.h`, the combined
-archive, its NativeAOT initializer, and Apple system frameworks. The Metal
-smoke borrows a host `MTLDevice` and `MTLCommandQueue`, validates the returned
-`MTLTexture`, and enables Metal API Validation by default. Both reject an output
-that has an HCSR dynamic-library dependency.
-
-## HCSR source and release packages
-
-Author pages as ordinary browser-compatible `.html` and `.css` files. Standard
-`<link rel="stylesheet" href="...">` references work in HCSR, so the same page
-can be opened directly in Chromium while it is being edited. Editor and debug
-builds load those raw files and preserve immediate reload behavior.
-
-During a release export, the HCSR export plugin compiles selected HTML entry
-documents into versioned `.hcsrpkg` files. An `HTMLDocument` resource explicitly
-identifies its `html_file` as an entry. GDScript code that constructs an
-`HTMLDocument` identifies a selected entry through a literal `html_file`
-assignment or `set_html_file()` call; a named string constant may supply that
-path. Other selected `.html` and `.htm` files are auxiliary source regardless of
-whether they are syntactically complete documents. This distinction supports
-projects that load complete `<template>` catalogs at runtime without compiling
-their placeholders as document markup.
-
-The export plugin only processes files selected by the export preset. Selected
-HTML and CSS source remains in the exported package, including auxiliary source,
-and each entry receives a sibling `.hcsrpkg`. Release runtime code derives
-`res://page.hcsrpkg` from `res://page.html`. A failure to compile a selected entry
-is an export error rather than a successful but incomplete package. Set
-`HTMLDocument.package_file` to test a specific package explicitly in the editor.
-
-The focused export regression exercises preset selection, resource-owned and
-programmatically constructed entries, a complete-document auxiliary template
-catalog, package contents, and fatal compilation errors:
-
-```powershell
-modules/html_css/tests/run_html_package_export_smoke.ps1 `
-  -EditorPath bin/godot.windows.editor.x86_64.mono.console.exe
-```
+HCSR prepares the scene for the current host frame. The render thread records
+GPU work on Godot's rendering device. When a canvas backdrop is needed, the
+canvas preparation callback draws it in order with the surrounding canvas
+items. Keep this work on the current frame so input, hit testing and visible
+output stay aligned. Use `tests/hcsr_same_frame_appearance_smoke.gd` to check
+the first visible frame after a change.
 
 ## Atlas packing diagnostics
 

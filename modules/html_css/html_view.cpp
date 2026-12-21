@@ -31,9 +31,6 @@
 #include "html_view.h"
 
 #include "bridge/html_activation_engine.h"
-#ifdef HTML_CSS_USE_HCSR
-#include "backend/hcsr_performance_monitor.h"
-#endif
 
 #include "core/input/input_event.h"
 #include "core/math/math_funcs.h"
@@ -704,53 +701,10 @@ void HTMLView::_surface_frame_queued(uint64_t p_generation) {
 }
 
 void HTMLView::_surface_frame_activated(uint64_t p_generation) {
-	if (pending_visual_input_usec != 0 && p_generation > pending_visual_input_after_generation) {
-		const uint64_t now_usec = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_usec() : 0;
-		if (now_usec >= pending_visual_input_usec) {
-#ifdef HTML_CSS_USE_HCSR
-			HCSRPerformanceMonitor::record_input_to_visible((now_usec - pending_visual_input_usec) / 1000.0);
-#endif
-		}
-		if (pending_composed_input_usec == 0) {
-			pending_composed_input_usec = pending_visual_input_usec;
-			pending_composed_input_after_generation = pending_visual_input_after_generation;
-		}
-		pending_visual_input_usec = 0;
-		pending_visual_input_after_generation = 0;
-		RenderingServer *rendering_server = RenderingServer::get_singleton();
-		const Callable composed_callback = callable_mp(this, &HTMLView::_surface_frame_composed);
-		if (rendering_server != nullptr && !rendering_server->is_connected(SNAME("frame_post_draw"), composed_callback)) {
-			rendering_server->connect(SNAME("frame_post_draw"), composed_callback, Object::CONNECT_ONE_SHOT);
-		}
-	}
 	if (frame_budget_request_usec != 0 && p_generation > frame_budget_request_after_generation) {
 		_finish_frame_budget_request(p_generation, SNAME("activation"));
 	}
 	emit_signal(SNAME("frame_activated"), p_generation);
-}
-
-void HTMLView::_surface_frame_composed() {
-	if (pending_composed_input_usec == 0
-			|| !is_visible_in_tree()
-			|| get_generation() <= pending_composed_input_after_generation) {
-		return;
-	}
-	const uint64_t now_usec = OS::get_singleton() != nullptr ? OS::get_singleton()->get_ticks_usec() : 0;
-	if (now_usec >= pending_composed_input_usec) {
-#ifdef HTML_CSS_USE_HCSR
-		HCSRPerformanceMonitor::record_input_to_composed((now_usec - pending_composed_input_usec) / 1000.0);
-#endif
-	}
-	pending_composed_input_usec = 0;
-	pending_composed_input_after_generation = 0;
-}
-
-void HTMLView::_note_visual_input() {
-	if (pending_visual_input_usec != 0 || OS::get_singleton() == nullptr) {
-		return;
-	}
-	pending_visual_input_usec = OS::get_singleton()->get_ticks_usec();
-	pending_visual_input_after_generation = surface.is_valid() ? get_generation() : 0;
 }
 
 void HTMLView::_note_frame_budget_request() {
@@ -1553,7 +1507,6 @@ void HTMLView::_cancel_pointer_interaction(const StringName &p_phase) {
 		pointer_press_active = false;
 		pointer_press_button = MouseButton::NONE;
 		pointer_press_hit = HTMLElementHit();
-		_note_visual_input();
 		_queue_frame_render();
 		return;
 	}
@@ -2132,7 +2085,6 @@ void HTMLView::gui_input(const Ref<InputEvent> &p_event) {
 		if (scrollbar_interaction_active) {
 			bool consumed = false;
 			if (surface->update_scrollbar_interaction(html_position, consumed) == OK && consumed) {
-				_note_visual_input();
 				_queue_frame_render();
 			}
 			accept_event();
@@ -2148,7 +2100,6 @@ void HTMLView::gui_input(const Ref<InputEvent> &p_event) {
 				pointer_hover_hit = HTMLElementHit();
 			}
 			if (visual_state_changed) {
-				_note_visual_input();
 				_queue_frame_render();
 			}
 		}
@@ -2166,7 +2117,6 @@ void HTMLView::gui_input(const Ref<InputEvent> &p_event) {
 				pan->get_delta().y * MAX(1, viewport_size.y) / ScrollBar::PAGE_DIVISOR);
 		if (!wheel_delta.is_zero_approx()) {
 			if (surface->wheel(html_position, wheel_delta) == OK) {
-				_note_visual_input();
 				_queue_frame_render();
 				html_view_input_trace(vformat("pan accepted local=%s html=%s delta=%s wheel_delta=%s", pan->get_position(), html_position, pan->get_delta(), wheel_delta));
 			} else {
@@ -2205,7 +2155,6 @@ void HTMLView::gui_input(const Ref<InputEvent> &p_event) {
 		if (!wheel_delta.is_zero_approx()) {
 			if (mb->is_pressed()) {
 				if (surface->wheel(html_position, wheel_delta) == OK) {
-					_note_visual_input();
 					_queue_frame_render();
 					html_view_input_trace(vformat("wheel accepted local=%s html=%s delta=%s button=%d", mb->get_position(), html_position, wheel_delta, (int)button_index));
 				} else {
@@ -2235,7 +2184,6 @@ void HTMLView::gui_input(const Ref<InputEvent> &p_event) {
 					pointer_press_active = false;
 					pointer_press_button = MouseButton::NONE;
 					pointer_press_hit = HTMLElementHit();
-					_note_visual_input();
 					_queue_frame_render();
 					accept_event();
 					return;
@@ -2280,7 +2228,6 @@ void HTMLView::gui_input(const Ref<InputEvent> &p_event) {
 			bool consumed = false;
 			surface->end_scrollbar_interaction(consumed);
 			scrollbar_interaction_active = false;
-			_note_visual_input();
 			_queue_frame_render();
 			accept_event();
 			return;

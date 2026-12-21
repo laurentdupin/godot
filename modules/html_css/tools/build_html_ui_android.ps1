@@ -5,8 +5,8 @@ param(
     [ValidateRange(1, 64)]
     [int]$Jobs = 6,
 
-    [ValidateSet("arm64", "x86_64")]
-    [string]$Architecture = "arm64",
+    [ValidateSet("arm32")]
+    [string]$Architecture = "arm32",
 
     [string]$AndroidSdkRoot = $env:ANDROID_HOME,
 
@@ -85,7 +85,7 @@ $sconsArguments = @(
     "module_msdfgen_enabled=yes",
     "module_svg_enabled=yes",
     "module_text_server_fb_enabled=yes",
-    "module_html_css_renderer=hcsr_old",
+    "module_html_css_renderer=hcsr_newest",
     "build_profile=$buildProfile",
     "-j$Jobs"
 )
@@ -109,7 +109,7 @@ try {
             throw "The backdrop preset currently exports the debug template. Use -Target template_debug with -ExportBackdrop."
         }
 
-        $editor = Join-Path $godotRoot "bin\godot.windows.editor.dev.x86_64.console.exe"
+        $editor = Join-Path $godotRoot "bin\godot.windows.editor.x86_64.console.exe"
         if (-not (Test-Path -LiteralPath $editor)) {
             throw "A Godot editor build is required to export the backdrop example: $editor"
         }

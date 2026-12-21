@@ -1,4 +1,4 @@
-"""Shared Unix NativeAOT host linking for old and newest HCSR."""
+"""Unix NativeAOT host linking for HCSR."""
 
 def unix_link_flags(platform, initializer, archive):
     if platform == "linuxbsd":

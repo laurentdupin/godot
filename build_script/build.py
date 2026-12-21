@@ -32,7 +32,7 @@ SCONS_VERSION = "4.10.1"
 SETTINGS_VERSION = 2
 TARGETS = ("editor", "template_debug", "template_release")
 ARCHITECTURES = ("x86_64", "arm64", "x86_32")
-HTML_CSS_RENDERERS = ("hcsr_old", "hcsr_old_dll", "hcsr_old_2", "hcsr_newest", "hcsr_newest_dll", "none")
+HTML_CSS_RENDERERS = ("hcsr_newest", "hcsr_newest_dll", "none")
 
 
 @dataclass
@@ -407,20 +407,6 @@ def configure_interactively(settings: BuildSettings, godot_platform: str) -> Bui
 def validate_settings(settings: BuildSettings, godot_platform: str) -> None:
     if not is_valid_suffix(settings.suffix):
         raise RuntimeError("The output suffix may contain only ASCII letters, digits, underscores, and hyphens.")
-    if settings.html_css_renderer == "hcsr_old_2" and (
-        godot_platform != "windows" or settings.architecture != "x86_64"
-    ):
-        raise RuntimeError(
-            "The sunset hcsr_old_2 renderer supports Windows x86_64 only. "
-            "Select hcsr_old or none to build Godot on another host or architecture."
-        )
-    if settings.html_css_renderer == "hcsr_old_dll" and (
-        godot_platform != "windows" or settings.architecture != "x86_64"
-    ):
-        raise RuntimeError(
-            "The DLL-backed old HCSR runtime currently supports Windows x86_64 only. "
-            "Select hcsr_old or none on another host or architecture."
-        )
     if settings.html_css_renderer in ("hcsr_newest", "hcsr_newest_dll") and not (
         _platform_helpers.newest_target_supported(settings.html_css_renderer, godot_platform, settings.architecture)
     ):
@@ -491,43 +477,25 @@ def force_macos_hcsr_relink(settings: BuildSettings, godot_platform: str) -> Non
     if (
         godot_platform != "macos"
         or settings.target != "editor"
-        or settings.html_css_renderer not in ("hcsr_old", "hcsr_newest")
+        or settings.html_css_renderer != "hcsr_newest"
     ):
         return
 
     runtime_identifier = "osx-arm64" if settings.architecture == "arm64" else "osx-x64"
-    if settings.html_css_renderer == "hcsr_newest":
-        publish_directory = (
-            GODOT_ROOT
-            / "thirdparty"
-            / "hcsr_newest"
-            / "build"
-            / "hcsr-bundle"
-            / "static"
-            / runtime_identifier
-            / "Release"
-        )
-        hcsr_inputs = (
-            publish_directory / "libhcsr_scene_combined.a",
-            publish_directory / "hcsr_scene_initializer.o",
-        )
-    else:
-        publish_directory = (
-            GODOT_ROOT
-            / "thirdparty"
-            / "hcsr_old"
-            / "src"
-            / "Renderer.NativeBridge"
-            / "bin"
-            / "Release"
-            / "net10.0"
-            / runtime_identifier
-            / "publish"
-        )
-        hcsr_inputs = (
-            publish_directory / "hcsr_renderer_combined.a",
-            publish_directory / "hcsr_renderer_initializer.o",
-        )
+    publish_directory = (
+        GODOT_ROOT
+        / "thirdparty"
+        / "hcsr_newest"
+        / "build"
+        / "hcsr-bundle"
+        / "static"
+        / runtime_identifier
+        / "Release"
+    )
+    hcsr_inputs = (
+        publish_directory / "libhcsr_scene_combined.a",
+        publish_directory / "hcsr_scene_initializer.o",
+    )
     editor_binary = GODOT_ROOT / "bin" / editor_binary_name(settings, godot_platform)
     existing_inputs = [path for path in hcsr_inputs if path.is_file()]
     if not editor_binary.is_file() or not existing_inputs:

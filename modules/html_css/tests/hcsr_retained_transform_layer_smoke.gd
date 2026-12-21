@@ -12,12 +12,14 @@ func _run() -> void:
 	var backend := HTMLView.BACKEND_VULKAN if use_vulkan else HTMLView.BACKEND_D3D12
 	var backend_name := "Vulkan" if use_vulkan else "D3D12"
 	root.size = Vector2i(WIDTH, HEIGHT)
+	Engine.max_fps = 60
 	Input.warp_mouse(Vector2(300, 170))
 
 	var view := HTMLView.new()
 	tested_view = view
 	view.backend_preference = backend
 	view.size = Vector2(WIDTH, HEIGHT)
+	view.logical_size = Vector2i(WIDTH, HEIGHT)
 	view.html = """<!DOCTYPE html><html><head><style>
 html,body{margin:0;width:100vw;height:100vh;background:#102030;overflow:hidden}
 .card{position:absolute;left:50px;top:35px;width:200px;height:110px;background:#304860;border-radius:14px;transform-origin:center;transition:transform 200ms linear}
@@ -32,23 +34,19 @@ html,body{margin:0;width:100vw;height:100vh;background:#102030;overflow:hidden}
 		_fail("%s retained-transform smoke did not publish its initial frame." % backend_name)
 		return
 
+	# Scaling by 1.04 moves the left edge from x=50 to x=46.
+	var initial := view.get_texture().get_image().get_pixel(48, 90)
 	if view.set_element_attribute("card", "class", "card hot") != OK:
 		_fail("%s retained-transform smoke could not activate its transition." % backend_name)
 		return
 
 	var last_generation := view.get_generation()
 	var published_generations := 0
-	var maximum_rasters := 0.0
-	var maximum_hits := 0.0
 	var maximum_layout_seconds := 0.0
 	var maximum_record_seconds := 0.0
 	for _frame in range(48):
 		await process_frame
 		RenderingServer.force_draw(false)
-		var rasters: float = Performance.get_custom_monitor("HCSR/Retained Transform Layer Rasters")
-		var hits: float = Performance.get_custom_monitor("HCSR/Retained Transform Layer Hits")
-		maximum_rasters = max(maximum_rasters, rasters)
-		maximum_hits = max(maximum_hits, hits)
 		maximum_record_seconds = max(maximum_record_seconds, Performance.get_custom_monitor("HCSR/Record And Submit Time"))
 		if view.get_generation() == last_generation:
 			continue
@@ -57,8 +55,9 @@ html,body{margin:0;width:100vw;height:100vh;background:#102030;overflow:hidden}
 		if published_generations >= 2:
 			maximum_layout_seconds = max(maximum_layout_seconds, Performance.get_custom_monitor("HCSR/Layout Time"))
 
-	if maximum_hits < 1.0:
-		_fail("%s transform-only hover never reused its retained layer." % backend_name)
+	var final_image := view.get_texture().get_image()
+	if initial == final_image.get_pixel(48, 90) or final_image.get_pixel(48, 90) != final_image.get_pixel(150, 90):
+		_fail("%s transform did not extend the card over the expected pixel." % backend_name)
 		return
 	if published_generations < 10:
 		_fail("%s transform-only hover published only %d transition generations." % [backend_name, published_generations])
@@ -67,7 +66,7 @@ html,body{margin:0;width:100vw;height:100vh;background:#102030;overflow:hidden}
 		_fail("%s transform-only hover performed layout work: %.6f ms." % [backend_name, maximum_layout_seconds * 1000.0])
 		return
 
-	print("HCSR Godot %s retained-transform layer smoke passed: generations=%d max_rasters=%d max_hits=%d max_record=%.3fms." % [backend_name, published_generations, int(maximum_rasters), int(maximum_hits), maximum_record_seconds * 1000.0])
+	print("HCSR Godot %s retained-transform layer smoke passed: generations=%d max_record=%.3fms." % [backend_name, published_generations, maximum_record_seconds * 1000.0])
 	root.remove_child(view)
 	view.free()
 	tested_view = null

@@ -35,7 +35,7 @@ size.
 For CPU/Metal comparison captures on macOS, append
 `-- --html-backend=cpu` or `-- --html-backend=metal` to the Godot command line.
 
-To build and deploy the ARM64 Android version, configure `ANDROID_HOME` and
+To build and deploy the ARMv7 Android version, configure `ANDROID_HOME` and
 `JAVA_HOME`, then run from the Godot root:
 
 ```powershell

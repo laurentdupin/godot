@@ -81,7 +81,7 @@ Ref<Image> HCSRNewestRasterResources::load_image(const Ref<HTMLDocument> &docume
 	Error error = ERR_FILE_UNRECOGNIZED;
 	if (!bytes.is_empty()) {
 		if (mime.begins_with("image/svg+xml")) {
-			// Share LunaSVG with Interactive/hcsr_old where supported. LunaSVG skips
+			// Share LunaSVG with Interactive where supported. LunaSVG skips
             // SVG filters, so filtered assets use Godot's opacity-corrected ThorVG.
             if (svg_has_filters(bytes)) {
                 if (tile) return Ref<Image>();
