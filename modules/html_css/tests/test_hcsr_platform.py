@@ -83,6 +83,10 @@ class PlatformTests(unittest.TestCase):
         self.assertIn('HTML_CSS_HCSR_NEWEST_D3D12',env['CPPDEFINES'])
         self.assertIn('HTML_CSS_HCSR_NEWEST_VULKAN',env['CPPDEFINES'])
         self.assertIn('d3d12.lib',env['LINKFLAGS'])
+    def test_android_arm64(self):
+        env = self.configure('android', 'arm64', 'win32')
+        self.assertIn('linux-bionic-arm64', str(env['LINKFLAGS']))
+
     def test_android_arm32(self):
         env = self.configure('android', 'arm32', 'win32')
         self.assertIn('HCSR_SCENE_STATIC', env['CPPDEFINES'])
@@ -126,7 +130,7 @@ class PlatformTests(unittest.TestCase):
                 self.configure('android', 'arm32', host)
 
     def test_android_other_arch_rejected_for_newest(self):
-        with self.assertRaises(SystemExit): self.configure('android', 'arm64', 'win32')
+        with self.assertRaises(SystemExit): self.configure('android', 'x86_64', 'win32')
 
     def test_cross_os_rejected(self):
         with self.assertRaises(SystemExit): self.configure('macos','arm64','linux')

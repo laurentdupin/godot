@@ -11,7 +11,7 @@ python -m SCons platform=windows target=editor arch=x86_64 module_html_css_rende
 
 | `module_html_css_renderer` | Linkage | Supported targets |
 | --- | --- | --- |
-| `hcsr_newest` (default) | Static | Windows x86_64, Linux and macOS x86_64/ARM64, Android ARMv7 |
+| `hcsr_newest` (default) | Static | Windows x86_64, Linux and macOS x86_64/ARM64, Android ARMv7 and ARM64 |
 | `hcsr_newest_dll` | Dynamic | Windows x86_64, Linux x86_64/ARM64 |
 | `none` | No HCSR | Raw CPU frame receiver only |
 
@@ -75,15 +75,15 @@ canvas sampling, multiple outputs and resize. Also run `hcsr_newest_image_atlas_
 residency of shared Metal texture views under the default barrier synchronization
 mode. These GPU tests require a display session; `--headless` disables GPU rendering.
 
-### Android ARMv7
+### Android ARMv7 and ARM64
 
-For Android ARMv7 with `hcsr_newest`, run SCons on Windows with `platform=android arch=arm32 module_html_css_renderer=hcsr_newest`. Set `ANDROID_HOME` to the Android SDK directory with Godot's pinned NDK installed. The build uses CMake, Ninja, .NET 10, and its `linux-bionic-arm` NativeAOT runtime pack. To build just the renderer bundle:
+For Android ARMv7 and ARM64 with `hcsr_newest`, run SCons on Windows with `platform=android arch=arm32 module_html_css_renderer=hcsr_newest` or substitute `arch=arm64`. Set `ANDROID_HOME` to the Android SDK directory with Godot's pinned NDK installed. The build uses CMake, Ninja, .NET 10, and the matching `linux-bionic-arm` or `linux-bionic-arm64` NativeAOT runtime pack. To build just the renderer bundle:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File thirdparty/hcsr_newest/tools/build-hcsr-bundle-android.ps1 -AndroidNdkRoot C:/Android/ndk/29.0.14206865
 ```
 
-Use `target=template_release generate_apk=yes` to package the Godot template. Enable only `armeabi-v7a` in the Android export preset for this template.
+Use `target=template_release generate_apk=yes` to package the Godot template. Enable only the built ABI (`armeabi-v7a` or `arm64-v8a`) in the Android export preset for this template.
 
 Set `JAVA_HOME` and run the helper from Windows to build the debug template
 and export the example. Add `-Install -Launch -DeviceSerial <serial>` to deploy.
