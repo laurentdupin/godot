@@ -45,6 +45,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/export/codesign.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/embedded_export.h"
 #include "editor/export/lipo.h"
 #include "editor/export/macho.h"
 #include "editor/file_system/editor_paths.h"
@@ -2933,10 +2934,27 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 bool EditorExportPlatformMacOS::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
 	String err;
 	// Look for export templates (official templates first, then custom).
-	String dtemplate_path = find_export_template("macos.zip", &err);
+	String dtemplate_path;
+	bool dvalid;
+	bool rvalid;
+	if (EmbeddedExport::has("macos.zip")) {
+		// Read the index only. Debug symbols are never part of a built-in template.
+		const String requested = p_preset->get("binary_format/architecture");
+		const Vector<String> architectures = requested == "universal" ? Vector<String>({ "arm64", "x86_64" }) : Vector<String>({ requested });
+		const String debug_problem = EmbeddedExport::check("macos.zip", architectures, "debug");
+		const String release_problem = EmbeddedExport::check("macos.zip", architectures, "release");
+		dvalid = debug_problem.is_empty();
+		rvalid = release_problem.is_empty();
+		err += debug_problem;
+		if (release_problem != debug_problem) {
+			err += release_problem;
+		}
+	} else {
+		dtemplate_path = find_export_template("macos.zip", &err);
+		dvalid = dtemplate_path != "";
+		rvalid = dvalid; // Both in the same ZIP.
+	}
 	String rtemplate_path = dtemplate_path;
-	bool dvalid = dtemplate_path != "";
-	bool rvalid = dvalid; // Both in the same ZIP.
 
 	String dcustom_template_path = p_preset->get("custom_template/debug");
 	dcustom_template_path = dcustom_template_path.strip_edges();

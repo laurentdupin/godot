@@ -130,13 +130,13 @@ bool EditorExportPlatformPC::has_valid_export_configuration(const Ref<EditorExpo
 	auto available = [&](const String &p_mode, bool p_check_symbols) {
 		const String custom = String(p_preset->get("custom_template/" + p_mode)).strip_edges();
 		const String filename = get_template_file_name(p_mode, arch);
-		const bool bundled = custom.is_empty() && !EmbeddedExport::describe(filename).is_empty();
+		const bool bundled = custom.is_empty() && EmbeddedExport::has(filename);
 		if (bool(p_preset->get("binary_format/runtime_manifest")) && !bundled) {
 			err += vformat(TTR("The runtime manifest requires a built-in %s template."), p_mode) + "\n";
 			return false;
 		}
 		if (bundled && !p_check_symbols) {
-			return true;
+			return exists_export_template(filename, &err);
 		}
 		const String path = custom.is_empty() ? find_export_template(filename, &err) : custom;
 		if (path.is_empty() || !FileAccess::exists(path)) {
@@ -315,10 +315,15 @@ Error EditorExportPlatformPC::prepare_template(const Ref<EditorExportPreset> &p_
 		return ERR_FILE_NOT_FOUND;
 	}
 	if (template_path.is_empty()) {
-		template_path = find_export_template(filename);
+		String err;
+		template_path = find_export_template(filename, &err);
+		if (template_path.is_empty()) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), err.strip_edges());
+			return ERR_FILE_NOT_FOUND;
+		}
 	}
 
-	if (template_path.is_empty() || !FileAccess::exists(template_path)) {
+	if (!FileAccess::exists(template_path)) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), vformat(TTR("Template file not found: \"%s\"."), template_path));
 		return ERR_FILE_NOT_FOUND;
 	}

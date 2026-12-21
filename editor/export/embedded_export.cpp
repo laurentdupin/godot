@@ -35,6 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/os.h"
+#include "core/string/translation_server.h"
 #include "core/version.h"
 #include "editor/file_system/editor_paths.h"
 
@@ -90,8 +91,42 @@ const Archive &archive() {
 	return data;
 }
 
+constexpr uint64_t CACHE_LIFETIME = 30 * 24 * 60 * 60;
+
+String cache_root() {
+	return EditorPaths::get_singleton()->get_cache_dir().path_join("embedded_exports");
+}
+
 String cache_directory(const String &p_name) {
-	return EditorPaths::get_singleton()->get_cache_dir().path_join("embedded_exports").path_join(archive().digest).path_join(p_name);
+	return cache_root().path_join(archive().digest).path_join(p_name);
+}
+
+// Every editor build has its own cache. Remove those that no editor used for a
+// month. Recent ones may belong to another editor that is exporting right now.
+void prune_cache() {
+	static bool pruned = false;
+	if (pruned) {
+		return;
+	}
+	pruned = true;
+	const uint64_t now = OS::get_singleton()->get_unix_time();
+	for (const String &digest : DirAccess::get_directories_at(cache_root())) {
+		const String marker = cache_root().path_join(digest).path_join(".last_used");
+		if (digest == archive().digest || !FileAccess::exists(marker)) {
+			Ref<FileAccess> file = FileAccess::open(marker, FileAccess::WRITE);
+			if (file.is_valid()) {
+				file->store_string(itos(now));
+			}
+			continue;
+		}
+		const uint64_t used = FileAccess::get_file_as_string(marker).to_int();
+		if (digest.length() == 64 && used > 0 && used + CACHE_LIFETIME < now) {
+			Ref<DirAccess> dir = DirAccess::open(cache_root().path_join(digest));
+			if (dir.is_valid() && dir->erase_contents_recursive() == OK) {
+				DirAccess::remove_absolute(cache_root().path_join(digest));
+			}
+		}
+	}
 }
 
 bool extract(const Dictionary &p_info, const String &p_path) {
@@ -134,6 +169,62 @@ Dictionary describe(const String &p_name) {
 	return info.duplicate(true);
 }
 
+bool has(const String &p_name) {
+	return archive().bundles.has(p_name);
+}
+
+String check(const String &p_name, const Vector<String> &p_architectures, const String &p_configuration) {
+	const Dictionary info = archive().bundles.get(p_name, Dictionary());
+	if (info.is_empty()) {
+		return String();
+	}
+#ifdef REAL_T_IS_DOUBLE
+	const String precision = "double";
+#else
+	const String precision = "single";
+#endif
+	const String runtime_precision = info.get("precision", "single");
+	if (runtime_precision != precision) {
+		return vformat(TTR("The built-in template %s uses %s precision, but this editor uses %s precision."), p_name, runtime_precision, precision) + "\n";
+	}
+	const String supported = info.get("architecture", "");
+	Vector<String> missing;
+	for (const String &architecture : p_architectures) {
+		if (!supported.split(",").has(architecture)) {
+			missing.push_back(architecture);
+		}
+	}
+	if (!missing.is_empty()) {
+		return vformat(TTR("The built-in template %s does not support %s. It was built for: %s."), p_name, String(", ").join(missing), supported.replace(",", ", ")) + "\n";
+	}
+	const String configuration = info.get("configuration", "");
+	if (!p_configuration.is_empty() && configuration != p_configuration && configuration != "both") {
+		return vformat(TTR("The built-in template %s has no %s configuration."), p_name, p_configuration) + "\n";
+	}
+	return String();
+}
+
+String summarize(const String &p_os_name) {
+	PackedStringArray result;
+	for (const KeyValue<Variant, Variant> &entry : archive().bundles) {
+		const Dictionary info = entry.value;
+		const String platform = info.get("platform", "");
+		if (!p_os_name.is_empty() && platform != p_os_name.to_lower()) {
+			continue;
+		}
+		String configuration = info.get("configuration", "");
+		if (String(entry.key) == "android_source.zip") {
+			configuration = "Gradle";
+		} else if (configuration == "both") {
+			configuration = "debug, release";
+		}
+		const String name = p_os_name.is_empty() ? platform.capitalize() + " " : String();
+		result.push_back(vformat("%s%s (%s)", name, String(info.get("architecture", "")).replace(",", "+"), configuration));
+	}
+	result.sort();
+	return String(", ").join(result);
+}
+
 String resolve(const String &p_name, String *r_error) {
 	Dictionary info = archive().bundles.get(p_name, Dictionary());
 	if (info.is_empty() || !p_name.is_valid_filename()) {
@@ -151,6 +242,7 @@ String resolve(const String &p_name, String *r_error) {
 			}
 		}
 		if (ok) {
+			prune_cache();
 			return dir.path_join(p_name);
 		}
 	}

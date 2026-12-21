@@ -125,7 +125,7 @@ Error EditorExportPlatformLinuxBSD::export_project(const Ref<EditorExportPreset>
 		hcsr_template = find_export_template(get_template_file_name(p_debug ? "debug" : "release", arch));
 	}
 	const String hcsr_directory = hcsr_template.get_base_dir();
-	if (FileAccess::exists(hcsr_directory.path_join("libhcsr_scene.so"))) {
+	if (!hcsr_template.is_empty() && FileAccess::exists(hcsr_directory.path_join("libhcsr_scene.so"))) {
 		for (const char *library : { "libhcsr_scene.so", "libhcsr_render_vulkan.so", "libhcsr_native_codecs.so" }) {
 			err = da->copy(hcsr_directory.path_join(library), path.get_base_dir().path_join(library), get_chmod_flags());
 			if (err != OK) {

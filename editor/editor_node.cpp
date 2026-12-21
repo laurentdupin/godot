@@ -1483,7 +1483,7 @@ void EditorNode::_fs_changed() {
 				} else { // Normal project export.
 					String config_error;
 					bool missing_templates;
-					if (export_defer.android_build_template) {
+					if (export_defer.android_build_template || ExportTemplateManager::should_install_embedded_android_template(export_preset)) {
 						export_template_manager->install_android_template(export_preset);
 					}
 					if (!platform->can_export(export_preset, config_error, missing_templates, export_defer.debug)) {

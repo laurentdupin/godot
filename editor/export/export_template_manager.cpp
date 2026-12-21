@@ -1424,7 +1424,7 @@ String ExportTemplateManager::get_android_source_zip(const Ref<EditorExportPrese
 	}
 
 	const String templates_dir = EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG);
-	if (!EmbeddedExport::describe("android_source.zip").is_empty()) {
+	if (EmbeddedExport::has("android_source.zip")) {
 		return EmbeddedExport::resolve("android_source.zip");
 	}
 	return templates_dir.path_join("android_source.zip");
@@ -1464,7 +1464,18 @@ bool ExportTemplateManager::is_android_build_version_valid(const Ref<EditorExpor
 	return false;
 }
 
+bool ExportTemplateManager::should_install_embedded_android_template(const Ref<EditorExportPreset> &p_preset) {
+	// Only fill in a missing build directory. An existing one may hold the user's changes.
+	return p_preset->has("gradle_build/use_gradle_build") && bool(p_preset->get("gradle_build/use_gradle_build")) &&
+			String(p_preset->get("gradle_build/android_source_template")).is_empty() &&
+			EmbeddedExport::has("android_source.zip") && !is_android_template_installed(p_preset);
+}
+
 bool ExportTemplateManager::can_install_android_template(const Ref<EditorExportPreset> &p_preset) {
+	const bool custom = p_preset.is_valid() && !String(p_preset->get("gradle_build/android_source_template")).is_empty();
+	if (!custom && EmbeddedExport::has("android_source.zip")) {
+		return EmbeddedExport::check("android_source.zip").is_empty();
+	}
 	return FileAccess::exists(get_android_source_zip(p_preset));
 }
 

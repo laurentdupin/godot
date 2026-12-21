@@ -136,6 +136,7 @@ class ProjectExportDialog : public ConfirmationDialog {
 	Label *export_error = nullptr;
 	Label *export_error2 = nullptr;
 	Label *export_warning = nullptr;
+	Label *runtime_info = nullptr;
 	HBoxContainer *export_templates_error = nullptr;
 
 #ifndef ANDROID_ENABLED
@@ -157,6 +158,7 @@ class ProjectExportDialog : public ConfirmationDialog {
 	void _export_path_changed(const StringName &p_property, const Variant &p_value, const String &p_field, bool p_changing);
 	void _add_preset(int p_platform);
 	void _edit_preset(int p_index);
+	void _update_runtime_info(const Ref<EditorExportPreset> &p_preset);
 	void _duplicate_preset();
 	void _delete_preset();
 	void _delete_preset_confirm();

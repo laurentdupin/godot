@@ -600,7 +600,14 @@ String EditorExportPlatform::get_official_debugsymbols_file_name(const String &p
 }
 
 String EditorExportPlatform::find_export_template(const String &p_template_file_name, String *r_err) const {
-	if (!EmbeddedExport::describe(p_template_file_name).is_empty()) {
+	if (EmbeddedExport::has(p_template_file_name)) {
+		const String problem = EmbeddedExport::check(p_template_file_name);
+		if (!problem.is_empty()) {
+			if (r_err) {
+				*r_err += problem;
+			}
+			return String();
+		}
 		return EmbeddedExport::resolve(p_template_file_name, r_err);
 	}
 	String current_version = GODOT_VERSION_FULL_CONFIG;
@@ -612,12 +619,24 @@ String EditorExportPlatform::find_export_template(const String &p_template_file_
 
 	// Not found.
 	if (r_err) {
+		const String available = EmbeddedExport::summarize();
+		if (!available.is_empty()) {
+			*r_err += vformat(TTR("This editor was built without the template %s. Built-in runtimes: %s."), p_template_file_name, available) + "\n";
+		}
 		*r_err += TTR("No export template found at the expected path:") + "\n" + template_path + "\n";
 	}
 	return String();
 }
 
 bool EditorExportPlatform::exists_export_template(const String &p_template_file_name, String *r_err) const {
+	if (EmbeddedExport::has(p_template_file_name)) {
+		// Presets are validated on every change. Leave extraction to the export.
+		const String problem = EmbeddedExport::check(p_template_file_name);
+		if (r_err) {
+			*r_err += problem;
+		}
+		return problem.is_empty();
+	}
 	return find_export_template(p_template_file_name, r_err) != "";
 }
 

@@ -299,6 +299,7 @@ protected:
 
 public:
 	static String get_android_build_directory(const Ref<EditorExportPreset> &p_preset);
+	static bool should_install_embedded_android_template(const Ref<EditorExportPreset> &p_preset);
 	static String get_android_source_zip(const Ref<EditorExportPreset> &p_preset);
 	static String get_android_template_identifier(const Ref<EditorExportPreset> &p_preset);
 

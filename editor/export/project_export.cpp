@@ -288,6 +288,31 @@ void ProjectExportDialog::_update_export_all() {
 	}
 }
 
+void ProjectExportDialog::_update_runtime_info(const Ref<EditorExportPreset> &p_preset) {
+	const String available = EmbeddedExport::summarize();
+	runtime_info->set_visible(!available.is_empty());
+	if (available.is_empty()) {
+		return;
+	}
+	const Ref<EditorExportPlatform> platform = p_preset->get_platform();
+	const String runtimes = EmbeddedExport::summarize(platform->get_os_name());
+	if (runtimes.is_empty()) {
+		runtime_info->set_text(vformat(TTR("This editor has no built-in %s runtime. It includes: %s."), platform->get_os_name(), available));
+		return;
+	}
+	Vector<String> overridden;
+	for (const char *option : { "custom_template/debug", "custom_template/release", "gradle_build/android_source_template" }) {
+		if (p_preset->has(option) && !String(p_preset->get(option)).strip_edges().is_empty()) {
+			overridden.push_back(option);
+		}
+	}
+	String text = vformat(TTR("Built-in runtimes: %s."), runtimes);
+	if (!overridden.is_empty()) {
+		text += " " + vformat(TTR("Overridden by: %s."), String(", ").join(overridden));
+	}
+	runtime_info->set_text(text);
+}
+
 void ProjectExportDialog::_edit_preset(int p_index) {
 	if (p_index < 0 || p_index >= presets->get_item_count()) {
 		parameters->edit(nullptr);
@@ -298,6 +323,7 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 		export_error->hide();
 		export_warning->hide();
 		export_templates_error->hide();
+		runtime_info->hide();
 		export_texture_format_error->hide();
 		return;
 	}
@@ -431,18 +457,7 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 		export_button->set_disabled(false);
 	}
 
-	String runtime_info;
-	const String platform = current->get_platform()->get_name();
-	if (platform == "Windows Desktop" || platform == "Linux") {
-		const String arch = current->get("binary_format/architecture");
-		for (const String &build_mode : { String("debug"), String("release") }) {
-			const String template_name = platform == "Windows Desktop" ? "windows_" + build_mode + "_" + arch + ".exe" : "linux_" + build_mode + "." + arch;
-			if (String(current->get("custom_template/" + build_mode)).is_empty() && !EmbeddedExport::describe(template_name).is_empty()) {
-				runtime_info += vformat(TTR("Built-in %s runtime (%s)"), build_mode, arch) + "\n";
-			}
-		}
-	}
-	export_button->set_tooltip_text(runtime_info.strip_edges());
+	_update_runtime_info(current);
 
 	custom_features->set_text(current->get_custom_features());
 	_update_feature_list();
@@ -2109,6 +2124,12 @@ ProjectExportDialog::ProjectExportDialog() {
 	main_vb->add_child(export_warning);
 	export_warning->hide();
 	export_warning->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_WORD_ELLIPSIS);
+
+	runtime_info = memnew(Label);
+	runtime_info->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	runtime_info->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	main_vb->add_child(runtime_info);
+	runtime_info->hide();
 
 	export_templates_error = memnew(HBoxContainer);
 	main_vb->add_child(export_templates_error);

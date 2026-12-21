@@ -63,6 +63,15 @@ android {
         exclude 'META-INF/LICENSE'
         exclude 'META-INF/NOTICE'
 
+        // build_script/build.py names the ABIs it has just compiled. Engines from
+        // earlier builds may remain in libs and must not reach the templates.
+        if (project.hasProperty("templateAbis")) {
+            def keptAbis = project.property("templateAbis").split(",") as List
+            jniLibs {
+                excludes += (["armeabi-v7a", "arm64-v8a", "x86", "x86_64"] - keptAbis).collect { "lib/$it/**".toString() }
+            }
+        }
+
         // Debug symbols are kept for development within Android Studio.
         if (shouldNotStrip()) {
             jniLibs {

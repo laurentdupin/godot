@@ -30,10 +30,19 @@
 
 #pragma once
 
+#include "core/string/ustring.h"
 #include "core/variant/dictionary.h"
 
 namespace EmbeddedExport {
+// These only read the index. They never extract a runtime.
 Dictionary describe(const String &p_name);
+bool has(const String &p_name);
+// Explain why a built-in template cannot serve the request, or return an empty string.
+// An empty configuration accepts templates holding either debug or release.
+String check(const String &p_name, const Vector<String> &p_architectures = Vector<String>(), const String &p_configuration = String());
+// List the runtimes of one platform (as named by EditorExportPlatform::get_os_name()), or of all platforms.
+String summarize(const String &p_os_name = String());
+
 String resolve(const String &p_name, String *r_error = nullptr);
 Error copy_dependencies(const String &p_template, const String &p_destination);
 } // namespace EmbeddedExport
