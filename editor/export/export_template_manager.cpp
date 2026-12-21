@@ -29,6 +29,7 @@
 /**************************************************************************/
 
 #include "export_template_manager.h"
+#include "embedded_export.h"
 
 #include "core/config/engine.h"
 #include "core/error/error_list.h"
@@ -1423,6 +1424,9 @@ String ExportTemplateManager::get_android_source_zip(const Ref<EditorExportPrese
 	}
 
 	const String templates_dir = EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG);
+	if (!EmbeddedExport::describe("android_source.zip").is_empty()) {
+		return EmbeddedExport::resolve("android_source.zip");
+	}
 	return templates_dir.path_join("android_source.zip");
 }
 
@@ -1433,6 +1437,12 @@ String ExportTemplateManager::get_android_template_identifier(const Ref<EditorEx
 		if (!android_source_zip.is_empty()) {
 			return android_source_zip + String(" [") + FileAccess::get_md5(android_source_zip) + String("]");
 		}
+	}
+	const Dictionary embedded = EmbeddedExport::describe("android_source.zip");
+	if (!embedded.is_empty()) {
+		const Dictionary files = embedded["files"];
+		const Dictionary source = files["android_source.zip"];
+		return "embedded:" + String(source["sha256"]);
 	}
 	return GODOT_VERSION_FULL_CONFIG;
 }

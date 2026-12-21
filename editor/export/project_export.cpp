@@ -29,6 +29,7 @@
 /**************************************************************************/
 
 #include "project_export.h"
+#include "embedded_export.h"
 
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
@@ -429,6 +430,19 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 #endif
 		export_button->set_disabled(false);
 	}
+
+	String runtime_info;
+	const String platform = current->get_platform()->get_name();
+	if (platform == "Windows Desktop" || platform == "Linux") {
+		const String arch = current->get("binary_format/architecture");
+		for (const String &build_mode : { String("debug"), String("release") }) {
+			const String template_name = platform == "Windows Desktop" ? "windows_" + build_mode + "_" + arch + ".exe" : "linux_" + build_mode + "." + arch;
+			if (String(current->get("custom_template/" + build_mode)).is_empty() && !EmbeddedExport::describe(template_name).is_empty()) {
+				runtime_info += vformat(TTR("Built-in %s runtime (%s)"), build_mode, arch) + "\n";
+			}
+		}
+	}
+	export_button->set_tooltip_text(runtime_info.strip_edges());
 
 	custom_features->set_text(current->get_custom_features());
 	_update_feature_list();

@@ -1,7 +1,35 @@
 # Desktop build helper
 
-See the [embedded export plan](EMBEDDED_EXPORTS.md) for the proposed Windows
-launcher, engine DLL and portable editor workflow.
+### Portable editors
+
+From a Windows x86_64 checkout, build the native editor with both players.
+
+```powershell
+python build_script/build.py --non-interactive --no-mono --windows-exports both
+```
+
+Distribute `bin/godot.windows.editor.x86_64.portable.exe` on its own. The
+adjacent portable console wrapper is optional. Leave custom templates empty
+on a standard Windows preset. Each export copies the launcher and
+`godot_runtime.dll`. The PCK may be embedded or external. Use an external
+PCK for Steam. Enable `binary_format/runtime_manifest` for packaging tools
+that consume `godot_runtime.json`. Sign the editor after packing.
+
+* Choose `none`, `debug`, `release` or `both` for Windows. The default player
+  links HCSR inside the DLL. Use `--player-hcsr dynamic` for separate HCSR DLLs.
+* Add `--android-exports arm64` or `arm32` on Windows with ANDROID_HOME,
+  JAVA_HOME and the pinned NDK configured. Use the same ABI in the preset.
+* On Linux or macOS build with `--unix-exports both --runtime-output out`.
+  Move complete runtime directories to a Windows or Linux editor build from
+  the same engine and HCSR commits. Repeat `--embed-runtime path/to/runtime.json`
+  for each template. Only import trusted builds. Checksums check file integrity.
+  On macOS the helper produces receipts for another host to embed.
+* Explicit custom paths take precedence. With no override the editor first
+  looks for an embedded runtime, then installed templates. Plugins can inspect
+  `EditorExportPlatform.get_embedded_runtime("windows_release_x86_64.exe")`.
+  See the [project plan and test status](EMBEDDED_EXPORTS.md).
+
+### Configuration
 
 Run `python3 build_script/build.py` for interactive configuration. The helper
 creates its own Python/SCons environment and saves selections in the ignored

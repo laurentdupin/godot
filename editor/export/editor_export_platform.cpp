@@ -30,6 +30,7 @@
 
 #include "editor_export_platform.h"
 #include "editor_export_platform.compat.inc"
+#include "embedded_export.h"
 
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
@@ -599,6 +600,9 @@ String EditorExportPlatform::get_official_debugsymbols_file_name(const String &p
 }
 
 String EditorExportPlatform::find_export_template(const String &p_template_file_name, String *r_err) const {
+	if (!EmbeddedExport::describe(p_template_file_name).is_empty()) {
+		return EmbeddedExport::resolve(p_template_file_name, r_err);
+	}
 	String current_version = GODOT_VERSION_FULL_CONFIG;
 	String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version).path_join(p_template_file_name);
 
@@ -2734,6 +2738,7 @@ void EditorExportPlatform::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("create_preset"), &EditorExportPlatform::create_preset);
 
+	ClassDB::bind_static_method("EditorExportPlatform", D_METHOD("get_embedded_runtime", "template_file_name"), &EmbeddedExport::describe);
 	ClassDB::bind_method(D_METHOD("find_export_template", "template_file_name"), &EditorExportPlatform::_find_export_template);
 	ClassDB::bind_method(D_METHOD("get_current_presets"), &EditorExportPlatform::get_current_presets);
 

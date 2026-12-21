@@ -1,6 +1,58 @@
-# Embedded export runtimes
+# Godot fork, HCSR and portable exports
 
-This is a design and validation plan. The first target is Windows x86_64.
+## Overall scope and decisions
+
+The goal is a single editor executable with a choice of export targets at
+build time. Every compatible project shares those targets. The exported
+Windows application has its own small executable and loads Godot as a DLL.
+The editor still runs independently. This work builds on three earlier changes.
+
+| Workstream | Decisions and evidence |
+| --- | --- |
+| HCSR rendering and caches | Keep input, layout, paint and presentation on the current frame. Share sparse upload handling and immutable submission data. Patch surface tables in place only under exclusive ownership. Scope animation snapshots to the owners of the overlays. See Godot `a3c14a287a` and `46e7ad1411`, HCSR `8b4537c9` and `7d8fc4dc`. |
+| Upstream integration | Merge Godot 4.8 stable `6b1d9928da` in `2cb7101a62`. Keep the fork's CGD, HTML/CSS and platform integration. Recheck the diff against the upstream tag during future upgrades. |
+| Fork cleanup | Retire the two transitional HCSR submodules, backends and exporter in `32aa45fc02`. Remove obsolete presentation holds, next-frame callbacks and a Vulkan define in `3325e298cf`. Complete the frame budget on unchanged generations in `86e47ddad5`. Keep `thirdparty/hcsr_newest` as the active source. |
+
+For changes to these systems, compare the same scenes and backend against
+the known baseline, check the first visible frame after a mutation and review
+timings separately. Matching screenshots alone cannot prove latency parity.
+Keep commits on the current branches under the configured Git identity.
+
+## Portable export design
+
+The plan below covers build selection, distribution, runtime discovery,
+Steam compatibility, application migration and validation. It records
+the technical decisions and traceable changes, not a verbatim transcript
+of the original eight-point review.
+
+## Delivery plan and status
+
+1. **Windows player** — build one launcher and engine DLL per configuration.
+   Static HCSR in the DLL is the default. Keep the existing frame loop.
+   Debug and release started from a separate directory. D3D12 and Vulkan
+   passed first-frame probes. All 137 D3D12 reference images matched.
+2. **Portable editor** — bundle selected runtimes before signing. An isolated
+   copy exported a third project with embedded PCK and repaired a damaged
+   cache. Repeat these tests against the final committed build.
+3. **Application migration** — use the same Windows player for DeepDesktopGodot
+   and ExtractAndTranslate. Both editor exports completed their packaging
+   checks. SteamCMD wrapped staging launchers for both applications and the
+   code-section checks passed. No publishing or Steam launch was authorized.
+4. **Handoff after the Windows DLL player** — Android ARM64 HCSR support
+   is committed. Android engine compilation was interrupted during debug.
+   Resume with the pinned NDK 29.0.14206865 and JDK 17, then build and
+   inspect both APKs and the source archive with `--android-exports arm64`.
+   Use native hosts to produce Linux and macOS bundles. Keep device, Steam
+   client, accessibility and native-host validation separate from local checks.
+
+Build a Windows editor with both configurations from the repository root:
+
+```powershell
+python build_script/build.py --non-interactive --no-mono --windows-exports both
+```
+
+The sections below describe the design and acceptance criteria. Items listed
+there are test goals unless confirmed above.
 
 ## Intended workflow
 
@@ -15,9 +67,8 @@ Project names never enter the runtime selection logic.
 
 Export `MyApp.exe` (small native launcher), `godot_runtime.dll` (engine and
 CGD runtime), `MyApp.pck` (project data) and required native dependencies.
-Keep the editor itself statically linked to HCSR. Start with the existing
-dynamic HCSR bundle for the player, then test linking HCSR into the engine
-DLL to reduce the file count. Keep NativeAOT out of the launcher in both cases.
+Keep the editor itself statically linked to HCSR. Link HCSR into the player DLL by default.
+Keep dynamic HCSR available as a build option. Keep NativeAOT out of the launcher in both cases.
 
 * Start with `library_type=shared_library` in [Windows SCons](../platform/windows/SCsub).
   Compare [libgodot](../platform/windows/libgodot_windows.cpp) with the
@@ -36,7 +87,7 @@ DLL to reduce the file count. Keep NativeAOT out of the launcher in both cases.
   Compare first-frame mutations, the 137-page paint catalog, startup time
   and frame timings with a conventional export from the same sources.
 
-## 2. Validate Steam publishing before adopting the DLL by default
+## 2. Validate Steam compatibility separately from publishing
 
 Finish executable resource edits before wrapping. Keep the PCK external.
 Wrap a staging copy of the launcher only with the existing Steam compatibility

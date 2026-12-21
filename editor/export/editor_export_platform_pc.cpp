@@ -29,6 +29,8 @@
 /**************************************************************************/
 
 #include "editor_export_platform_pc.h"
+#include "embedded_export.h"
+#include "core/io/json.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
@@ -65,6 +67,7 @@ void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) c
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "debug/export_debug_symbols", PROPERTY_HINT_ENUM, "No,Debug Only,Debug and Release"), 0));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/embed_pck"), false));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/runtime_manifest"), false));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "texture_format/s3tc_bptc"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "texture_format/etc2_astc"), false));
@@ -120,44 +123,36 @@ bool EditorExportPlatformPC::has_valid_export_configuration(const Ref<EditorExpo
 	String err;
 	bool valid = false;
 
-	// Look for export templates (first official, and if defined custom templates).
-	String arch = p_preset->get("binary_format/architecture");
-	String dtemplate_path = find_export_template(get_template_file_name("debug", arch), &err);
-	String rtemplate_path = find_export_template(get_template_file_name("release", arch), &err);
-	bool dvalid = dtemplate_path != "";
-	bool rvalid = rtemplate_path != "";
-
-	String dcustom_template_path = p_preset->get("custom_template/debug");
-	dcustom_template_path = dcustom_template_path.strip_edges();
-	if (dcustom_template_path != "") {
-		dtemplate_path = dcustom_template_path;
-		dvalid = FileAccess::exists(dcustom_template_path);
-		if (!dvalid) {
-			err += TTR("Custom debug template not found.") + "\n";
+	const String arch = p_preset->get("binary_format/architecture");
+	const int debug_symbol_mode = p_preset->get("debug/export_debug_symbols");
+	// Inspect only the index during preset validation. Decompress the selected
+	// player when exporting, or when an actual symbol file must be inspected.
+	auto available = [&](const String &p_mode, bool p_check_symbols) {
+		const String custom = String(p_preset->get("custom_template/" + p_mode)).strip_edges();
+		const String filename = get_template_file_name(p_mode, arch);
+		const bool bundled = custom.is_empty() && !EmbeddedExport::describe(filename).is_empty();
+		if (bool(p_preset->get("binary_format/runtime_manifest")) && !bundled) {
+			err += vformat(TTR("The runtime manifest requires a built-in %s template."), p_mode) + "\n";
+			return false;
 		}
-	}
-
-	String rcustom_template_path = p_preset->get("custom_template/release");
-	rcustom_template_path = rcustom_template_path.strip_edges();
-	if (rcustom_template_path != "") {
-		rtemplate_path = rcustom_template_path;
-		rvalid = FileAccess::exists(rcustom_template_path);
-		if (!rvalid) {
-			err += TTR("Custom release template not found.") + "\n";
+		if (bundled && !p_check_symbols) {
+			return true;
 		}
-	}
-
-	// Warn if the debug symbols for the effectively used  files are not found.
-	int debug_symbol_mode = p_preset->get("debug/export_debug_symbols");
-	if (debug_symbol_mode > 0) {
-		if (dvalid) {
-			check_export_template_debugsymbols(dtemplate_path, &err);
+		const String path = custom.is_empty() ? find_export_template(filename, &err) : custom;
+		if (path.is_empty() || !FileAccess::exists(path)) {
+			if (!custom.is_empty()) {
+				err += vformat(TTR("Custom %s template not found."), p_mode) + "\n";
+			}
+			return false;
 		}
-		if (rvalid && debug_symbol_mode == 2) {
-			check_export_template_debugsymbols(rtemplate_path, &err);
+		if (p_check_symbols) {
+			check_export_template_debugsymbols(path, &err);
 		}
-	}
+		return true;
+	};
 
+	const bool dvalid = available("debug", debug_symbol_mode > 0);
+	const bool rvalid = available("release", debug_symbol_mode == 2);
 	valid = dvalid || rvalid;
 	r_missing_templates = !valid;
 
@@ -312,11 +307,18 @@ Error EditorExportPlatformPC::prepare_template(const Ref<EditorExportPreset> &p_
 
 	template_path = template_path.strip_edges();
 
+	const bool write_manifest = p_preset->get("binary_format/runtime_manifest");
+	const String filename = get_template_file_name(p_debug ? "debug" : "release", p_preset->get("binary_format/architecture"));
+	const Dictionary runtime_metadata = EmbeddedExport::describe(filename);
+	if (write_manifest && (!template_path.is_empty() || runtime_metadata.is_empty())) {
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), TTR("The runtime manifest requires a matching embedded template."));
+		return ERR_FILE_NOT_FOUND;
+	}
 	if (template_path.is_empty()) {
-		template_path = find_export_template(get_template_file_name(p_debug ? "debug" : "release", p_preset->get("binary_format/architecture")));
+		template_path = find_export_template(filename);
 	}
 
-	if (!template_path.is_empty() && !FileAccess::exists(template_path)) {
+	if (template_path.is_empty() || !FileAccess::exists(template_path)) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), vformat(TTR("Template file not found: \"%s\"."), template_path));
 		return ERR_FILE_NOT_FOUND;
 	}
@@ -339,6 +341,15 @@ Error EditorExportPlatformPC::prepare_template(const Ref<EditorExportPreset> &p_
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	da->make_dir_recursive(p_path.get_base_dir());
 	Error err = da->copy(template_path, p_path, get_chmod_flags());
+	if (err == OK) {
+		err = EmbeddedExport::copy_dependencies(template_path, p_path.get_base_dir());
+	}
+	if (err == OK && write_manifest) {
+		Ref<FileAccess> manifest = FileAccess::open(p_path.get_base_dir().path_join("godot_runtime.json"), FileAccess::WRITE);
+		if (manifest.is_null() || !manifest->store_string(JSON::stringify(runtime_metadata))) {
+			return ERR_FILE_CANT_WRITE;
+		}
+	}
 	if (err == OK && copy_wrapper) {
 		for (int i = 0; wrapper_extensions[i]; ++i) {
 			const String wrapper_path = template_path.get_basename() + wrapper_extensions[i];

@@ -120,6 +120,13 @@
 				Returns array of [EditorExportPreset]s for this platform.
 			</description>
 		</method>
+		<method name="get_embedded_runtime" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="template_file_name" type="String" />
+			<description>
+				Returns metadata for a built-in template, including its engine revision, architecture, dependencies and file hashes. Returns an empty dictionary when this editor does not contain the requested template. This query does not extract files.
+			</description>
+		</method>
 		<method name="get_forced_export_files" qualifiers="static">
 			<return type="PackedStringArray" />
 			<param index="0" name="preset" type="EditorExportPreset" default="null" />
