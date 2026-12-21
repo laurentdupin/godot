@@ -203,6 +203,7 @@ def get_opts():
             deps_folder = ""
 
     return [
+        BoolVariable("windows_player", "Build the standalone launcher alongside the engine DLL", False),
         ("mingw_prefix", "MinGW prefix", mingw),
         EnumVariable("windows_subsystem", "Windows subsystem", "gui", ["gui", "console"], ignorecase=2),
         ("msvc_version", "MSVC version to use. Handled automatically by SCons if omitted.", ""),

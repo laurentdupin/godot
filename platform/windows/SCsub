@@ -37,6 +37,12 @@ if env["library_type"] == "executable":
 else:
     common_win += ["libgodot_windows.cpp"]
 
+if env["windows_player"]:
+    if env.editor_build or env["library_type"] != "shared_library" or not env.msvc or env["arch"] != "x86_64" or env["windows_subsystem"] != "gui":
+        print("windows_player requires a Windows x86_64 MSVC GUI shared library template.")
+        Exit(1)
+    common_win += ["godot_windows.cpp"]
+
 if env.msvc:
     common_win += ["crash_handler_windows_seh.cpp"]
 else:
@@ -98,6 +104,14 @@ arrange_program_clean(prog)
 env.Depends(prog, "godot.manifest")
 if env.msvc:
     env.Depends(prog, "godot.natvis")
+
+if env["windows_player"]:
+    # The console helper never uses the engine or its NativeAOT libraries.
+    env_wrap.Replace(LIBS=[], LINKFLAGS=["kernel32.lib", "shlwapi.lib", "user32.lib"])
+    launcher = env.Clone()
+    launcher.Replace(LIBS=[], LINKFLAGS=["/SUBSYSTEM:WINDOWS", "/ENTRY:ShimMainCRTStartup", "user32.lib", "kernel32.lib"])
+    launcher["CCFLAGS"] = [flag for flag in launcher["CCFLAGS"] if flag != "/d2archSSE42"]
+    launcher.add_program("#bin/player", ["player_windows.cpp", "cpu_feature_validation.c"] + res_obj)
 
 # Build console wrapper app.
 if env["windows_subsystem"] == "gui":

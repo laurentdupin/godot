@@ -533,7 +533,9 @@ void GDScriptParser::_remap_gdc_positions(const GDC::SourceMap &p_map) {
 		}
 		p_lines = mapped;
 	};
+#ifdef TOOLS_ENABLED
 	remap_lines(unsafe_lines);
+#endif
 	for (int i = 0; i < GDScriptWarning::WARNING_MAX; ++i) {
 		remap_lines(warning_ignored_lines[i]);
 		if (warning_ignore_start_lines[i] > 0 && warning_ignore_start_lines[i] != INT_MAX) {

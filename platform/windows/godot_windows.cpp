@@ -37,7 +37,7 @@
 
 // For export templates, add a section; the exporter will patch it to enclose
 // the data appended to the executable (bundled PCK).
-#ifndef TOOLS_ENABLED
+#if !defined(TOOLS_ENABLED) && !defined(LIBGODOT_ENABLED)
 #if defined _MSC_VER
 #pragma section("pck", read)
 __declspec(allocate("pck")) static char dummy[8] = { 0 };
@@ -135,7 +135,11 @@ int _main() {
 	return result;
 }
 
+#ifdef LIBGODOT_ENABLED
+extern "C" __declspec(dllexport) int godot_player_main_v1() {
+#else
 int main(int argc, char **argv) {
+#endif
 	// override the arguments for the test handler / if symbol is provided
 	// TEST_MAIN_OVERRIDE
 
@@ -152,9 +156,11 @@ int main(int argc, char **argv) {
 #endif
 }
 
+#ifndef LIBGODOT_ENABLED
 HINSTANCE godot_hinstance = nullptr;
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
 	godot_hinstance = hInstance;
 	return main(0, nullptr);
 }
+#endif
