@@ -1308,32 +1308,6 @@ Error RenderingDevice::driver_callback_add(RDD::DriverCallback p_callback, void 
 	return OK;
 }
 
-Error RenderingDevice::driver_callback_add_next_frame(RDD::DriverCallback p_callback, void *p_userdata, VectorView<CallbackResource> p_resources) {
-	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-	ERR_FAIL_NULL_V(p_callback, ERR_INVALID_PARAMETER);
-	NextFrameDriverCallback callback;
-	callback.callback = p_callback;
-	callback.userdata = p_userdata;
-	callback.resources.resize(p_resources.size());
-	for (uint32_t index = 0; index < p_resources.size(); index++) {
-		callback.resources.write[index] = p_resources[index];
-	}
-	next_frame_driver_callbacks.push_back(callback);
-	return OK;
-}
-
-bool RenderingDevice::driver_callback_cancel_next_frame(RDD::DriverCallback p_callback, void *p_userdata) {
-	ERR_RENDER_THREAD_GUARD_V(false);
-	for (uint32_t index = 0; index < next_frame_driver_callbacks.size(); index++) {
-		const NextFrameDriverCallback &callback = next_frame_driver_callbacks[index];
-		if (callback.callback == p_callback && callback.userdata == p_userdata) {
-			next_frame_driver_callbacks.remove_at(index);
-			return true;
-		}
-	}
-	return false;
-}
-
 String RenderingDevice::get_perf_report() const {
 	String perf_report_text;
 	perf_report_text += " gpu:" + String::num_int64(gpu_copy_count);
@@ -8870,14 +8844,6 @@ void RenderingDevice::_begin_frame(bool p_presented) {
 	// Reset the graph.
 	GodotProfileZoneGrouped(_profile_zone, "draw_graph.begin");
 	draw_graph.begin();
-	if (!next_frame_driver_callbacks.is_empty()) {
-		Vector<NextFrameDriverCallback> callbacks = next_frame_driver_callbacks;
-		next_frame_driver_callbacks.clear();
-		for (const NextFrameDriverCallback &callback : callbacks) {
-			const Error callback_error = driver_callback_add(callback.callback, callback.userdata, callback.resources);
-			ERR_CONTINUE_MSG(callback_error != OK, "Could not enqueue a next-frame rendering driver callback.");
-		}
-	}
 
 	// Erase pending resources.
 	GodotProfileZoneGrouped(_profile_zone, "_free_pending_resources");
