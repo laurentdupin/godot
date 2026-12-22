@@ -234,6 +234,18 @@ def editor_size(editor):
     return min(entry["offset"] for bundle in index["bundles"].values() for entry in bundle["files"].values())
 
 
+def pack_app(app, revisions, bundles, identity="-"):
+    """Store the runtimes in a Mac editor app. Its signature covers them, so sign it again."""
+    resource = app / "Contents/Resources/export_runtimes.bin"
+    resource.unlink(missing_ok=True)
+    resource.touch()
+    pack(resource, revisions, bundles)
+    entitlements = Path(__file__).resolve().parent.parent / "misc/dist/macos/editor.entitlements"
+    subprocess.run(["codesign", "-s", identity, "--deep", "--force", "--options=runtime",
+                    "--entitlements", str(entitlements), str(app)], check=True)
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+
+
 def pack(editor, revisions, bundles):
     """Append the runtimes to the editor, replacing those of a previous build.
 

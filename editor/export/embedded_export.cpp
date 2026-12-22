@@ -41,6 +41,17 @@
 
 namespace EmbeddedExport {
 namespace {
+// A signed Mac executable cannot carry extra data, so its app holds a separate file.
+String archive_path() {
+#ifdef MACOS_ENABLED
+	const String resource = OS::get_singleton()->get_bundle_resource_dir().path_join("export_runtimes.bin");
+	if (FileAccess::exists(resource)) {
+		return resource;
+	}
+#endif
+	return OS::get_singleton()->get_executable_path();
+}
+
 // The editor can carry a compressed overlay. Offsets are absolute so adding
 // targets never requires scanning the executable or decompressing other files.
 struct Archive {
@@ -49,7 +60,7 @@ struct Archive {
 	uint64_t end = 0;
 
 	Archive() {
-		Ref<FileAccess> file = FileAccess::open(OS::get_singleton()->get_executable_path(), FileAccess::READ);
+		Ref<FileAccess> file = FileAccess::open(archive_path(), FileAccess::READ);
 		if (file.is_null() || file->get_length() < 12) {
 			return;
 		}
@@ -148,7 +159,7 @@ bool unpack(const Dictionary &p_info, const String &p_path) {
 			offset < 0 || uint64_t(offset) > archive().end || uint64_t(packed_size) > archive().end - offset) {
 		return false;
 	}
-	Ref<FileAccess> source = FileAccess::open(OS::get_singleton()->get_executable_path(), FileAccess::READ);
+	Ref<FileAccess> source = FileAccess::open(archive_path(), FileAccess::READ);
 	ERR_FAIL_COND_V(source.is_null(), false);
 	source->seek(offset);
 	Vector<uint8_t> packed = source->get_buffer(packed_size);

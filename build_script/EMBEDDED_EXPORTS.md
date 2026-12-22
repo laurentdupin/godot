@@ -76,7 +76,11 @@ of the original eight-point review.
 * **Android** already loads the engine as `libgodot_android.so` from a small
   Java activity. Ready-made APKs and the Gradle source come from one build.
 * **macOS** keeps the standard application bundle, which signing and
-  notarization expect. Receipts for both architectures merge into one.
+  notarization expect. Receipts for both architectures merge into one. A signed
+  Mac executable cannot carry appended data, so the Mac editor holds its runtimes
+  in `Contents/Resources/export_runtimes.bin`, covered by the app signature.
+* **One editor per computer** is the normal use: the Windows, Linux and Mac
+  editors each contain their own platform. Combining them stays possible.
 * The Linux runtime needs the C library of its build host or newer. Build in
   the Steam Runtime container for wide distribution. A build on Ubuntu 22.04
   requires glibc 2.35.

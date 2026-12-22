@@ -504,6 +504,11 @@ def editor_binary_name(settings: BuildSettings, godot_platform: str) -> str:
     )
 
 
+def macos_app_path(settings: BuildSettings) -> Path:
+    name = editor_binary_name(settings, "macos").replace(f".{settings.architecture}", "", 1)
+    return GODOT_ROOT / "bin" / (name.replace(".", "_") + ".app")
+
+
 def force_macos_hcsr_relink(settings: BuildSettings, godot_platform: str) -> None:
     if (
         godot_platform != "macos"
@@ -720,8 +725,6 @@ def run() -> int:
     if embed:
         if settings.mono or settings.html_css_renderer != "hcsr_newest":
             raise RuntimeError("Portable builds require a native editor with static HCSR. Disable Mono in the build menu.")
-        if godot_platform == "macos" and (not arguments.runtime_output or arguments.embed_runtime):
-            raise RuntimeError("Use --runtime-output to build macOS templates for embedding on Windows or Linux.")
         revisions = embedded_exports.identity(GODOT_ROOT)
         changes = embedded_exports.uncommitted(GODOT_ROOT)
         if changes:
@@ -793,8 +796,8 @@ def run() -> int:
                                  "-PtemplateAbis=" + abis], cwd=java, env=android_environment)
         if result.returncode:
             return result.returncode
-    force_macos_hcsr_relink(settings, godot_platform)
     sys.stdout.flush()
+    force_macos_hcsr_relink(settings, godot_platform)
     completed = subprocess.run(command, cwd=GODOT_ROOT, env=dependency_environment(extra_arguments), check=False)
     if completed.returncode != 0 or arguments.clean:
         return completed.returncode
@@ -829,10 +832,13 @@ def run() -> int:
         if arguments.runtime_output:
             for bundle in bundles:
                 embedded_exports.write_receipt(arguments.runtime_output, revisions, bundle)
-        if godot_platform == "macos":
-            return 0
         bundles.extend(embedded_exports.imported_bundle(path, revisions) for path in arguments.embed_runtime)
         bundles = embedded_exports.merge_macos(bundles, GODOT_ROOT / "bin/macos.universal.player.zip")
+        if godot_platform == "macos":
+            identity = next((argument.partition("=")[2] for argument in extra_arguments
+                             if argument.startswith("bundle_sign_identity=")), "") or "-"
+            embedded_exports.pack_app(macos_app_path(settings), revisions, bundles, identity)
+            return 0
         stem = GODOT_ROOT / "bin" / editor_binary_name(settings, godot_platform)
         extension = ".exe" if godot_platform == "windows" else ""
         embedded_exports.pack(Path(str(stem) + extension), revisions, bundles)

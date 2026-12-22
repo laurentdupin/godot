@@ -21,11 +21,14 @@ that consume `godot_runtime.json`. Sign the editor after packing.
   is missing. Set ANDROID_HOME or JAVA_HOME to choose others. Presets can only
   enable the ABIs that were built. With Gradle enabled, a new project gets its
   `android/build` directory from the editor on the first command line export.
-* On Linux or macOS build with `--unix-exports both --runtime-output out`.
-  Move complete runtime directories to a Windows or Linux editor build from
-  the same engine and HCSR commits. Repeat `--embed-runtime path/to/runtime.json`
-  for each template. Only import trusted builds. Checksums check file integrity.
-  On macOS the helper produces receipts for another host to embed.
+* Each computer builds its own platform. On Linux or macOS use
+  `--unix-exports both` once: the choice is saved, and later builds of that
+  editor include the runtime again. On a Mac the runtime is stored in
+  `Contents/Resources` of the editor app, which is signed after packing.
+* An editor can also hold runtimes from other computers. Build them there with
+  `--runtime-output out` from the same engine and HCSR commits, then repeat
+  `--embed-runtime path/to/runtime.json` for each one. Only import trusted
+  builds. Checksums check file integrity.
 * Exports only use the runtimes inside the editor. There are no custom or
   installed templates, and old preset values for them are ignored. A platform
   whose runtime was not built in cannot be exported. Plugins can inspect

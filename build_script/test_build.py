@@ -16,6 +16,7 @@ class NewestRendererPlatformTests(unittest.TestCase):
         self.assertIn("extra_suffix=", command)
         self.assertIn("generate_bundle=yes", command)
         self.assertEqual(build.editor_binary_name(settings, "macos"), "godot.macos.editor.arm64.mono")
+        self.assertEqual(build.macos_app_path(settings).name, "godot_macos_editor_mono.app")
 
     def test_metal_override_and_intel_build(self):
         settings = build.BuildSettings(architecture="arm64")

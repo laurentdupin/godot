@@ -163,6 +163,8 @@ def engine_version():
 
 
 def read_index(editor):
+    if editor.suffix == ".app":
+        editor = editor / "Contents/Resources/export_runtimes.bin"
     with editor.open("rb") as stream:
         stream.seek(-exports.FOOTER.size, os.SEEK_END)
         size, magic = exports.FOOTER.unpack(stream.read())
@@ -178,7 +180,11 @@ class Workspace:
         self.home = root / "editor"
         self.home.mkdir(parents=True)
         self.editor = self.home / editor.name
-        shutil.copy2(editor, self.editor)
+        if editor.suffix == ".app":
+            shutil.copytree(editor, self.editor, symlinks=True)
+            self.editor = self.editor / "Contents/MacOS/Godot"
+        else:
+            shutil.copy2(editor, self.editor)
         (self.home / "_sc_").touch()
         self.configure({})
 
@@ -268,6 +274,12 @@ class Tests:
     def skip(self, reason):
         raise Skip(reason)
 
+    def preset_options(self, info):
+        if info["platform"] != "macos":
+            return {"binary_format/architecture": info["architecture"]}
+        return {"binary_format/architecture": "universal" if "," in info["architecture"] else info["architecture"],
+                "application/bundle_identifier": "org.godotengine.portable"}
+
     # Desktop targets of this host: export, then run from another directory.
     def native(self, platform, preset, extension):
         names = self.names(platform)
@@ -306,6 +318,24 @@ class Tests:
                 path = "/mnt/" + output.drive[0].lower() + output.as_posix()[2:]
                 command = ["wsl", "-d", self.options.wsl, "--cd", "/", "--", path, *command[1:]]
             check_probe(probe(command, directory), self.index, mode, info["modules"])
+
+    def test_macos(self):
+        """Export macOS apps, verify their signature and run them on a Mac"""
+        info = self.index["bundles"].get("macos.zip") or self.skip("no macOS runtime")
+        project = self.workspace.project("macos ü", [("macOS", "macOS", self.preset_options(info))])
+        modes = ("debug", "release") if info["configuration"] == "both" else (info["configuration"],)
+        for mode in modes:
+            output = self.root / "macos-out ü" / mode / "My App.zip"
+            code, log = self.workspace.export(project, "macOS", output, mode)
+            expect(code == 0 and output.is_file(), f"Export failed:\n{log[-3000:]}")
+            if sys.platform == "darwin":
+                subprocess.run(["ditto", "-x", "-k", str(output), str(output.parent)], check=True)
+                app = next(output.parent.glob("*.app"))
+                subprocess.run(["codesign", "--verify", "--deep", "--strict", str(app)], check=True)
+                binary = next((app / "Contents/MacOS").iterdir())
+                check_probe(probe([str(binary), "--headless", "--", "ünïcode"], self.elsewhere), self.index, mode, info["modules"])
+        if sys.platform != "darwin":
+            self.skip("exported, but not run: needs a Mac")
 
     def test_export_window(self):
         """Share settings between platforms, then build from the window and by name"""
@@ -356,9 +386,11 @@ class Tests:
 
     def small(self):
         """One quick export for tests of the packaging itself."""
-        for platform, preset, extension in (("windows", "Windows Desktop", ".exe"), ("linux", "Linux", "")):
+        for platform, preset, extension in (("windows", "Windows Desktop", ".exe"), ("linux", "Linux", ""), ("macos", "macOS", ".zip")):
             for name in sorted(self.names(platform), reverse=True):
-                info = self.index["bundles"][name]
+                info = dict(self.index["bundles"][name])
+                if info["configuration"] == "both":
+                    info["configuration"] = "release"
                 return name, info, preset, extension or "." + info["architecture"]
         self.skip("no desktop runtime")
 
@@ -366,7 +398,7 @@ class Tests:
         """Export concurrently from an empty cache, then repair a damaged one"""
         name, info, preset, extension = self.small()
         workspace = Workspace(self.root / "cache", self.source)
-        options = {"binary_format/architecture": info["architecture"]}
+        options = self.preset_options(info)
         projects = [workspace.project(f"project{i}", [(preset, preset, options)]) for i in range(8)]
         outputs = [self.root / "cache" / f"out{i}" / f"app{extension}" for i in range(8)]
         with ThreadPoolExecutor() as pool:
@@ -390,7 +422,7 @@ class Tests:
     def test_variants(self):
         """Embed the PCK and export a ZIP archive"""
         name, info, preset, extension = self.small()
-        base = {"binary_format/architecture": info["architecture"]}
+        base = self.preset_options(info)
         project = self.workspace.project("variants", [("Embedded", preset, dict(base, **{"binary_format/embed_pck": True})),
                                                       ("Zip", preset, base)])
         output = self.root / "variants" / f"app{extension}"
@@ -408,15 +440,15 @@ class Tests:
     def test_errors(self):
         """Ignore old custom template settings and report runtimes this editor does not contain"""
         name, info, preset, extension = self.small()
-        presets = [("Override", preset, {"binary_format/architecture": info["architecture"], "custom_template/debug": "missing",
-                                         "custom_template/release": "missing"}),
-                   ("Absent", preset, {"binary_format/architecture": "x86_32"})]
+        presets = [("Override", preset, dict(self.preset_options(info), **{
+                       "custom_template/debug": "missing", "custom_template/release": "missing"})),
+                   ("Absent", preset, dict(self.preset_options(info), **{"binary_format/architecture": "x86_32"}))]
         project = self.workspace.project("errors", presets)
         output = self.root / "errors-out" / f"app{extension}"
         code, log = self.workspace.export(project, "Override", output, info["configuration"])
         expect(code == 0 and output.is_file(), f"An old custom template setting was not ignored:\n{log[-2000:]}")
         code, log = self.workspace.export(project, "Absent", self.root / "errors-out/absent" / f"app{extension}")
-        expect(code != 0 and "Built-in runtimes:" in log, f"Absent: exit {code}:\n{log[-2000:]}")
+        expect(code != 0 and ("Built-in runtimes:" in log or "does not support x86_32" in log), f"Absent: exit {code}:\n{log[-2000:]}")
 
         # A plugin can cancel an export before anything is written.
         folder = project / "addons/cancel"
