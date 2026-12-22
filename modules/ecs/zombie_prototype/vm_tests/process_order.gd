@@ -62,4 +62,4 @@ func run() -> void:
 		checked += 1
 		if got != want: wrong += 1
 	print("process order: %d wrong of %d steps, %d nodes at the end" % [wrong, checked, top.find_children("*", "", true, false).size()])
-	quit()
+	quit(1 if wrong else 0)

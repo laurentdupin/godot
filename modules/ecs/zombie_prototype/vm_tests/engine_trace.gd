@@ -93,7 +93,7 @@ func run() -> void:
 		log.append(-1); await process_frame
 		if dice.randf() < 0.3: paused = false
 		while away.size() > 3:
-			var item: Node = away.pop_front()
+			var item = away.pop_front()
 			if is_instance_valid(item) and not item.is_inside_tree() and item.get_parent() == null: (item as Item).process_mode = Node.PROCESS_MODE_INHERIT; top.add_child(item)
 		# Also without any new node.
 		if frame % 7 == 0 and top.get_child_count() > 3: top.move_child(top.get_child(-1), 1)
