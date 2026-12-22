@@ -85,6 +85,9 @@ void ECSScene::_add_normal(const Key &p_key, int p_count, const String &p_reason
 
 void ECSScene::_before_process(const Vector<Node *> &p_nodes) {
 	if (!batching) {
+		if (EngineDebugger::is_active()) {
+			_send_status();
+		}
 		return;
 	}
 	frame++;
@@ -98,6 +101,66 @@ void ECSScene::_before_process(const Vector<Node *> &p_nodes) {
 	if (EngineDebugger::is_active()) {
 		_send_status();
 	}
+}
+
+// Takes out the nodes that cannot be in a batch. This looks at everything below a
+// node, so it is only done where there are enough neighbours.
+void ECSScene::_split_runs(LocalVector<Run> &r_runs) {
+	for (HashMap<ObjectID, Refusal>::Iterator E = refused.begin(); E;) {
+		HashMap<ObjectID, Refusal>::Iterator next = E;
+		++next;
+		if (frame >= E->value.until) {
+			refused.remove(E);
+		}
+		E = next;
+	}
+
+	LocalVector<Run> result;
+	for (Run &run : r_runs) {
+		bool check = false;
+		if (!run.is_same) {
+			const Failure *failure = failures.getptr(_get_failure_key(run.key));
+			check = (int)run.nodes.size() >= minimum && !(failure && frame < failure->next_try);
+			for (uint32_t i = 0; i < run.nodes.size() && !check; i++) {
+				check = _owns(run.nodes[i]);
+			}
+		}
+		if (!check) {
+			result.push_back(run);
+			continue;
+		}
+		Run part;
+		part.key = run.key;
+		for (Node3D *node : run.nodes) {
+			if (!_owns(node)) {
+				const Refusal *known = refused.getptr(node->get_instance_id());
+				Refusal refusal;
+				if (known) {
+					refusal = *known;
+				} else {
+					refusal.reason = ECSScriptBatch::check_object(node);
+					refusal.until = frame + FRAMES_BETWEEN_LOOKS;
+				}
+				if (!refusal.reason.is_empty()) {
+					if (!known) {
+						refused[node->get_instance_id()] = refusal;
+					}
+					_add_normal(run.key, 1, refusal.reason);
+					next_look = MIN(next_look, refusal.until);
+					if (!part.nodes.is_empty()) {
+						result.push_back(part);
+						part.nodes.clear();
+					}
+					continue;
+				}
+			}
+			part.nodes.push_back(node);
+		}
+		if (!part.nodes.is_empty()) {
+			result.push_back(part);
+		}
+	}
+	r_runs = std::move(result);
 }
 
 void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
@@ -168,14 +231,10 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 			open = open && !node->is_processing_internal();
 			continue;
 		}
-		if (!_owns(node)) {
-			const String reason = !object ? String("Only Node3D and what builds on it can be in a batch.") : ECSScriptBatch::check_object(object);
-			if (!reason.is_empty()) {
-				_add_normal(key, 1, reason);
-				open = false;
-				next_look = frame + FRAMES_BETWEEN_LOOKS;
-				continue;
-			}
+		if (!object || key.script.is_null()) {
+			_add_normal(key, 1, object ? "Only nodes with a CGD or GDScript script can be in a batch." : "Only Node3D and what builds on it can be in a batch.");
+			open = false;
+			continue;
 		}
 		if (!open || !(runs[runs.size() - 1].key == key)) {
 			Run run;
@@ -187,6 +246,7 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 		run.nodes.push_back(object);
 		run.is_same = false;
 	}
+	_split_runs(runs);
 	for (Run &run : runs) {
 		if (run.is_same) {
 			groups[run.group].claimed = true;
@@ -290,6 +350,7 @@ void ECSScene::_release_all() {
 	groups.clear();
 	normal.clear();
 	failures.clear();
+	refused.clear();
 	nodes_version = UINT64_MAX;
 }
 
@@ -402,6 +463,27 @@ void ECSScene::_send_status() {
 		return;
 	}
 	next_message = now + 500;
+	if (!batching) {
+		normal.clear();
+		Key key;
+		int count = 0;
+		for (const Node *node : get_tree()->get_process_nodes()) {
+			if (!node->is_processing() || !_is_mine(node)) {
+				continue;
+			}
+			const Ref<Script> script = node->get_script();
+			if (count > 0 && (key.parent != node->get_parent() || key.script != script)) {
+				_add_normal(key, count, "Batching is switched off for this scene.");
+				count = 0;
+			}
+			key.parent = node->get_parent();
+			key.script = script;
+			count++;
+		}
+		if (count > 0) {
+			_add_normal(key, count, "Batching is switched off for this scene.");
+		}
+	}
 	Array message;
 	message.push_back(String(get_path()));
 	message.push_back(get_status());

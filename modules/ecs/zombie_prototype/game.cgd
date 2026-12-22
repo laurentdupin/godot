@@ -12,7 +12,7 @@ const int PACKED = 2;  // packed_zombies.cgd, written by hand in C.
 const Array NAMES = ["NORMAL SCRIPTS", "BATCH VM", "HAND-WRITTEN C"];
 
 int count = START_COUNT;
-int version = NORMAL;
+int version = BATCH;
 bool finished = false;
 
 Player player;

@@ -77,6 +77,11 @@ class ECSScene : public Node3D {
 		uint64_t wait = 1;
 		uint64_t next_try = 0;
 	};
+	// A node that cannot be in a batch, and when to look at it again.
+	struct Refusal {
+		String reason;
+		uint64_t until = 0;
+	};
 	// What runs normally, for the report.
 	struct Normal {
 		String script;
@@ -87,6 +92,7 @@ class ECSScene : public Node3D {
 
 	LocalVector<Group> groups;
 	HashMap<String, Failure> failures;
+	HashMap<ObjectID, Refusal> refused;
 	LocalVector<Normal> normal;
 	bool batching = true;
 	bool merge = true;
@@ -101,6 +107,7 @@ class ECSScene : public Node3D {
 	bool _is_mine(const Node *p_node) const;
 	bool _owns(const Node *p_node) const;
 	void _before_process(const Vector<Node *> &p_nodes);
+	void _split_runs(LocalVector<Run> &r_runs);
 	void _regroup(const Vector<Node *> &p_nodes);
 	void _add_failure(const Key &p_key, const String &p_reason, bool p_ran_well);
 	void _add_normal(const Key &p_key, int p_count, const String &p_reason);
