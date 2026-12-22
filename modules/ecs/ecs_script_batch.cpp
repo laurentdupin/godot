@@ -100,12 +100,15 @@ String ECSScriptBatch::check_object(const Node3D *p_node) {
 	if (_is_skewed(p_node)) {
 		return "An object is skewed.";
 	}
+	if (p_node->is_moved_by_parent_batch()) {
+		return "It is below an object of another batch.";
+	}
 	LocalVector<const Node3D *> open;
 	open.push_back(p_node);
 	while (!open.is_empty()) {
 		const Node3D *node = open[open.size() - 1];
 		open.remove_at(open.size() - 1);
-		const String error = ECSBatchDrawing::check_node(node);
+		const String error = ECSBatchDrawing::check_node(node, node != p_node);
 		if (!error.is_empty()) {
 			return error;
 		}
@@ -407,6 +410,7 @@ void ECSScriptBatch::_let_go() {
 	handed_over.clear();
 	left = 0;
 	mixed = false;
+	asleep.clear();
 	code = ECSBatchCode();
 }
 
@@ -515,6 +519,9 @@ void ECSScriptBatch::_arm(int p_row) {
 	members.row = row.id;
 }
 
+// Nothing in here may run a script, which could change the batch or see an object
+// with only a part of its values. So the setters of the engine are called directly,
+// and `check_object()` refuses objects that hear about moves.
 void ECSScriptBatch::_hand_over(int p_id) {
 	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "A node in an ECSScene can only be used on the main thread.");
 	const int index = row_of_id[p_id];
@@ -536,19 +543,25 @@ void ECSScriptBatch::_hand_over(int p_id) {
 		members = ExternalRow();
 	}
 	for (const ECSBatchVariable &variable : code.variables) {
+		if (variable.written && variable.member >= 0 && same_script) {
+			*ECSProgram::get_member(node, variable.member) = _read_row(code.columns, variable.type, variable.columns, index);
+		}
+	}
+	for (int i : { position_variable, rotation_variable }) {
+		const ECSBatchVariable &variable = code.variables[i];
 		if (!variable.written) {
 			continue;
 		}
-		const Variant value = _read_row(code.columns, variable.type, variable.columns, index);
-		if (variable.member < 0) {
-			// Compares the bits, because 0.0 and -0.0 are equal but not the same.
-			const Vector3 current = node->get(variable.name);
-			const Vector3 next = value;
-			if (memcmp(&current, &next, sizeof(Vector3)) != 0) {
-				node->set(variable.name, value);
-			}
-		} else if (same_script) {
-			*ECSProgram::get_member(node, variable.member) = value;
+		// Compares the bits, because 0.0 and -0.0 are equal but not the same.
+		const Vector3 current = i == position_variable ? node->get_position() : node->get_rotation();
+		const Vector3 next = _read_row(code.columns, variable.type, variable.columns, index);
+		if (memcmp(&current, &next, sizeof(Vector3)) == 0) {
+			continue;
+		}
+		if (i == position_variable) {
+			node->set_position(next);
+		} else {
+			node->set_rotation(next);
 		}
 	}
 }
@@ -583,6 +596,12 @@ String ECSScriptBatch::_take_back() {
 bool ECSScriptBatch::_process_node(Node *p_node, uint64_t p_pass, uint32_t &r_count, Node *&r_last) {
 	if (p_pass != last_pass) {
 		last_pass = p_pass;
+		// Something in between the objects, which did not run when the batch was made,
+		// now has a turn after all.
+		for (const ObjectID &id : asleep) {
+			const Node *node = ObjectDB::get_instance<Node>(id);
+			mixed = mixed || (node && node->is_inside_tree() && node->can_process() && (node->is_processing() || node->is_processing_internal()));
+		}
 		ran_in_pass = _step(test_delta >= 0.0 ? test_delta : p_node->get_process_delta_time());
 		if (ran_in_pass && rows[0].node == p_node) {
 			r_count = rows.size();
@@ -669,7 +688,8 @@ bool ECSScriptBatch::_step(double p_delta) {
 	}
 	for (const ECSReference &reference : code.references) {
 		Object *holder = ObjectDB::get_instance(reference.holder);
-		Object *value = holder ? ECSProgram::get_member(holder, reference.member)->get_validated_object() : nullptr;
+		const Variant *member = holder ? ECSProgram::find_same_member(holder, reference.name, reference.member) : nullptr;
+		const Object *value = member ? member->get_validated_object() : nullptr;
 		if (!value || value->get_instance_id() != reference.value) {
 			error = "A reference that the script follows has changed.";
 			break;
@@ -753,6 +773,20 @@ void ECSScriptBatch::_before_frame() {
 	}
 	for (int id : handed_over) {
 		_pull(row_of_id[id]);
+	}
+	if (!drawing.is_current()) {
+		// A mesh or a material changed, so other objects can be drawn together.
+		for (Row &row : rows) {
+			LocalVector<ECSDrawnPart> parts(row.parts);
+			drawing.give_back(row.parts);
+			row.parts = parts;
+		}
+		drawing.clear();
+		for (Row &row : rows) {
+			drawing.take(row.parts, row.scale, &values, row.id);
+			drawing.read_parameters(row.parts);
+		}
+		entries_changed = true;
 	}
 	const Node3D *parent = Object::cast_to<Node3D>(rows[0].node->get_parent());
 	parent_transform = parent ? parent->get_global_transform() : Transform3D();

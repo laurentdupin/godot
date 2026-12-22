@@ -49,6 +49,7 @@ struct ECSBatchVariable {
 // as it still points to the same object.
 struct ECSReference {
 	ObjectID holder;
+	StringName name;
 	int member = -1;
 	ObjectID value;
 };

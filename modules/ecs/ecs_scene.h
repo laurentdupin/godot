@@ -68,6 +68,7 @@ class ECSScene : public Node3D {
 	struct Run {
 		Key key;
 		LocalVector<Node3D *> nodes;
+		LocalVector<ObjectID> asleep; // Nodes in between that do not run now.
 		int group = -1;
 		bool is_same = false; // Exactly the nodes of that batch.
 	};

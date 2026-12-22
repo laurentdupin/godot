@@ -66,6 +66,16 @@ private:
 		RSE::ShadowCastingSetting shadows = RSE::SHADOW_CASTING_SETTING_ON;
 		bool possible = false; // False: these must be drawn one by one.
 
+		// What decided that. It may change later.
+		struct Used {
+			Ref<Material> material;
+			Ref<Shader> shader;
+			String code;
+			bool is_plain = false;
+		};
+		LocalVector<Used> used;
+		int blend_shapes = 0;
+
 		// Materials with instance parameters need another shader when drawn together.
 		Ref<ShaderMaterial> original;
 		RID material;
@@ -84,6 +94,7 @@ private:
 	LocalVector<Entry> own;
 	RID scenario;
 
+	static LocalVector<Drawing::Used> _get_used(const Drawing &p_drawing);
 	void _prepare(Drawing &r_drawing);
 	bool _use_material(Drawing &r_drawing, const Ref<Material> &p_material, bool p_is_only);
 	void _update_material(Drawing &r_drawing);
@@ -91,7 +102,7 @@ private:
 
 public:
 	// Returns why a node cannot be below an object of a batch, or be one.
-	static String check_node(const Node3D *p_node);
+	static String check_node(const Node3D *p_node, bool p_is_below);
 	// Finds everything to draw. Fails if there is something that must notice each move.
 	static String find_nodes(Node3D *p_object, LocalVector<Node3D *> &r_followers, LocalVector<ECSDrawnPart> &r_parts);
 
@@ -101,6 +112,8 @@ public:
 	void give_back(LocalVector<ECSDrawnPart> &r_parts);
 	void read_parameters(LocalVector<ECSDrawnPart> &r_parts) const;
 
+	// Whether the meshes and materials are still what `take()` saw.
+	bool is_current() const;
 	void clear_entries();
 	void add_entry(int p_row, const ECSDrawnPart &p_part);
 	void finish_entries(int p_rows);

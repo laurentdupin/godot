@@ -35,7 +35,7 @@
 
 /* What can be in a batch */
 
-String ECSBatchDrawing::check_node(const Node3D *p_node) {
+String ECSBatchDrawing::check_node(const Node3D *p_node, bool p_is_below) {
 	const StringName type = p_node->get_class_name();
 	const bool plain = type == SNAME("Node3D") || type == SNAME("Marker3D");
 	// Of these, moving only changes the place where the renderer draws them.
@@ -45,6 +45,10 @@ String ECSBatchDrawing::check_node(const Node3D *p_node) {
 	}
 	if ((plain && p_node->is_transform_notification_enabled()) || p_node->is_local_transform_notification_enabled() || (p_node->get_script_instance() && p_node->get_script_instance()->has_method(SNAME("_notification")))) {
 		return vformat("'%s' has a script with '_notification()', or asked to hear about every move.", String(p_node->get_name()));
+	}
+	// It could be in a batch itself, but a node can only belong to one.
+	if (p_is_below && p_node->is_processing()) {
+		return vformat("'%s', which is below it, has its own '_process()'.", String(p_node->get_name()));
 	}
 	const bool light = type == SNAME("OmniLight3D") || type == SNAME("SpotLight3D");
 	if (p_node->is_set_as_top_level() || p_node->is_scale_disabled() != light || p_node->is_physics_interpolated_and_enabled()) {
@@ -64,7 +68,7 @@ String ECSBatchDrawing::find_nodes(Node3D *p_object, LocalVector<Node3D *> &r_fo
 	while (!open.is_empty()) {
 		const Open current = open[open.size() - 1];
 		open.remove_at(open.size() - 1);
-		const String error = check_node(current.node);
+		const String error = check_node(current.node, current.node != p_object);
 		if (!error.is_empty()) {
 			return error;
 		}
@@ -227,6 +231,11 @@ static bool _convert_instance_uniforms(String &r_code, LocalVector<StringName> &
 	return true;
 }
 
+// Its shader uses more than the check of the code can judge.
+static bool _is_plain(const BaseMaterial3D *base) {
+	return base->get_transparency() == BaseMaterial3D::TRANSPARENCY_DISABLED && base->get_blend_mode() == BaseMaterial3D::BLEND_MODE_MIX && base->get_billboard_mode() != BaseMaterial3D::BILLBOARD_PARTICLES && base->get_distance_fade() == BaseMaterial3D::DISTANCE_FADE_DISABLED && base->get_stencil_mode() == BaseMaterial3D::STENCIL_MODE_DISABLED && !base->get_flag(BaseMaterial3D::FLAG_DISABLE_DEPTH_TEST) && !base->get_feature(BaseMaterial3D::FEATURE_REFRACTION) && !base->is_proximity_fade_enabled();
+}
+
 bool ECSBatchDrawing::_use_material(Drawing &r_drawing, const Ref<Material> &p_material, bool p_is_only) {
 	if (p_material.is_null()) {
 		return true;
@@ -238,8 +247,7 @@ bool ECSBatchDrawing::_use_material(Drawing &r_drawing, const Ref<Material> &p_m
 	}
 	const BaseMaterial3D *base = Object::cast_to<BaseMaterial3D>(p_material.ptr());
 	if (base) {
-		// Its shader uses more than this check of the code can judge.
-		return base->get_transparency() == BaseMaterial3D::TRANSPARENCY_DISABLED && base->get_blend_mode() == BaseMaterial3D::BLEND_MODE_MIX && base->get_billboard_mode() != BaseMaterial3D::BILLBOARD_PARTICLES && base->get_distance_fade() == BaseMaterial3D::DISTANCE_FADE_DISABLED && base->get_stencil_mode() == BaseMaterial3D::STENCIL_MODE_DISABLED && !base->get_flag(BaseMaterial3D::FLAG_DISABLE_DEPTH_TEST) && !base->get_feature(BaseMaterial3D::FEATURE_REFRACTION) && !base->is_proximity_fade_enabled();
+		return _is_plain(base);
 	}
 	String code = _without_comments(RS::get_singleton()->shader_get_code(shader));
 	if (code.is_empty() || !_can_draw_together(code)) {
@@ -301,7 +309,47 @@ void ECSBatchDrawing::_update_material(Drawing &r_drawing) {
 
 /* Taking the drawing over */
 
+LocalVector<ECSBatchDrawing::Drawing::Used> ECSBatchDrawing::_get_used(const Drawing &p_drawing) {
+	LocalVector<Drawing::Used> result;
+	const int count = p_drawing.material_override.is_valid() ? 1 : p_drawing.mesh->get_surface_count();
+	for (int i = 0; i < count; i++) {
+		Drawing::Used used;
+		used.material = p_drawing.material_override.is_valid() ? p_drawing.material_override : p_drawing.mesh->surface_get_material(i);
+		used.is_plain = used.material.is_valid() && used.material->get_next_pass().is_null();
+		if (const BaseMaterial3D *base = Object::cast_to<BaseMaterial3D>(used.material.ptr())) {
+			used.is_plain = used.is_plain && _is_plain(base);
+		} else if (const ShaderMaterial *material = Object::cast_to<ShaderMaterial>(used.material.ptr())) {
+			used.shader = material->get_shader();
+			used.code = used.shader.is_valid() ? used.shader->get_code() : String();
+		}
+		result.push_back(used);
+	}
+	return result;
+}
+
+bool ECSBatchDrawing::is_current() const {
+	for (const Drawing &drawing : drawings) {
+		if (drawing.mesh->get_blend_shape_count() != drawing.blend_shapes) {
+			return false;
+		}
+		const LocalVector<Drawing::Used> now = _get_used(drawing);
+		if (now.size() != drawing.used.size()) {
+			return false;
+		}
+		for (uint32_t i = 0; i < now.size(); i++) {
+			const Drawing::Used &a = now[i];
+			const Drawing::Used &b = drawing.used[i];
+			if (a.material != b.material || a.shader != b.shader || a.is_plain != b.is_plain || (a.code.ptr() != b.code.ptr() && a.code != b.code)) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 void ECSBatchDrawing::_prepare(Drawing &r_drawing) {
+	r_drawing.used = _get_used(r_drawing);
+	r_drawing.blend_shapes = r_drawing.mesh->get_blend_shape_count();
 	// The other renderers choose the lights of each instance, so one that holds
 	// all objects would miss some.
 	const String method = OS::get_singleton()->get_current_rendering_method();
@@ -331,7 +379,7 @@ void ECSBatchDrawing::take(LocalVector<ECSDrawnPart> &r_parts, const Vector3 &p_
 		if (!node || node->get_mesh().is_null()) {
 			continue;
 		}
-		bool plain = node->get_transparency() == 0.0f && node->get_visibility_range_begin() == 0.0f && node->get_visibility_range_end() == 0.0f && node->get_material_overlay().is_null() && node->get_skin().is_null() && node->get_blend_shape_count() == 0;
+		bool plain = !node->has_visibility_parent() && node->get_transparency() == 0.0f && node->get_visibility_range_begin() == 0.0f && node->get_visibility_range_end() == 0.0f && node->get_material_overlay().is_null() && node->get_skin().is_null() && node->get_blend_shape_count() == 0;
 		plain = plain && node->get_gi_mode() == GeometryInstance3D::GI_MODE_STATIC && node->get_lod_bias() == 1.0f && node->get_extra_cull_margin() == 0.0f && node->get_custom_aabb() == AABB() && !node->is_ignoring_occlusion_culling() && node->get_sorting_offset() == 0.0f;
 		// Normals would be scaled in another way.
 		plain = plain && _is_uniform(p_scale) && _is_uniform(part.local.basis.get_scale());

@@ -372,6 +372,9 @@ public:
 
 	// Not for scripts. See ExternalValues.
 	void set_external_values(ExternalValues *p_owner, int p_row, bool p_is_parent = false);
+	bool is_moved_by_parent_batch() const { return data.external_is_parent; }
+	void leave_parent_batch() const { data.external.changed(); }
+	bool has_visibility_parent() const { return data.visibility_parent.is_valid(); } // Its own, or that of a parent.
 
 	void set_visibility_parent(const NodePath &p_path);
 	NodePath get_visibility_parent() const;

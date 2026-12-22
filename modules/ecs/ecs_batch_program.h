@@ -221,7 +221,12 @@ public:
 	bool can_abandon() const;
 	bool end_step(const LocalVector<Object *> &p_objects, String &r_error);
 
+	// Only for an object that surely still has the script of `p_member`.
 	static Variant *get_member(Object *p_object, int p_member);
+	// Null if the script changed, so that this member is now another one or gone.
+	static Variant *find_same_member(Object *p_object, const StringName &p_name, int p_member);
+	// Reads a property without running any script code. Not possible for all of them.
+	static bool get_engine_property(Object *p_object, const StringName &p_name, Variant &r_value);
 	static int find_member(Object *p_object, const StringName &p_name); // -1 if there is none.
 	static int get_component_count(Variant::Type p_type);
 	static ECSValueType get_value_type(Variant::Type p_type);

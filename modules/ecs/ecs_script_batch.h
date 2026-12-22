@@ -77,6 +77,7 @@ class ECSScriptBatch : public RefCounted {
 	LocalVector<int> row_of_id;
 	LocalVector<int> free_ids;
 	LocalVector<int> handed_over; // The ids of those rows.
+	LocalVector<ObjectID> asleep; // Nodes in between the objects that did not run when this was set.
 	int left = 0; // Rows without an object.
 	bool mixed = false; // An object left that still runs, somewhere in between the others.
 	bool entries_changed = true;
@@ -147,6 +148,7 @@ public:
 	bool start(const LocalVector<Node3D *> &p_nodes);
 	// Objects may join, leave or change places. The batch may stop because of it.
 	bool update(const LocalVector<Node3D *> &p_nodes);
+	void set_asleep(const LocalVector<ObjectID> &p_nodes) { asleep = p_nodes; }
 	void leave(Node3D *p_node); // The node still runs, but no longer in this batch.
 	bool has(const Node *p_node) const { return p_node->get_process_batch() == &turn; }
 	bool needs_update() const { return !active || mixed || touched || left > 0; }

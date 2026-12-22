@@ -425,6 +425,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const Str
 			// Those of the objects themselves are in `self_references`.
 			ECSReference reference;
 			reference.holder = object->get_instance_id();
+			reference.name = p_name;
 			reference.member = member;
 			reference.value = first->get_instance_id();
 			batch->references.push_back(reference);
@@ -521,12 +522,11 @@ ECSBatchCompiler::Value ECSBatchCompiler::_engine_property(const Value &p_base, 
 		return result;
 	}
 
-	// Only properties of engine classes, whose getters do not run script code.
-	if (!ClassDB::has_property(p_base.object->get_class_name(), p_name)) {
-		_fail(p_node, vformat("'%s' is not a variable or an engine property.", p_name));
+	Variant value;
+	if (!ECSProgram::get_engine_property(p_base.object, p_name, value)) {
+		_fail(p_node, vformat("'%s' is not a variable, or an engine property that a batch can read without running other code.", p_name));
 		return Value();
 	}
-	const Variant value = p_base.object->get(p_name);
 	result.type = value.get_type();
 	const int count = ECSProgram::get_component_count(result.type);
 	if (count == 0) {

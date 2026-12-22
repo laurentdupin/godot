@@ -131,6 +131,7 @@ void ECSScene::_split_runs(LocalVector<Run> &r_runs) {
 		}
 		Run part;
 		part.key = run.key;
+		part.asleep = run.asleep;
 		for (Node3D *node : run.nodes) {
 			if (!_owns(node)) {
 				const Refusal *known = refused.getptr(node->get_instance_id());
@@ -229,7 +230,13 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 		}
 		if (!node->is_processing() || !node->can_process()) {
 			open = open && !node->is_processing_internal();
+			if (open) {
+				runs[runs.size() - 1].asleep.push_back(node->get_instance_id());
+			}
 			continue;
+		}
+		if (object && object->is_moved_by_parent_batch()) {
+			object->leave_parent_batch(); // It started to process, so it now moves by itself.
 		}
 		if (!object || key.script.is_null()) {
 			_add_normal(key, 1, object ? "Only nodes with a CGD or GDScript script can be in a batch." : "Only Node3D and what builds on it can be in a batch.");
@@ -298,11 +305,13 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 	}
 	for (Run &run : runs) {
 		if (run.is_same) {
+			groups[run.group].batch->set_asleep(run.asleep);
 			continue;
 		}
 		const String failure_key = _get_failure_key(run.key);
 		if (run.group >= 0) {
 			ECSScriptBatch &batch = **groups[run.group].batch;
+			batch.set_asleep(run.asleep);
 			if (!batch.update(run.nodes)) {
 				_add_failure(run.key, batch.get_failure(), batch.get_steps() > 600);
 				groups[run.group].claimed = false;
@@ -329,6 +338,7 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 		group.batch.instantiate();
 		group.batch->set_merge_smallest(merge);
 		if (group.batch->start(run.nodes)) {
+			group.batch->set_asleep(run.asleep);
 			groups.push_back(group);
 		} else {
 			_add_failure(run.key, group.batch->get_failure(), false);

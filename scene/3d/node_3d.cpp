@@ -1345,6 +1345,7 @@ void Node3D::_update_visibility_parent(bool p_update_root) {
 	}
 
 	data.visibility_parent = new_parent;
+	data.external.changed();
 
 	VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(this);
 	if (vi) {

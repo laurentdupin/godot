@@ -34,6 +34,8 @@
 #include "core/object/object.h"
 #include "core/variant/variant_internal.h"
 #include "modules/gdscript/gdscript.h"
+#include "scene/2d/node_2d.h"
+#include "scene/3d/node_3d.h"
 
 int ECSProgram::get_component_count(Variant::Type p_type) {
 	switch (p_type) {
@@ -87,6 +89,59 @@ int ECSProgram::find_member(Object *p_object, const StringName &p_name) {
 	}
 	const auto found = script->debug_get_member_indices().find(p_name);
 	return found ? found->value.index : -1;
+}
+
+Variant *ECSProgram::find_same_member(Object *p_object, const StringName &p_name, int p_member) {
+	return find_member(p_object, p_name) == p_member ? get_member(p_object, p_member) : nullptr;
+}
+
+bool ECSProgram::get_engine_property(Object *p_object, const StringName &p_name, Variant &r_value) {
+	// These could answer in place of the engine.
+	const ScriptInstance *instance = p_object->get_script_instance();
+	if (p_object->_get_extension() || (instance && instance->has_method(SNAME("_get")))) {
+		return false;
+	}
+	if (const Node3D *node = Object::cast_to<Node3D>(p_object)) {
+		if (p_name == SNAME("position")) {
+			r_value = node->get_position();
+		} else if (p_name == SNAME("rotation")) {
+			r_value = node->get_rotation();
+		} else if (p_name == SNAME("rotation_degrees")) {
+			r_value = node->get_rotation_degrees();
+		} else if (p_name == SNAME("scale")) {
+			r_value = node->get_scale();
+		} else if (p_name == SNAME("global_position")) {
+			r_value = node->get_global_position();
+		} else if (p_name == SNAME("global_rotation")) {
+			r_value = node->get_global_rotation();
+		} else if (p_name == SNAME("global_rotation_degrees")) {
+			r_value = node->get_global_rotation_degrees();
+		} else if (p_name == SNAME("visible")) {
+			r_value = node->is_visible();
+		} else {
+			return false;
+		}
+		return true;
+	}
+	if (const Node2D *node = Object::cast_to<Node2D>(p_object)) {
+		if (p_name == SNAME("position")) {
+			r_value = node->get_position();
+		} else if (p_name == SNAME("rotation")) {
+			r_value = node->get_rotation();
+		} else if (p_name == SNAME("scale")) {
+			r_value = node->get_scale();
+		} else if (p_name == SNAME("global_position")) {
+			r_value = node->get_global_position();
+		} else if (p_name == SNAME("global_rotation")) {
+			r_value = node->get_global_rotation();
+		} else if (p_name == SNAME("visible")) {
+			r_value = node->is_visible();
+		} else {
+			return false;
+		}
+		return true;
+	}
+	return false;
 }
 
 /* Preparing */
@@ -935,11 +990,17 @@ static bool _read_shared(const ECSSharedValue &p_value, Variant &r_value, String
 		r_error = vformat("The object that holds '%s' no longer exists.", p_value.name);
 		return false;
 	}
-	if (p_value.member >= 0 && ECSProgram::find_member(object, p_value.name) != p_value.member) {
-		r_error = vformat("The script that holds '%s' has changed.", p_value.name);
+	if (p_value.member >= 0) {
+		const Variant *member = ECSProgram::find_same_member(object, p_value.name, p_value.member);
+		if (!member) {
+			r_error = vformat("The script that holds '%s' has changed.", p_value.name);
+			return false;
+		}
+		r_value = *member;
+	} else if (!ECSProgram::get_engine_property(object, p_value.name, r_value)) {
+		r_error = vformat("A script now answers for '%s'.", p_value.name);
 		return false;
 	}
-	r_value = p_value.member >= 0 ? *ECSProgram::get_member(object, p_value.member) : object->get(p_value.name);
 	if (!p_value.is_object && r_value.get_type() != p_value.type) {
 		r_error = vformat("'%s' changed its type.", p_value.name);
 		return false;
