@@ -95,8 +95,9 @@ func behaviour() -> String:
 # The engine checks its batches in debug builds. The result can still be right when that fails.
 class Listener extends Logger:
 	var found := 0
-	func _log_error(_function, _file, _line, _code, rationale, _notify, _type, _traces) -> void:
-		if rationale.begins_with("A batch ran ") or rationale.begins_with("ECSScene: ") or rationale.begins_with("A node in an ECSScene "): found += 1
+	func _log_error(_function, _file, _line, code, rationale, _notify, _type, _traces) -> void:
+		var text: String = rationale if rationale else code # Some errors only have the second one.
+		if text.begins_with("A batch ran ") or text.begins_with("ECSScene: ") or text.begins_with("A node in an ECSScene "): found += 1
 var listener := Listener.new()
 
 func _initialize() -> void:
@@ -759,6 +760,7 @@ const REVIEWED := {
 	"holder gets another function": "returns", "holder gets another constant": "returns", "holder gets a getter": "returns", "holder gets a signal": "returns", "holder is reloaded": "returns", "own script is reloaded": "returns",
 	"level is disabled": "returns", # Nothing runs for a while.
 	"holder is reloaded without its file": "stops",
+	"all recycled before the others, from a script": "returns", # Then none of them has a turn.
 	"getter is not called": "normal", "getter appears later": "stops",
 	"soldiers start later": "stops", "one soldier starts later": "stops", # At the end none of them processes, or they are not neighbours.
 }
@@ -771,10 +773,13 @@ func review() -> void:
 			"own _set and _get", "numbers", "script replaced in a frame", "freed in a frame", "read by a debugger",
 			# The third review.
 			"holder gets another function", "holder gets another constant", "holder gets a getter", "holder gets a signal", "holder is reloaded", "holder is reloaded without its file", "own script is reloaded",
-			"level goes as its batch stops", "shield starts internally", "internal processing of an object", "level is disabled", "level has another priority", "an object is interpolated", "a sprite starts to play"]:
+			"level goes as its batch stops", "shield starts internally", "internal processing of an object", "level is disabled", "level has another priority", "an object is interpolated", "a sprite starts to play",
+			# The fourth review.
+			"recycled before the others", "all recycled before the others", "recycled to another place", "replaced before the others", "recycled at its own turn",
+			"marker gets a script that listens", "mesh gets a script that listens", "mesh gets a script that listens late", "marker is told about moves", "marker is told about own moves", "object is told about moves", "script that listens is reloaded", "mesh is no longer told about moves"]:
 		for early in [true, false]:
 			if left_out(what): continue
-			result("%s, %s" % [what, "from a script" if early else "between frames"], await play_review(false, what, early), await play_review(true, what, early), REVIEWED.get(what, "batch"))
+			result("%s, %s" % [what, "from a script" if early else "between frames"], await play_review(false, what, early), await play_review(true, what, early), REVIEWED.get("%s, %s" % [what, "from a script" if early else "between frames"], REVIEWED.get(what, "batch")))
 
 func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 	var dir := "res://vm_tests/review/"
@@ -791,10 +796,14 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 	if "_set" in what: kind = "hears"
 	if what == "numbers": kind = "numbers"
 	if what == "a sprite starts to play": kind = "sprite"
+	if "recycled" in what or "replaced before" in what or " told " in what or "listens" in what: kind = "alone"
+	# A group of its own that runs before all others, still on the main thread.
+	if "before the others" in what or what == "recycled to another place":
+		actor.process_thread_group = Node.PROCESS_THREAD_GROUP_MAIN_THREAD; actor.process_thread_group_order = -1
 	if what in ["holder gets another function", "holder gets another constant", "holder gets a getter", "holder gets a signal", "holder is reloaded", "holder is reloaded without its file", "own script is reloaded"]: kind = "calls"
 	# Scripts with a file of their own, which can change.
 	var files := []
-	if "reloaded" in what:
+	if "reloaded" in what and not "listens" in what:
 		for name in ["controller", "calls"]:
 			var path := "user://%s_%d_%d.gd" % [name, OS.get_process_id(), loop_scripts]; loop_scripts += 1; files.append(path)
 			write(path, FileAccess.get_file_as_string(dir + name + ".gd").replace("class_name ReviewController\n", ""))
@@ -806,6 +815,7 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 	var pictures := SpriteFrames.new(); pictures.add_animation("walk"); pictures.set_animation_speed("walk", 30.0)
 	for i in 6: pictures.add_frame("walk", PlaceholderTexture2D.new())
 	var asked := [0]; var level: Node3D = scene
+	var plain := GDScript.new(); plain.source_code = FileAccess.get_file_as_string(dir + "tracker.gd").get_slice("func ", 0); plain.reload()
 	if "level" in what: level = Node3D.new(); scene.add_child(level)
 	var levels := []
 	for i in amount:
@@ -814,6 +824,9 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 		if kind == "reads_property":
 			o.plain = settings; o.target = getter
 		if kind == "sprite": o.sprite_frames = pictures
+		if " told " in what or "listens" in what:
+			var below: Node3D = MeshInstance3D.new() if "mesh" in what or "reloaded" in what else Marker3D.new(); below.position = Vector3(0.5, i, 0); o.add_child(below)
+			if "reloaded" in what and i in [3, 11]: below.set_script(plain)
 		if kind == "numbers": o.step = i % 3 - 1; o.distance = i % 4 - 1.0
 		objects.append(o)
 		if kind == "squad":
@@ -833,6 +846,11 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 	if what == "disabled attacker starts in a frame": objects[12].process_mode = Node.PROCESS_MODE_DISABLED
 	if what == "an object is interpolated": for o in objects + [scene]: o.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if what == "pause ends in a frame" or what == "shield starts by its parent": scene.process_mode = Node.PROCESS_MODE_ALWAYS
+	var listen := func(step: int):
+		for i in [3, 11]:
+			var below = objects[i].get_child(0)
+			if step in [9, 14]: below.set_script(load(dir + "tracker.gd")); below.set_notify_transform(true); below.set_notify_local_transform(true)
+			if step in [12, 17]: all.append([below.heard, below.places]); below.set_script(null); below.set_notify_transform("mesh" in what); below.set_notify_local_transform(false)
 	var change := func(step: int):
 		match what:
 			"holder gets another function", "holder gets another constant", "holder gets a getter", "holder gets a signal":
@@ -856,6 +874,28 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 				if step == 9: objects[6].play("walk"); objects[7].play("walk")
 				if step == 18: objects[6].stop()
 				all.append([objects[6].frame, objects[7].frame, objects[8].frame])
+			"recycled before the others", "recycled at its own turn":
+				if step in [6, 7, 9, 12]: for i in [0, 7, 19]: var o = objects[i]; scene.remove_child(o); scene.add_child(o); scene.move_child(o, i)
+			"all recycled before the others":
+				if step in [6, 7, 12]: for o in objects: scene.remove_child(o); scene.add_child(o)
+			"recycled to another place":
+				if step % 5 == 1: var o = objects[step % 20]; scene.remove_child(o); scene.add_child(o); scene.move_child(o, (step * 7) % 20)
+			"replaced before the others":
+				# The old one goes last. Godot skips a new node that gets the memory of a removed one, so that would be up to chance.
+				if step in [6, 9, 12]:
+					var old = objects[7]; var o = load(dir + "alone.gd").new(); o.number = 100 + step; objects[7] = o; scene.add_child(o); scene.move_child(o, 7); old.free()
+			"marker gets a script that listens", "mesh gets a script that listens": listen.call(step)
+			"script that listens is reloaded":
+				if step == 9: plain.source_code = FileAccess.get_file_as_string(dir + "tracker.gd"); plain.reload(true)
+				if step == 20: for i in [3, 11]: all.append([objects[i].get_child(0).heard, objects[i].get_child(0).places])
+			"marker is told about moves":
+				if step == 9: objects[6].get_child(0).set_notify_transform(true)
+			"marker is told about own moves":
+				if step == 9: objects[6].get_child(0).set_notify_local_transform(true)
+			"object is told about moves":
+				if step == 9: objects[6].set_notify_transform(true); objects[7].position; objects[7].set_notify_local_transform(true)
+			"mesh is no longer told about moves":
+				if step == 9: objects[6].get_child(0).set_notify_transform(false)
 			"an object is interpolated":
 				if step == 9: physics_interpolation = true; objects[6].physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 			"level has another priority":
@@ -905,6 +945,7 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 	var most := 0
 	var late := Actor.new(); late.process_priority = 5; root.add_child(late)
 	var after := func(step: int):
+		if what == "mesh gets a script that listens late": listen.call(step)
 		if what != "level goes as its batch stops" or step != 9: return
 		for o in objects: all.append([o.number, o.steps, o.position])
 		level.free(); objects.clear()
@@ -928,6 +969,8 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 	if what == "an object is interpolated":
 		if batched and not "physics interpolation" in reasons(scene): failed += 1; print("WRONG  the interpolated object is still in a batch")
 		physics_interpolation = false
+	# Nothing here hears the moves, except what an add-on written in C++ would. So look who has left.
+	if batched and " told " in what and not reasons(scene).begins_with("%d normal" % (2 if "object" in what else 1)): failed += 1; print("WRONG  what listens is still in a batch")
 	var why := reasons(scene)
 	for node in [scene, shared, actor, late]: node.free()
 	for path in files: DirAccess.remove_absolute(path)

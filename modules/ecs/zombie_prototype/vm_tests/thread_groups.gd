@@ -48,6 +48,10 @@ func run() -> void:
 		if not same:
 			for i in mini(a.log.size(), b.log.size()):
 				if var_to_bytes(a.log[i]) != var_to_bytes(b.log[i]): print("   first difference, entry %d\n   normal %s\n   batch  %s" % [i, str(a.log[i]).left(300), str(b.log[i]).left(300)]); break
+	for title in ["workers", "workers and the owner"]:
+		var bad := await transforms(title != "workers")
+		if bad: failed += 1
+		print("%s  transforms as each thread sees them, %s: %d wrong" % ["WRONG" if bad else "same ", title, bad])
 	var wrong := await matrices()
 	if wrong: failed += 1
 	print("%s  matrices that several threads ask for at once, in an ordinary scene: %d wrong" % ["WRONG" if wrong else "same ", wrong])
@@ -67,6 +71,64 @@ func matrices() -> int:
 	for frame in 200:
 		await process_frame
 		for o in objects: if not o.basis.is_equal_approx(Basis.from_euler(o.rotation)): wrong += 1
+	for node in workers + [top]: node.free()
+	return wrong
+
+# The same, but every thread keeps what it saw: all four values, in every order, below
+# a parent that turns and has another scale in each direction.
+class Watcher extends Node:
+	var objects: Array[Node]
+	var seen := []
+	var first := 0
+	func _process(_delta):
+		seen.clear()
+		for i in objects.size():
+			var o: Node3D = objects[i]
+			match (first + i) % 4:
+				0: var g := o.global_transform; seen.append([g, o.transform, o.rotation, o.scale])
+				1: var r := o.rotation; var s := o.scale; var t := o.transform; seen.append([o.global_transform, t, r, s])
+				2: var t := o.transform; var g := o.global_transform; seen.append([g, t, o.rotation, o.scale])
+				3: var s := o.scale; var g := o.global_transform; seen.append([g, o.transform, o.rotation, s])
+
+# Moves what is its own while others read, and must always see its own last value.
+class Owner extends Node3D:
+	var wrong := 0
+	func _process(delta):
+		for child in get_children():
+			for i in 5:
+				child.rotation = Vector3(0.1 * i, child.rotation.y + delta, 0); child.position.x += delta
+				var is_right: bool = child.basis.is_equal_approx(Basis.from_euler(child.rotation)) and child.global_transform.is_equal_approx(global_transform * child.transform)
+				if not is_right: wrong += 1
+
+func transforms(with_owner: bool) -> int:
+	var top := Node3D.new(); var middle := Node3D.new(); root.add_child(top); top.add_child(middle)
+	var objects: Array[Node] = []; var workers := []; var wrong := 0; var owner: Owner = null
+	for i in 40: var o := Node3D.new(); o.rotation_order = i % 6 as EulerOrder; (middle if i % 3 else top).add_child(o); objects.append(o)
+	if with_owner:
+		owner = Owner.new(); owner.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD; owner.process_thread_group_order = 1; middle.add_child(owner)
+		for i in 10: owner.add_child(Node3D.new())
+	for i in 8:
+		var worker := Watcher.new(); worker.objects = objects; worker.first = i; worker.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
+		worker.process_thread_group_order = 1; root.add_child(worker); workers.append(worker)
+	for frame in 200:
+		# Everything needs a new value when the threads start.
+		var expected := []
+		var above := [Transform3D(Basis.from_euler(Vector3(0.2, frame * 0.1, 0)) * Basis.from_scale(Vector3(1, 2, 0.5)), Vector3(frame, 1, 2)), Transform3D(Basis.from_euler(Vector3(0, 0, frame * 0.05)) * Basis.from_scale(Vector3(3, 1, 1)), Vector3(0, frame, 0))]
+		top.position = above[0].origin; top.rotation = Vector3(0.2, frame * 0.1, 0); top.scale = Vector3(1, 2, 0.5)
+		middle.transform = above[1]
+		for i in objects.size():
+			var turn := Vector3(0.3, 0.005 * (frame % 100) + i * 0.01, -0.4); var size := Vector3(1.0 + i, 2.0, 0.25); var place := Vector3(i, frame, -i)
+			var local := Transform3D(Basis.from_euler(turn, i % 6) * Basis.from_scale(size), place); var o: Node3D = objects[i]
+			if i % 2: o.transform = local
+			else: o.position = place; o.rotation = turn; o.scale = size
+			expected.append([(above[0] * above[1] if i % 3 else above[0]) * local, local, turn, size])
+		await process_frame
+		for worker in workers:
+			for i in objects.size():
+				var got: Array = worker.seen[i]; var right: Array = expected[i]
+				if not (got[0].is_equal_approx(right[0]) and got[1].is_equal_approx(right[1]) and got[2].is_equal_approx(right[2]) and got[3].is_equal_approx(right[3])): wrong += 1
+				if var_to_bytes(got) != var_to_bytes([objects[i].global_transform, objects[i].transform, objects[i].rotation, objects[i].scale]): wrong += 1
+	if owner: wrong += owner.wrong
 	for node in workers + [top]: node.free()
 	return wrong
 
