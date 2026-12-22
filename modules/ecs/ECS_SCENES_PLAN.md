@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 3)
+# ECS scenes in Godot: draft plan (revision 4)
 
 Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 3 replaces the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 4 removes the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -20,12 +20,12 @@ Claims about existing code were read in the source or measured. Everything about
 
 1. Variables of all objects using the same script are stored together in columns, not inside separate objects.
 2. The script is compiled to native code, as one loop over all those objects.
-3. The compiler sees what each function reads and changes. From that, the engine builds the schedule and spreads the work over the cores.
+3. The compiler sees what each function reads and changes. From that, the engine works out what can overlap and spreads the work over the cores.
 4. A function the compiler cannot prove safe runs as it does today: on the main thread, one object at a time. The editor says why.
 
 Point 4 is what makes this transparent. **The default is correct behaviour. Speed is added where it can be proven.**
 
-**The scene file** contains the objects, the list of systems derived from their scripts, and a graph with the scene's states. The graph is connected to Godot's own steps.
+**Order of execution** comes from Godot's existing steps: `_ready`, `_physics_process`, `_process` and so on. There is no schedule to write. The prototype needed one only because it had no engine around it.
 
 ---
 
@@ -140,11 +140,10 @@ void _process(float delta) {
 
 This is an ordinary CGD script. It works in a normal scene today. In an ECS scene the same file runs for all enemies at once. There are no components, systems, queries, locks or messages to write.
 
-Three things are new in the editor:
+Two things are new in the editor:
 
 1. **Scene type.** *New Scene* offers "ECS Scene". An existing scene can be converted, and the original is kept.
 2. **A mark next to each function:** *parallel*, or *main thread* with the reason and line, for example "line 14 calls `OS.execute`".
-3. **The graph** (section 6). It is generated, and needs to be opened only to change it.
 
 Tree, inspector, prefabs, signals, groups, `get_node`, `instantiate` and `queue_free` keep their names and meaning.
 
@@ -225,24 +224,20 @@ The author never sees this unless they ask for it.
 
 **Handwritten `native` functions** remain possible inside a script for special cases. Compiled code calls them directly with plain values. They run on the main thread unless marked safe by the author.
 
-### 5.3 Schedule
+### 5.3 Running the work
 
-- Each function of each script is a system. The engine builds a dependency graph from the lists above. If two systems conflict, they run in scene order. Otherwise they may overlap.
+- Each function of each script is a system. Within one Godot step, the engine works out from the lists above which systems depend on each other. If two conflict, the lower `process_priority` runs first, then the script that appears first in the scene tree. Otherwise they may overlap.
 - A system is split into jobs of whole pages. Job size comes from measured time per object. Under about 50 µs in total, it is not split.
 - Jobs run on Godot's existing worker threads. Every pool task takes one shared lock, and waiting for a group makes the caller sleep. So the engine starts one runner per worker for each step, and runners share jobs through atomic counters. The main thread helps instead of waiting.
 - Results do not depend on the number of cores, because recorded changes are applied in scene order.
 
 ---
 
-## 6. The scene file and its graph
+## 6. Scene file and order of execution
 
-### 6.1 Contents
+### 6.1 Scene file
 
-`.ecscn` is a text file, converted to a compact binary form on export. It holds:
-
-- objects, their parents, scripts and changed values, as in `.tscn`;
-- the systems, derived from the scripts and stored so that changes to the order show up in a diff;
-- the graph: states, transitions, and which systems run in each state.
+`.ecscn` is a text file, converted to a compact binary form on export. It holds what a `.tscn` holds: objects, parents, scripts, changed values, signal connections and nested scenes. It contains no systems and no schedule, because both follow from the scripts.
 
 ```
 [ecs_scene format=1]
@@ -250,39 +245,34 @@ The author never sees this unless they ask for it.
 [object name="Player" type="CharacterBody3D" script="res://player.cgd"]
 [object name="Enemies/Enemy1" type="MeshInstance3D" script="res://enemy.cgd"]
 position = Vector3(10, 0, 4)
-
-[state name="Playing" start=true]
-physics = ["Player._physics_process"]
-process = ["Enemy._process", "Hud._process"]
-to = { "Paused": "input:pause", "GameOver": "Player.died" }
-
-[state name="Paused"]
-process = ["Hud._process"]
-to = { "Playing": "input:pause" }
-
-[state name="GameOver"]
-process = ["Hud._process"]
 ```
 
-### 6.2 Connection to Godot's steps
+### 6.2 Godot's steps
 
-| Godot step | In the graph | Script function |
-|---|---|---|
-| Scene enters the tree | Start | `_ready` |
-| Input | Input | `_input` |
-| Before each physics tick | Physics | `_physics_process` |
-| Physics results available | Physics results | `body_entered` and similar signals |
-| Each frame | Process | `_process` |
-| Before drawing | Prepare drawing | Engine only: transforms, render data, HCSR |
-| Scene leaves the tree | End | `_exit_tree` |
+The scene plugs into the steps Godot already runs, in their present order:
+
+| Godot step | Script function |
+|---|---|
+| Scene enters the tree | `_enter_tree`, `_ready` (children before parents, as today) |
+| Input | `_input`, `_unhandled_input` |
+| Start of each physics tick | `body_entered` and similar signals, from the previous physics step |
+| Each physics tick, before the physics step | `_physics_process` |
+| Each frame | `_process` |
+| Before drawing | No script. The engine updates transforms, render data and HCSR |
+| Scene leaves the tree | `_exit_tree` |
 
 All work of a step finishes before Godot continues, and the main thread takes part. The picture always shows the current frame. HCSR and OpenXR keep their present latency.
 
-### 6.3 States
+Pausing uses Godot's `process_mode`, as today.
 
-A new scene has one state in which everything runs, so nothing needs to be configured. Adding states such as *Playing*, *Paused* and *GameOver* is done in the graph. A system that is not in the current state costs nothing. Scripts can change it with `scene.state = "GameOver"`, and may have `_enter_state` and `_exit_state` functions.
+### 6.3 Order inside a step
 
-**Assumption to confirm:** the state machine describes the *scene*. The same tool could later give each *object* a state, such as an enemy that is idle, chasing or dead. Objects in the same state would be stored together, and each state would have its own `_process`.
+If `Player._process` and `Enemy._process` both exist, the engine decides:
+
+- **They share no changing data:** they may run at the same time.
+- **They do:** the one with the lower `process_priority` runs first, then the one that appears first in the scene tree.
+
+The author does nothing. To force an order, `process_priority` works as it does now. The profiler shows the resulting order, and why one script waited for another. It is a view, not something to edit.
 
 ---
 
@@ -390,10 +380,10 @@ Two limits come from HCSR and not from this design:
 |---|---|---|
 | **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be parallel, compiled but serial, or neither, and why. **If most real code falls in the last group, the design changes before anything is built** |
 | **M1** | Translator from typed CGD to C, one thread, normal scenes and tables in a test harness | Same results as the VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes |
-| **M2** | Tables, rules 1 to 5, schedule, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
+| **M2** | Tables, rules 1 to 5, ordering, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
 | **M3** | Scene file, editor, conversion, hosted nodes including `HTMLView` | An existing scene with a HUD, sounds and an animated character is converted, plays the same, and can be edited, saved and exported |
-| **M4** | Graph and states | The states of 6.1 work without code. The graph explains why a function waits |
+| **M4** | Order view in the profiler | For each script function it shows when it ran, on how many workers, and what it waited for |
 | **M5** | Physics types | 4,000 bodies: cost beyond the physics step under 0.2 ms per tick |
 | **M6** | HCSR: collected calls, documents on workers | A HUD of 125 elements changing every frame adds under 1 ms. Every value shown belongs to the current frame. HCSR image tests unchanged |
 | **M7** | More native types, hot reload, check mode in the editor | Chosen from profiles of real projects |
@@ -431,13 +421,12 @@ Compiling scripts helps normal scenes too, and M1 delivers that. The rest needs 
 4. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
 5. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
 6. **Native objects with no `Node`.** What should happen when an add-on asks for one?
-7. **The graph.** Should it be stored in the scene file, or be a separate resource shared by several scenes?
+7. **Order inside a step (6.3).** Is `process_priority`, then position in the scene tree, enough when many scripts share data?
 8. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
 9. **Are the go or no-go targets strict enough?**
 
-## 15. Decisions for the owner
+## 15. Decision for the owner
 
-- Is the state machine about the scene, each object, or both (6.3)?
 - Which project should M0 analyse first?
 
 ---
