@@ -91,7 +91,10 @@ void Node3D::_notify_dirty() {
 
 void Node3D::_update_local_transform() const {
 	// This function is called when the local transform (data.local_transform) is dirty and the right value is contained in the Euler rotation and scale.
-	data.local_transform.basis.set_euler_scale(data.euler_rotation, data.scale, data.euler_rotation_order);
+	// Nodes of several thread groups may get here at once. They all store the same finished value; working on it in place would rotate it twice.
+	Basis basis;
+	basis.set_euler_scale(data.euler_rotation, data.scale, data.euler_rotation_order);
+	data.local_transform.basis = basis;
 	_clear_dirty_bits(DIRTY_LOCAL_TRANSFORM);
 }
 
