@@ -251,7 +251,7 @@ At 5,000 zombies, normal scripts took 12 to 18 ms from run to run. With 5,000 sm
 - Only neighbours form a batch. Other processing nodes between them, or a parent for every few objects, split it.
 - With the Mobile and Compatibility renderers, each object keeps its own instance. The Quest therefore gains from the scripts only.
 - Only `_process` runs in batches, not `_physics_process`. The limits on scripts are those of 2.7.
-- The export of a game with an `ECSScene` has not been tested.
+- Exporting was tested for Windows only, in debug and release. In both, the exported zombie game runs its zombies as a batch.
 
 ### 2.9 What follows
 
