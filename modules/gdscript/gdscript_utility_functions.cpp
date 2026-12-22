@@ -283,7 +283,7 @@ struct GDScriptUtilityFunctionsDefinitions {
 
 		for (const KeyValue<StringName, GDScript::MemberInfo> &E : base->member_indices) {
 			if (!d.has(E.key)) {
-				d[E.key] = inst->members[E.value.index];
+				d[E.key] = inst->debug_get_member_by_index(E.value.index);
 			}
 		}
 

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/object/external_values.h"
 #include "scene/main/node.h"
 #include "scene/resources/3d/world_3d.h"
 
@@ -161,6 +162,10 @@ private:
 
 		ClientPhysicsInterpolationData *client_physics_interpolation_data = nullptr;
 
+		// The current transform may be held elsewhere, or that of a parent.
+		ExternalRow external;
+		bool external_is_parent = false;
+
 #ifdef TOOLS_ENABLED
 		Vector<Ref<Node3DGizmo>> gizmos;
 		bool gizmos_requested : 1;
@@ -172,6 +177,20 @@ private:
 	} data;
 
 	NodePath visibility_parent_path;
+
+	// Call one of these before using the local transform in `data` directly.
+	_FORCE_INLINE_ void _use_local() const {
+		if (!data.external_is_parent) {
+			data.external.use();
+		}
+	}
+	_FORCE_INLINE_ void _use_local_for_change() const {
+		if (unlikely(data.external_is_parent)) {
+			data.external.stop(); // Its place relative to the parent is expected to stay.
+		} else {
+			data.external.use();
+		}
+	}
 
 	_FORCE_INLINE_ uint32_t _read_dirty_mask() const { return is_group_processing() ? data.dirty.mt.get() : data.dirty.st; }
 	_FORCE_INLINE_ bool _test_dirty_bits(uint32_t p_bits) const { return (is_group_processing() ? data.dirty.mt.get() : data.dirty.st) & p_bits; }
@@ -192,6 +211,7 @@ private:
 protected:
 	_FORCE_INLINE_ void set_ignore_transform_notification(bool p_ignore) { data.ignore_notification = p_ignore; }
 
+	_FORCE_INLINE_ void _use_external_values() const { data.external.use(); }
 	_FORCE_INLINE_ void _update_local_transform() const;
 	_FORCE_INLINE_ void _update_rotation_and_scale() const;
 
@@ -349,6 +369,9 @@ public:
 	bool is_visible_in_tree() const;
 
 	void force_update_transform();
+
+	// Not for scripts. See ExternalValues.
+	void set_external_values(ExternalValues *p_owner, int p_row, bool p_is_parent = false);
 
 	void set_visibility_parent(const NodePath &p_path);
 	NodePath get_visibility_parent() const;

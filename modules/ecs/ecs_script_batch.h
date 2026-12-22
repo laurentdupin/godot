@@ -42,8 +42,11 @@ class MeshInstance3D;
 // single batch, and draws their meshes together. The scripts do not change, and
 // the result is the same as running them one by one. When the batch meets
 // something it cannot do, it undoes the step and runs that step normally.
+//
+// The columns hold the only current values. The first time that anything else
+// uses an object, that object gets its values back, until the next step.
 // See modules/ecs/ECS_SCENES_PLAN.md.
-class ECSScriptBatch : public Node3D {
+class ECSScriptBatch : public Node3D, private ExternalValues {
 	GDCLASS(ECSScriptBatch, Node3D);
 
 	struct Drawing {
@@ -66,8 +69,16 @@ class ECSScriptBatch : public Node3D {
 	LocalVector<Object *> objects;
 	LocalVector<ObjectID> object_ids;
 	LocalVector<Vector3> scales;
-	LocalVector<bool> is_exposed;
-	LocalVector<int> exposed; // Rows that other scripts can reach through a reference.
+	LocalVector<bool> is_handed_over;
+	LocalVector<int> handed_over; // Rows whose current values are in the object, not in the columns.
+	struct Follower { // A Node3D below one of the objects.
+		Node3D *node = nullptr;
+		int row = 0;
+	};
+	LocalVector<Follower> followers;
+	LocalVector<ObjectID> reference_ids; // What each of `code.self_references` refers to.
+	EulerOrder rotation_order = EulerOrder::YXZ;
+	int used_outside = 0;
 	LocalVector<Drawing> drawings;
 	LocalVector<Replacement> replacements;
 	LocalVector<ECSColumn> parameters;
@@ -82,7 +93,6 @@ class ECSScriptBatch : public Node3D {
 	LocalVector<ObjectID> pending;
 	LocalVector<LocalVector<uint8_t>> backup; // Of the columns, to undo a step.
 	bool was_processing = false; // False when only `step()` runs the objects.
-	bool nodes_are_current = false; // The nodes hold the latest values, not the columns.
 	int redone_in_a_row = 0;
 	int redone_steps = 0;
 	String redone_reason;
@@ -105,11 +115,12 @@ class ECSScriptBatch : public Node3D {
 	void _run_normally(const LocalVector<ObjectID> &p_ids, double p_delta);
 	void _redo(double p_delta);
 	void _pull(int p_row);
-	void _push(int p_row);
-	void _expose(int p_row);
+	void _arm(int p_row);
+	String _take_back();
 	void _draw_all();
 	void _before_frame();
-	bool _references_changed(int p_row);
+	virtual void hand_over(int p_row) override;
+	virtual void stop() override;
 
 protected:
 	static void _bind_methods();
@@ -119,7 +130,6 @@ public:
 	void set_batch_mesh(const Ref<Mesh> &p_mesh, const Ref<Mesh> &p_batch_mesh, const StringName &p_parameter);
 	bool take_over(const TypedArray<Node> &p_nodes);
 	void release();
-	void sync_to_nodes();
 	void step(double p_delta);
 
 	bool is_active() const { return active; }

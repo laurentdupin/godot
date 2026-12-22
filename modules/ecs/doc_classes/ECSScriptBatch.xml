@@ -6,7 +6,8 @@
 	<description>
 		Takes over nodes that share one script, runs their [method Node._process] as a single batch on plain values, and draws their meshes together. The scripts do not change, and the result is the same as running them one by one.
 		If a node gets to a part of the script that a batch cannot run, such as emitting a signal, the whole step is undone and run normally. If a node is removed or hidden, the batch stops and all nodes run normally again.
-		While the batch runs, the nodes do not hold the current values, except those that another script received a reference to. Call [method sync_to_nodes] before reading them, and [method release] before removing them.
+		While the batch runs, it holds the values. A node gets its values back as soon as anything else uses it, until the next step. So other scripts always see the current values, but using very many nodes in every step costs time.
+		If a child of a node is moved, added or removed, the batch stops too.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -67,12 +68,6 @@
 			<param index="0" name="delta" type="float" />
 			<description>
 				Runs one step. This happens by itself while the batch is in the scene and processing.
-			</description>
-		</method>
-		<method name="sync_to_nodes">
-			<return type="void" />
-			<description>
-				Writes the current values into the nodes.
 			</description>
 		</method>
 		<method name="take_over">

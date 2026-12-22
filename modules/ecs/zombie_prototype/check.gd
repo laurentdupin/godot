@@ -1,6 +1,6 @@
 extends SceneTree
 # Test run without a keyboard: compares the versions, measures them, and saves pictures.
-#   godot --path . --script check.gd -- [report] [exact] [language] [semantics] [looks] [crowd] [compare] [measure] [shots] [bot]
+#   godot --path . --script check.gd -- [report] [exact] [language] [semantics] [outside] [looks] [used] [crowd] [compare] [measure] [shots] [bot]
 const NAMES := ["scripts  ", "batch VM ", "C by hand"]
 const NORMAL := 0
 const BATCH := 1
@@ -25,6 +25,8 @@ func run() -> void:
 	if "exact" in a: exact()
 	if "language" in a: language()
 	if "semantics" in a: await semantics()
+	if "outside" in a: await outside()
+	if "used" in a: used()
 	if "looks" in a: await looks()
 	if "compare" in a: compare()
 	if "crowd" in a: await crowd()
@@ -90,7 +92,6 @@ func play(version: int, n: int, shift := 0.0) -> Array:
 			for z in game.horde.get_children(): z._process(delta)
 		var entry := [game.player.health, game.horde.kills, game.horde._new_distance, game.horde._new_closest.get_index(), hash(game.horde._new_count), hash(game.horde._new_sum)]
 		if step % 30 == 29:
-			game.batch.sync_to_nodes()
 			entry.append(hash(game.horde.save_state()))
 			var turns := PackedVector3Array()
 			for z in game.horde.get_children(): turns.append(z.rotation)
@@ -112,7 +113,6 @@ func compare() -> void:
 		game.batch.step(0.016)
 		game.packed_zombies.step_native(0.016, 3, 5, 0, Horde.PUSH, Horde.SPAWN_DISTANCE)
 		if s in [0, 59, 299, 599]:
-			game.batch.sync_to_nodes()
 			var x: PackedFloat32Array = game.horde.save_state(); var y: PackedFloat32Array = game.packed_zombies.save_native()
 			var d := []
 			for i in range(0, x.size(), 4): d.append(Vector2(x[i] - y[i], x[i + 1] - y[i + 1]).length())
@@ -222,7 +222,6 @@ func play_test(batched: bool, n: int, merge: bool) -> Array:
 		else:
 			for object in objects: object._process(0.016)
 		times.append((Time.get_ticks_usec() - start) / 1000.0)
-		batch.sync_to_nodes()
 		var entry := [shared.total, shared.largest, shared.largest_owner.get_index() if shared.largest_owner else -1, shared.sum_of_positions, shared.running, health.health, hash(shared.counts), hash(shared.values), hash(shared.points)]
 		var own := []
 		for object in holder.get_children(): own.append([object.steps, object.awake, object.energy, object.drift, object.position, object.rotation])
@@ -305,13 +304,12 @@ func play_case(batched: bool, n: int, merge: bool, object: String, shared: Strin
 	var note := ""
 	if batched and not batch.take_over(holder.get_children()): note = "  (refused: %s)" % batch.get_failure()
 	for step in steps:
-		if between.is_valid(): batch.sync_to_nodes(); between.call(holder, step)
+		if between.is_valid(): between.call(holder, step)
 		# After a stop, the batch still owes the nodes one turn.
 		if batched and (batch.is_active() or batch.has_pending()): batch.step(0.1)
 		else:
 			for o in holder.get_children():
 				if is_instance_valid(o): o._process(0.1)
-	batch.sync_to_nodes()
 	if batched and note == "":
 		note = "  (%d of %d steps redone%s)" % [batch.get_timings().redone_steps, steps, "" if batch.is_active() else ", then stopped"]
 	var all := []
@@ -340,7 +338,6 @@ func in_scene(batched: bool, place: int, removed: bool) -> Array:
 		player.shielded = false
 		if removed and i == 2: enemies[1].free()
 		await process_frame
-	batch.sync_to_nodes()
 	var all := [player.health, player.hits]
 	for o in enemies:
 		if is_instance_valid(o): all.append([o.steps, o.position])
@@ -354,13 +351,15 @@ func in_scene(batched: bool, place: int, removed: bool) -> Array:
 func looks() -> void:
 	game.free()
 	var camera := Camera3D.new(); root.add_child(camera); camera.position = Vector3(0, 0, 14); camera.current = true
-	for title in ["large", "parent", "hidden", "plain"]:
+	for title in ["large", "parent", "hidden", "plain", "moved", "turned", "child", "new child", "skewed"]:
 		var pictures := []
 		for batched in [false, true]:
 			var holder := Node3D.new(); root.add_child(holder)
 			for i in 3:
 				var o = load("res://vm_tests/cases/mesh.cgd").new(); o.mesh = BoxMesh.new(); holder.add_child(o)
 				o.mesh = holder.get_child(0).mesh; o.position = Vector3(i * 3 - 3, 0, 0)
+				if title == "child":
+					var part := MeshInstance3D.new(); part.mesh = holder.get_child(0).mesh; part.position.y = 2.0; o.add_child(part)
 			if title == "large":
 				for o in holder.get_children(): o.position = Vector3(-26, 0, 0)
 				holder.get_child(2).scale = Vector3.ONE * 20.0
@@ -368,7 +367,15 @@ func looks() -> void:
 			if batched and not batch.take_over(holder.get_children()): print("refused: ", batch.get_failure())
 			for i in 3: await process_frame
 			if title == "parent": holder.position.x = 5.0
-			if title == "hidden": holder.get_child(1).hide()
+			var middle: Node3D = holder.get_child(1)
+			if title == "hidden": middle.hide()
+			# Changed after the batch ran, so it must still be in this picture.
+			if title == "moved": middle.position.y = 2.0
+			if title == "turned": middle.look_at(Vector3(3, 4, 5)); middle.scale *= 1.5
+			if title == "child": middle.get_child(0).position.y = -2.0
+			if title == "new child":
+				var added := MeshInstance3D.new(); added.mesh = SphereMesh.new(); added.position.y = 2.0; middle.add_child(added)
+			if title == "skewed": middle.transform.basis = Basis(Vector3(1, 0, 0), Vector3(1, 1, 0), Vector3(0, 0, 1))
 			await RenderingServer.frame_post_draw
 			pictures.append(root.get_texture().get_image())
 			batch.free(); holder.free()
@@ -378,3 +385,141 @@ func looks() -> void:
 				if pictures[0].get_pixel(x, y) != pictures[1].get_pixel(x, y): different += 1
 				if pictures[0].get_pixel(x, y) != pictures[0].get_pixel(pictures[0].get_width() - 1, 0): covered += 1
 		print("%s  picture '%s': %d of %d compared pixels differ, %d covered" % ["same " if different == 0 else "WRONG", title, different, (pictures[0].get_width() / 3 + 1) * (pictures[0].get_height() / 3 + 1), covered])
+
+# Every way in which something outside of the batch can use one of its objects. Each
+# answer and the final state must be the same as without the batch.
+func outside() -> void:
+	var ways := {
+		"get a variable": func(o): return o.value,
+		"get()": func(o): return [o.get("steps"), o.get("position"), o.get_indexed("position:x")],
+		"set a variable": func(o): o.value += 0.25,
+		"set()": func(o): o.set("value", 3.0); o.set_indexed("position:y", 2.0),
+		"call": func(o): return o.bump(2.0),
+		"call()": func(o): return o.call("bump", 3.0),
+		"a function that calls others": func(o): return o.describe(),
+		"position": func(o): return o.position,
+		"rotation": func(o): return [o.rotation, o.rotation_degrees, o.quaternion],
+		"basis": func(o): return [o.basis, o.scale, o.transform],
+		"global": func(o): return [o.global_position, o.global_transform, o.to_global(Vector3.ONE)],
+		"a child's place": func(o): return [o.get_child(0).global_position, o.get_child(0).position],
+		"a grandchild's place": func(o): return o.get_child(0).get_child(0).global_transform,
+		"move": func(o): o.position += Vector3(0, 1, 0),
+		"translate": func(o): o.translate(Vector3(0.5, 0, 0)),
+		"turn": func(o): o.rotate_y(0.3),
+		"turn by value": func(o): o.rotation.x = 0.1,
+		"look at": func(o): o.look_at(o.position + Vector3(1, 0, 2)),
+		"set the transform": func(o): o.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(1, 2, 3)),
+		"set the global place": func(o): o.global_position = Vector3(4, 5, 6),
+		"scale": func(o): o.scale = Vector3(1, 2, 1),
+		"quaternion": func(o): o.quaternion = Quaternion(Vector3.UP, 0.7),
+		"inst_to_dict": func(o): return [inst_to_dict(o).steps, inst_to_dict(o).value],
+		"duplicate": func(o):
+			var copy: Node3D = o.duplicate(); var all := [copy.position, copy.rotation, copy.steps]; copy.free(); return all,
+		"a scene file": func(o):
+			var scene := PackedScene.new(); scene.pack(o); var copy := scene.instantiate(); var all := [copy.position, copy.rotation]; copy.free(); return all,
+		"a stored function": func(o): return o.stored.call(),
+		"a signal": func(o): o.pinged.emit(4.0); return o.value,
+		"a native binding": func(o): return Callable(o, "get_position").call(),
+		"the shared object keeps it": func(o): o.shared.unused = int(o.position.x); return o.shared.unused,
+	}
+	# These end the batch, but not the right result.
+	var ending := {
+		"move a child": func(o): o.get_child(0).position.y += 1.0; return o.get_child(0).global_position,
+		"add a child": func(o): o.add_child(Node3D.new()); return o.get_child(-1).global_position,
+		"rotation order": func(o): o.rotation_order = EULER_ORDER_XYZ; return o.basis,
+		"top level": func(o): o.top_level = true; return o.global_position,
+		"skew": func(o): o.transform.basis = Basis(Vector3(1, 0, 0), Vector3(1, 1, 0), Vector3(0, 0, 1)),
+		"no script": func(o): o.set_script(null); return [o.position, o.rotation],
+		"another script": func(o): o.set_script(load("res://vm_tests/cases/mesh.cgd") if o is MeshInstance3D else load("res://vm_tests/cases/shield.cgd")); return o.position,
+		"other parent": func(o): var parent = o.get_parent(); parent.remove_child(o); parent.add_child(o); return o.global_position,
+		"other reference": func(o): var s = o.shared; o.shared = null; o.shared = s.get_parent().get_child(-1) if s.get_parent().get_child(-1) is CaseSharedNone else s; return o.steps,
+	}
+	for list in [ways, ending]:
+		for title in list:
+			var use_it := func(objects: Array, step: int, answers: Array) -> void:
+				if step in [3, 4]: answers.append(list[title].call(objects[1]))
+			var a := play_outside(false, 5, 7, use_it); var b := play_outside(true, 5, 7, use_it)
+			if list == ways and not b[2]: failed += 1; print("WRONG  the batch stopped")
+			result(title, a, b)
+	# Everything mixed. Objects that nothing asked for must be right at the end too.
+	for amount in [1, 20, 300]:
+		var use_many := func(objects: Array, step: int, answers: Array) -> void:
+			var dice := RandomNumberGenerator.new(); dice.seed = step
+			for i in amount: answers.append(ways.values()[dice.randi() % ways.size()].call(objects[dice.randi() % objects.size()]))
+		var a := play_outside(false, 300, 60, use_many); var b := play_outside(true, 300, 60, use_many)
+		if not b[2]: failed += 1; print("WRONG  the batch stopped")
+		result("%d random uses in each of 60 steps, 300 objects" % amount, a, b)
+	# Other steps of the engine on the same objects, with the real frame loop.
+	result("_physics_process on the same objects, and a tween", await in_steps(false), await in_steps(true))
+	print("outside: %d failed" % failed)
+
+func new_outside(holder: Node, shared: Node, i: int) -> Node3D:
+	var o = load("res://vm_tests/cases/object_outside.cgd").new(); o.shared = shared; o.speed = 1.0 + i * 0.1
+	o.position = Vector3(i, 0, 0); var child := Node3D.new(); child.position = Vector3(0, 1, 0); o.add_child(child)
+	var below := MeshInstance3D.new(); below.position = Vector3(0.5, 0, 0); child.add_child(below); below.owner = o; child.owner = o
+	holder.add_child(o); o.prepare(); return o
+
+func play_outside(batched: bool, n: int, steps: int, use_it: Callable) -> Array:
+	var holder := Node3D.new(); root.add_child(holder); holder.position = Vector3(10, 0, 0); holder.rotation.y = 0.5
+	var shared = load("res://vm_tests/cases/shared_none.cgd").new(); root.add_child(shared)
+	for i in n: new_outside(holder, shared, i).set_process(false)
+	var objects := holder.get_children()
+	var batch := ECSScriptBatch.new(); holder.add_sibling(batch); var note := ""
+	if batched and not batch.take_over(objects): note = "  (refused: %s)" % batch.get_failure()
+	var answers := []; var most := 0
+	for step in steps:
+		use_it.call(objects, step, answers)
+		if batched and (batch.is_active() or batch.has_pending()):
+			batch.step(0.1); most = maxi(most, batch.get_timings().used_outside)
+		else:
+			for o in holder.get_children():
+				if o.has_method("bump"): o._process(0.1)
+	var still := batch.is_active()
+	if batched and note == "": note = "  (%s, %d handed over at most)" % ["batch" if still else "stopped", most]
+	for o in objects: answers.append([o.transform, o.rotation, o.global_transform, o.get("steps"), o.get("value")])
+	batch.free(); holder.free(); shared.free()
+	return [answers, note, still]
+
+func in_steps(batched: bool) -> Array:
+	game.set_process(false)
+	var holder := Node3D.new(); root.add_child(holder)
+	var shared = load("res://vm_tests/cases/shared_none.cgd").new(); root.add_child(shared)
+	for i in 5: new_outside(holder, shared, i).fixed_delta = true
+	var objects := holder.get_children()
+	var batch := ECSScriptBatch.new(); holder.add_sibling(batch); var note := ""
+	if batched and not batch.take_over(objects): note = "  (refused: %s)" % batch.get_failure()
+	var tween := create_tween(); tween.tween_property(objects[2], "position:z", 5.0, 0.05); tween.set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+	var from: int = objects[0].ticks
+	while objects[0].ticks < from + 20: await physics_frame
+	var all := []
+	# How many frames fit between two ticks is up to the clock, so compare per frame and per tick.
+	for o in objects: all.append([o.ticks - from, o.position.y, o.position.z, is_equal_approx(o.value, o.steps * 0.5), o.steps == objects[0].steps, o.steps > 0])
+	if batched and note == "": note = "  (%s)" % ("batch" if batch.is_active() else "stopped")
+	batch.free(); holder.free(); shared.free()
+	return [all, note]
+
+# What it costs when other scripts use a part of the objects in every step.
+func used() -> void:
+	for n in [1000, 5000]:
+		for part in [0, 1, 10, 50, 100]:
+			var line := "%d objects, %3d%% used from outside:" % [n, part]
+			for batched in [false, true]:
+				var holder := Node3D.new(); root.add_child(holder)
+				var shared = load("res://vm_tests/cases/shared_none.cgd").new(); root.add_child(shared)
+				for i in n: new_outside(holder, shared, i).set_process(false)
+				var objects := holder.get_children(); var batch := ECSScriptBatch.new(); holder.add_sibling(batch)
+				if batched and not batch.take_over(objects): print("refused: ", batch.get_failure())
+				var times := []; var sum := 0.0; var amount: int = n * part / 100
+				for step in 120:
+					var start := Time.get_ticks_usec()
+					for i in amount: sum += objects[i].position.x + objects[i].value
+					var middle := Time.get_ticks_usec()
+					if batched: batch.step(0.016)
+					else:
+						for o in objects: o._process(0.016)
+					var end := Time.get_ticks_usec()
+					times.append([end - start, middle - start])
+				times.sort(); var m: Array = times[60]
+				line += "  %s %.2f ms (%.2f ms of it for reading)" % ["batch" if batched else "normal", m[0] / 1000.0, m[1] / 1000.0]
+				batch.free(); holder.free(); shared.free()
+			print(line)

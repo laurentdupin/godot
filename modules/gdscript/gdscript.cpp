@@ -1607,6 +1607,7 @@ bool GDScriptInstance::set(const StringName &p_name, const Variant &p_value) {
 				callp(member->setter, &args, 1, err);
 				return err.error == Callable::CallError::CALL_OK;
 			} else {
+				external.use();
 				members[member->index] = *value;
 				return true;
 			}
@@ -1672,6 +1673,7 @@ bool GDScriptInstance::get(const StringName &p_name, Variant &r_ret) const {
 				r_ret = (err.error == Callable::CallError::CALL_OK) ? ret : Variant();
 				return true;
 			}
+			external.use();
 			r_ret = members[E->value.index];
 			return true;
 		}
@@ -2090,6 +2092,7 @@ const Variant GDScriptInstance::get_rpc_config() const {
 void GDScriptInstance::reload_members() {
 #ifdef DEBUG_ENABLED
 
+	external.stop();
 	TightLocalVector<Variant> new_members;
 	new_members.resize(script->member_indices.size());
 

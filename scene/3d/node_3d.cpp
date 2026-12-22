@@ -294,6 +294,7 @@ void Node3D::_notification(int p_what) {
 
 			// Detect whether we are using an identity transform.
 			// This is an optimization for faster tree transform concatenation.
+			_use_local();
 			data.fti_is_identity_xform = data.local_transform == Transform3D();
 		} break;
 		case NOTIFICATION_SUSPENDED:
@@ -307,11 +308,13 @@ void Node3D::_notification(int p_what) {
 
 void Node3D::set_basis(const Basis &p_basis) {
 	ERR_THREAD_GUARD;
+	_use_local_for_change();
 
 	set_transform(Transform3D(p_basis, data.local_transform.origin));
 }
 void Node3D::set_quaternion(const Quaternion &p_quaternion) {
 	ERR_THREAD_GUARD;
+	_use_local_for_change();
 	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
 		// We need the scale part, so if these are dirty, update it
 		data.scale = data.local_transform.basis.get_scale();
@@ -378,6 +381,12 @@ void Node3D::set_global_rotation_degrees(const Vector3 &p_euler_degrees) {
 	set_global_rotation(radians);
 }
 
+void Node3D::set_external_values(ExternalValues *p_owner, int p_row, bool p_is_parent) {
+	data.external.owner = p_owner;
+	data.external.row = p_row;
+	data.external_is_parent = p_owner && p_is_parent;
+}
+
 void Node3D::fti_pump_xform() {
 	data.local_transform_prev = get_transform();
 }
@@ -390,6 +399,7 @@ void Node3D::fti_notify_node_changed(bool p_transform_changed) {
 
 void Node3D::set_transform(const Transform3D &p_transform) {
 	ERR_THREAD_GUARD;
+	_use_local_for_change();
 	data.local_transform = p_transform;
 	_replace_dirty_mask(DIRTY_EULER_ROTATION_AND_SCALE); // Make rot/scale dirty.
 
@@ -420,6 +430,7 @@ void Node3D::set_global_transform(const Transform3D &p_transform) {
 
 Transform3D Node3D::get_transform() const {
 	ERR_READ_THREAD_GUARD_V(Transform3D());
+	_use_local();
 	if (_test_dirty_bits(DIRTY_LOCAL_TRANSFORM)) {
 		// This update can happen if needed over multiple threads.
 		_update_local_transform();
@@ -639,6 +650,7 @@ Transform3D Node3D::get_global_transform_interpolated() {
 
 Transform3D Node3D::get_global_transform() const {
 	ERR_FAIL_COND_V(!is_inside_tree(), Transform3D());
+	data.external.use();
 
 	/* Due to how threads work at scene level, while this global transform won't be able to be changed from outside a thread,
 	 * it is possible that multiple threads can access it while it's dirty from previous work. Due to this, we must ensure that
@@ -705,6 +717,7 @@ Transform3D Node3D::get_relative_transform(const Node *p_parent) const {
 
 void Node3D::set_position(const Vector3 &p_position) {
 	ERR_THREAD_GUARD;
+	_use_local_for_change();
 	data.local_transform.origin = p_position;
 	_propagate_transform_changed(this);
 	if (data.notify_local_transform) {
@@ -715,6 +728,7 @@ void Node3D::set_position(const Vector3 &p_position) {
 
 void Node3D::set_rotation_edit_mode(RotationEditMode p_mode) {
 	ERR_THREAD_GUARD;
+	_use_local_for_change();
 	if (data.rotation_edit_mode == p_mode) {
 		return;
 	}
@@ -751,6 +765,7 @@ Node3D::RotationEditMode Node3D::get_rotation_edit_mode() const {
 
 void Node3D::set_rotation_order(EulerOrder p_order) {
 	ERR_THREAD_GUARD;
+	data.external.stop();
 	if (data.euler_rotation_order == p_order) {
 		return;
 	}
@@ -787,6 +802,7 @@ EulerOrder Node3D::get_rotation_order() const {
 
 void Node3D::set_rotation(const Vector3 &p_euler_rad) {
 	ERR_THREAD_GUARD;
+	_use_local_for_change();
 	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
 		// Update scale only if rotation and scale are dirty, as rotation will be overridden.
 		data.scale = data.local_transform.basis.get_scale();
@@ -810,6 +826,7 @@ void Node3D::set_rotation_degrees(const Vector3 &p_euler_degrees) {
 
 void Node3D::set_scale(const Vector3 &p_scale) {
 	ERR_THREAD_GUARD;
+	_use_local_for_change();
 	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
 		// Update rotation only if rotation and scale are dirty, as scale will be overridden.
 		data.euler_rotation = data.local_transform.basis.get_euler_normalized(data.euler_rotation_order);
@@ -827,11 +844,13 @@ void Node3D::set_scale(const Vector3 &p_scale) {
 
 Vector3 Node3D::get_position() const {
 	ERR_READ_THREAD_GUARD_V(Vector3());
+	_use_local();
 	return data.local_transform.origin;
 }
 
 Vector3 Node3D::get_rotation() const {
 	ERR_READ_THREAD_GUARD_V(Vector3());
+	_use_local();
 	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
 		_update_rotation_and_scale();
 	}
@@ -847,6 +866,7 @@ Vector3 Node3D::get_rotation_degrees() const {
 
 Vector3 Node3D::get_scale() const {
 	ERR_READ_THREAD_GUARD_V(Vector3());
+	_use_local();
 	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
 		_update_rotation_and_scale();
 	}
@@ -1032,6 +1052,7 @@ void Node3D::reparent(RequiredParam<Node> p_parent, bool p_keep_global_transform
 
 void Node3D::set_disable_scale(bool p_enabled) {
 	ERR_THREAD_GUARD;
+	data.external.stop();
 	data.disable_scale = p_enabled;
 }
 
@@ -1042,6 +1063,7 @@ bool Node3D::is_scale_disabled() const {
 
 void Node3D::set_as_top_level(bool p_enabled) {
 	ERR_THREAD_GUARD;
+	data.external.stop();
 	if (data.top_level == p_enabled) {
 		return;
 	}
@@ -1058,6 +1080,7 @@ void Node3D::set_as_top_level(bool p_enabled) {
 
 void Node3D::set_as_top_level_keep_local(bool p_enabled) {
 	ERR_THREAD_GUARD;
+	data.external.stop();
 	if (data.top_level == p_enabled) {
 		return;
 	}

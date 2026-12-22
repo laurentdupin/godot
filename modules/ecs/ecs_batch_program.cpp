@@ -996,7 +996,7 @@ bool ECSProgram::begin_step(double p_delta, String &r_error) {
 	return true;
 }
 
-bool ECSProgram::end_step(const LocalVector<Object *> &p_objects, LocalVector<int> &r_exposed, String &r_error) {
+bool ECSProgram::end_step(const LocalVector<Object *> &p_objects, String &r_error) {
 	for (const ECSCell &cell : cells) {
 		if (!cell.written) {
 			continue;
@@ -1011,7 +1011,6 @@ bool ECSProgram::end_step(const LocalVector<Object *> &p_objects, LocalVector<in
 		if (cell.is_object) {
 			if (cell.as_int >= 0) {
 				*member = p_objects[cell.as_int];
-				r_exposed.push_back(cell.as_int);
 			}
 			continue;
 		}

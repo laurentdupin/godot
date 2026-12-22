@@ -32,6 +32,7 @@
 
 #include "gdscript_function.h"
 
+#include "core/object/external_values.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/debugger/script_debugger.h"
 #include "core/doc_data.h"
@@ -349,6 +350,7 @@ class GDScriptInstance : public ScriptInstance {
 	Object *owner = nullptr;
 	Ref<GDScript> script;
 	TightLocalVector<Variant> members;
+	ExternalRow external; // The current values of the members may be held elsewhere.
 
 	SelfList<GDScriptFunctionState>::List pending_func_states;
 
@@ -376,9 +378,17 @@ public:
 
 	virtual Variant callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) override;
 
-	Variant debug_get_member_by_index(int p_idx) const { return members[p_idx]; }
+	Variant debug_get_member_by_index(int p_idx) const {
+		external.use();
+		return members[p_idx];
+	}
 	// Direct access for the ECS batch VM, which checks the variable type itself.
-	Variant *get_member_ptr(int p_idx) { return &members[p_idx]; }
+	Variant *get_member_ptr(int p_idx) {
+		external.use();
+		return &members[p_idx];
+	}
+	// See ExternalValues.
+	ExternalRow &get_external_row() { return external; }
 
 	virtual void notification(int p_notification, bool p_reversed = false) override;
 	virtual String to_string(bool *r_valid) override;

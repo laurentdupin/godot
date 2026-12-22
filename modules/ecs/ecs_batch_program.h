@@ -217,7 +217,7 @@ public:
 	// False when the step was abandoned. Arrays are restored, columns are not.
 	bool run(LocalVector<ECSColumn> &p_columns, int p_rows);
 	bool can_abandon() const;
-	bool end_step(const LocalVector<Object *> &p_objects, LocalVector<int> &r_exposed, String &r_error);
+	bool end_step(const LocalVector<Object *> &p_objects, String &r_error);
 
 	static Variant *get_member(Object *p_object, int p_member);
 	static int find_member(Object *p_object, const StringName &p_name); // -1 if there is none.

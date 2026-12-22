@@ -162,13 +162,23 @@ void ECSScriptBatch::_watch(bool p_enabled) {
 		watch(object, SNAME("script_changed"));
 		watch(object, SNAME("visibility_changed"));
 	}
-	for (Drawing &drawing : drawings) {
-		for (uint32_t i = 0; i < drawing.nodes.size(); i++) {
-			if (drawing.nodes[i] != objects[i]) {
-				watch(drawing.nodes[i], SNAME("tree_exiting"));
-				watch(drawing.nodes[i], SNAME("visibility_changed"));
-			}
+	for (const Follower &follower : followers) {
+		watch(follower.node, SNAME("tree_exiting"));
+		watch(follower.node, SNAME("visibility_changed"));
+	}
+	const Callable child_entered = changed.unbind(1);
+	auto watch_children = [&](Object *p_object) {
+		if (p_enabled) {
+			p_object->connect(SNAME("child_entered_tree"), child_entered);
+		} else {
+			p_object->disconnect(SNAME("child_entered_tree"), child_entered);
 		}
+	};
+	for (Object *object : objects) {
+		watch_children(object);
+	}
+	for (const Follower &follower : followers) {
+		watch_children(follower.node);
 	}
 	const Callable frame = callable_mp(this, &ECSScriptBatch::_before_frame);
 	if (p_enabled) {
@@ -180,8 +190,14 @@ void ECSScriptBatch::_watch(bool p_enabled) {
 
 void ECSScriptBatch::_object_changed() {
 	if (active) {
-		_stop_with("An object was removed, hidden, or got another script. That is not supported yet.");
+		_stop_with("An object was removed or hidden, or got another script or child. That is not supported yet.");
 	}
+}
+
+// A batch keeps rotation and scale, which cannot describe a skewed object.
+static bool _is_skewed(const Node3D *p_node) {
+	const Basis made = Basis::from_euler(p_node->get_rotation(), p_node->get_rotation_order()) * Basis::from_scale(p_node->get_scale());
+	return !made.is_equal_approx(p_node->get_basis());
 }
 
 bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
@@ -194,8 +210,6 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 
 	Node *parent = nullptr;
 	Ref<Script> script;
-	// These would still run on the nodes, which no longer hold the current values.
-	const StringName other_functions[] = { "_physics_process", "_input", "_unhandled_input", "_unhandled_key_input", "_shortcut_input" };
 	for (int i = 0; i < p_nodes.size(); i++) {
 		Node3D *node = Object::cast_to<Node3D>(p_nodes[i]);
 		if (!node || !node->is_inside_tree() || !node->get_script_instance()) {
@@ -203,10 +217,9 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 		} else if (i == 0) {
 			parent = node->get_parent();
 			script = node->get_script();
-			for (const StringName &function : other_functions) {
-				if (node->get_script_instance()->has_method(function)) {
-					failure = vformat("The script also has '%s()'.", function);
-				}
+			// It expects to hear about every move, and about each turn to process.
+			if (node->get_script_instance()->has_method(SNAME("_notification"))) {
+				failure = "The script has a '_notification()'.";
 			}
 		} else if (node->get_parent() != parent || Ref<Script>(node->get_script()) != script) {
 			failure = "All objects must share one parent and one script.";
@@ -216,8 +229,11 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 				failure = "The objects do not all have the same processing settings and rotation order.";
 			}
 		}
-		if (failure.is_empty() && (node->is_set_as_top_level() || node->is_processing_internal() || node->get_process_thread_group() != Node::PROCESS_THREAD_GROUP_INHERIT)) {
-			failure = "An object is top level, uses internal processing, or has its own thread group.";
+		if (failure.is_empty() && (node->is_set_as_top_level() || node->is_scale_disabled() || node->is_physics_interpolated_and_enabled() || node->is_processing_internal() || node->get_process_thread_group() != Node::PROCESS_THREAD_GROUP_INHERIT)) {
+			failure = "An object is top level, has scaling disabled, or uses physics interpolation, internal processing or its own thread group.";
+		}
+		if (failure.is_empty() && _is_skewed(node)) {
+			failure = "An object is skewed.";
 		}
 		if (!failure.is_empty()) {
 			objects.clear();
@@ -239,20 +255,30 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 
 	if (!_check_order() || !_compile() || !_prepare_drawing()) {
 		_free_drawing();
+		followers.clear();
 		objects.clear();
 		object_ids.clear();
 		return false;
 	}
 
 	scales.resize(objects.size());
-	is_exposed.resize(objects.size());
-	exposed.clear();
+	is_handed_over.resize(objects.size());
+	handed_over.clear();
+	reference_ids.clear();
+	for (int member : code.self_references) {
+		reference_ids.push_back(ECSProgram::get_member(objects[0], member)->get_validated_object()->get_instance_id());
+	}
+	rotation_order = static_cast<Node3D *>(objects[0])->get_rotation_order();
 	redone_in_a_row = redone_steps = 0;
 	was_processing = static_cast<Node3D *>(objects[0])->is_processing();
 	for (uint32_t i = 0; i < objects.size(); i++) {
-		is_exposed[i] = false;
+		is_handed_over[i] = false;
 		_pull(i);
 		static_cast<Node3D *>(objects[i])->set_process(false);
+		_arm(i);
+	}
+	for (const Follower &follower : followers) {
+		follower.node->set_external_values(this, follower.row, true);
 	}
 	for (Drawing &drawing : drawings) {
 		for (GeometryInstance3D *node : drawing.nodes) {
@@ -269,7 +295,7 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 // Only finds what can be drawn together. Anything else is an error.
 static String _find_meshes(Node *p_node, bool p_is_object, LocalVector<MeshInstance3D *> &r_meshes) {
 	const StringName type = p_node->get_class_name();
-	if (type != SNAME("MeshInstance3D") && type != SNAME("Node3D") && type != SNAME("Node")) {
+	if (type != SNAME("MeshInstance3D") && type != SNAME("Node3D") && (type != SNAME("Node") || p_node->get_child_count() > 0)) {
 		return vformat("An object has a '%s', which cannot be drawn in a batch yet.", type);
 	}
 	if (!p_is_object && (p_node->get_script_instance() || p_node->is_processing() || p_node->is_processing_internal())) {
@@ -314,6 +340,18 @@ bool ECSScriptBatch::_prepare_drawing() {
 		if (meshes.size() != drawings.size()) {
 			failure = "The objects do not have the same meshes.";
 			return false;
+		}
+		LocalVector<Node *> open;
+		open.push_back(object);
+		while (!open.is_empty()) {
+			Node *node = open[open.size() - 1];
+			open.remove_at(open.size() - 1);
+			if (node != object && Object::cast_to<Node3D>(node)) {
+				followers.push_back({ Object::cast_to<Node3D>(node), (int)row });
+			}
+			for (int i = 0; i < node->get_child_count(); i++) {
+				open.push_back(node->get_child(i));
+			}
 		}
 		const Transform3D inverse = object->get_global_transform().affine_inverse();
 		for (uint32_t i = 0; i < meshes.size(); i++) {
@@ -393,8 +431,11 @@ void ECSScriptBatch::release() {
 }
 
 void ECSScriptBatch::_let_go() {
-	if (!nodes_are_current) {
-		sync_to_nodes();
+	for (uint32_t i = 0; i < objects.size(); i++) {
+		hand_over(i);
+	}
+	for (const Follower &follower : followers) {
+		follower.node->set_external_values(nullptr, -1);
 	}
 	active = false;
 	_watch(false);
@@ -409,7 +450,8 @@ void ECSScriptBatch::_let_go() {
 	pending = object_ids;
 	objects.clear();
 	object_ids.clear();
-	exposed.clear();
+	followers.clear();
+	handed_over.clear();
 	code = ECSBatchCode();
 }
 
@@ -437,7 +479,7 @@ void ECSScriptBatch::_run_pending(double p_delta) {
 	_enable_pending();
 }
 
-/* Keeping nodes and columns the same */
+/* Handing values over */
 
 void ECSScriptBatch::_pull(int p_row) {
 	Node3D *node = static_cast<Node3D *>(objects[p_row]);
@@ -456,51 +498,85 @@ void ECSScriptBatch::_pull(int p_row) {
 	}
 }
 
-void ECSScriptBatch::_push(int p_row) {
+// From now on, any use of the object first calls `hand_over()`.
+void ECSScriptBatch::_arm(int p_row) {
 	Node3D *node = static_cast<Node3D *>(objects[p_row]);
+	node->set_external_values(this, p_row);
+	ExternalRow &members = static_cast<GDScriptInstance *>(node->get_script_instance())->get_external_row();
+	members.owner = this;
+	members.row = p_row;
+}
+
+void ECSScriptBatch::hand_over(int p_row) {
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "A node in an ECSScriptBatch can only be used on the main thread.");
+	if (is_handed_over[p_row]) {
+		return;
+	}
+	is_handed_over[p_row] = true;
+	handed_over.push_back(p_row);
+
+	Node3D *node = static_cast<Node3D *>(objects[p_row]);
+	node->set_external_values(nullptr, -1);
+	// The script may have been replaced just now. Then its variables are gone.
+	ScriptInstance *instance = node->get_script_instance();
+	bool same_script = instance && !instance->is_placeholder() && instance->get_language() == GDScriptLanguage::get_singleton();
+	if (same_script) {
+		ExternalRow &members = static_cast<GDScriptInstance *>(instance)->get_external_row();
+		same_script = members.owner == this;
+		members = ExternalRow();
+	}
 	for (const ECSBatchVariable &variable : code.variables) {
 		if (!variable.written) {
 			continue;
 		}
 		const Variant value = _read_row(code.columns, variable.type, variable.columns, p_row);
-		if (variable.member >= 0) {
+		if (variable.member < 0) {
+			if (node->get(variable.name) != value) {
+				node->set(variable.name, value);
+			}
+		} else if (same_script) {
 			*ECSProgram::get_member(node, variable.member) = value;
-		} else if (node->get(variable.name) != value) {
-			node->set(variable.name, value);
 		}
 	}
 }
 
-void ECSScriptBatch::_expose(int p_row) {
-	if (!is_exposed[p_row]) {
-		is_exposed[p_row] = true;
-		exposed.push_back(p_row);
-	}
+void ECSScriptBatch::stop() {
+	_stop_with("Something changed that the batch cannot follow, such as the place of a child or the script itself.");
 }
 
-void ECSScriptBatch::sync_to_nodes() {
-	if (!active) {
-		return;
+// Before a step. Returns why that is not possible.
+String ECSScriptBatch::_take_back() {
+	used_outside = handed_over.size();
+	if (handed_over.is_empty()) {
+		return String();
 	}
-	for (int row : exposed) {
-		if (ObjectDB::get_instance(object_ids[row])) {
-			_pull(row);
+	for (const ECSBatchVariable &variable : code.variables) {
+		if (variable.member >= 0 && ECSProgram::find_member(objects[handed_over[0]], variable.name) != variable.member) {
+			return "The script has changed.";
 		}
 	}
-	for (uint32_t i = 0; i < objects.size(); i++) {
-		if (ObjectDB::get_instance(object_ids[i])) {
-			_push(i);
+	for (int row : handed_over) {
+		const Node3D *node = static_cast<Node3D *>(objects[row]);
+		if (node->get_rotation_order() != rotation_order || node->is_set_as_top_level() || node->is_scale_disabled()) {
+			return "The rotation order, top level or scale setting of an object has changed.";
+		}
+		if (_is_skewed(node)) {
+			return "An object is skewed.";
+		}
+		for (uint32_t i = 0; i < reference_ids.size(); i++) {
+			Object *value = ECSProgram::get_member(objects[row], code.self_references[i])->get_validated_object();
+			if (!value || value->get_instance_id() != reference_ids[i]) {
+				return "An object now refers to a different object than the others.";
+			}
 		}
 	}
-}
-
-bool ECSScriptBatch::_references_changed(int p_row) {
-	for (int member : code.self_references) {
-		if (ECSProgram::get_member(objects[p_row], member)->get_validated_object() != ECSProgram::get_member(objects[0], member)->get_validated_object()) {
-			return true;
-		}
+	for (int row : handed_over) {
+		_pull(row);
+		_arm(row);
+		is_handed_over[row] = false;
 	}
-	return false;
+	handed_over.clear();
+	return String();
 }
 
 /* Running */
@@ -527,45 +603,19 @@ void ECSScriptBatch::_redo(double p_delta) {
 		}
 	}
 	for (uint32_t i = 0; i < objects.size(); i++) {
-		_push(i);
+		hand_over(i);
 	}
 	redone_steps++;
 	redone_in_a_row++;
 	redone_reason = code.program.abandoned_reason;
 
-	nodes_are_current = true;
 	const LocalVector<ObjectID> ids(object_ids);
 	_run_normally(ids, p_delta);
-	nodes_are_current = false;
-	if (!active) {
-		_enable_pending(); // One of the calls stopped the batch. This step is done.
-		return;
-	}
-
-	HashMap<ObjectID, int> rows;
-	bool references_changed = false;
-	for (uint32_t i = 0; i < objects.size(); i++) {
-		_pull(i);
-		rows[object_ids[i]] = i;
-		references_changed = references_changed || _references_changed(i);
-	}
-	for (const ECSCell &cell : code.program.cells) {
-		if (cell.is_object) {
-			const ECSSharedValue &shared = code.program.shared_cells[cell.shared];
-			Object *holder = ObjectDB::get_instance(shared.object);
-			Object *value = holder ? ECSProgram::get_member(holder, shared.member)->get_validated_object() : nullptr;
-			const int *row = value ? rows.getptr(value->get_instance_id()) : nullptr;
-			if (row) {
-				_expose(*row);
-			}
-		}
-	}
-	if (references_changed) {
-		_stop_with("An object now refers to a different object than the others.");
-		_enable_pending();
-	} else if (redone_in_a_row >= 10) {
+	if (active && redone_in_a_row >= 10) {
 		_stop_with("Every step had to be done again, because " + redone_reason);
-		_enable_pending();
+	}
+	if (!active) {
+		_enable_pending(); // This step is already done.
 	}
 }
 
@@ -583,14 +633,8 @@ void ECSScriptBatch::step(double p_delta) {
 	};
 	usec_objects = usec_script = usec_redo = 0;
 
-	// Other scripts may have changed the objects they can reach.
-	String error;
-	for (int row : exposed) {
-		_pull(row);
-		if (_references_changed(row)) {
-			error = "An object now refers to a different object than the others.";
-		}
-	}
+	// Other scripts may have changed the objects that they used.
+	String error = _take_back();
 	for (const ECSReference &reference : code.references) {
 		Object *holder = ObjectDB::get_instance(reference.holder);
 		Object *value = holder ? ECSProgram::get_member(holder, reference.member)->get_validated_object() : nullptr;
@@ -627,17 +671,10 @@ void ECSScriptBatch::step(double p_delta) {
 	}
 	redone_in_a_row = 0;
 
-	LocalVector<int> new_exposed;
-	if (!code.program.end_step(objects, new_exposed, error)) {
+	if (!code.program.end_step(objects, error)) {
 		_stop_with(error);
 		_enable_pending();
 		return;
-	}
-	for (int row : new_exposed) {
-		_expose(row);
-	}
-	for (int row : exposed) {
-		_push(row);
 	}
 	lap(usec_objects);
 }
@@ -649,7 +686,7 @@ void ECSScriptBatch::_before_frame() {
 		return;
 	}
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
-	for (int row : exposed) {
+	for (int row : handed_over) {
 		_pull(row);
 	}
 	const Node3D *parent = Object::cast_to<Node3D>(static_cast<Node3D *>(objects[0])->get_parent());
@@ -674,7 +711,7 @@ void ECSScriptBatch::_draw_all() {
 	const float *rx = code.columns[rotation.columns[0]].ptr<float>();
 	const float *ry = code.columns[rotation.columns[1]].ptr<float>();
 	const float *rz = code.columns[rotation.columns[2]].ptr<float>();
-	const EulerOrder order = static_cast<Node3D *>(objects[0])->get_rotation_order();
+	const EulerOrder order = rotation_order;
 
 	Vector<float> shared;
 	for (Drawing &drawing : drawings) {
@@ -770,7 +807,7 @@ Dictionary ECSScriptBatch::get_timings() const {
 	result["script"] = usec_script / 1000.0;
 	result["redo"] = usec_redo / 1000.0;
 	result["drawing"] = usec_drawing / 1000.0;
-	result["exposed_objects"] = exposed.size();
+	result["used_outside"] = used_outside;
 	result["redone_steps"] = redone_steps;
 	return result;
 }
@@ -779,7 +816,6 @@ void ECSScriptBatch::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_batch_mesh", "mesh", "batch_mesh", "parameter"), &ECSScriptBatch::set_batch_mesh);
 	ClassDB::bind_method(D_METHOD("take_over", "nodes"), &ECSScriptBatch::take_over);
 	ClassDB::bind_method(D_METHOD("release"), &ECSScriptBatch::release);
-	ClassDB::bind_method(D_METHOD("sync_to_nodes"), &ECSScriptBatch::sync_to_nodes);
 	ClassDB::bind_method(D_METHOD("step", "delta"), &ECSScriptBatch::step);
 	ClassDB::bind_method(D_METHOD("is_active"), &ECSScriptBatch::is_active);
 	ClassDB::bind_method(D_METHOD("has_pending"), &ECSScriptBatch::has_pending);

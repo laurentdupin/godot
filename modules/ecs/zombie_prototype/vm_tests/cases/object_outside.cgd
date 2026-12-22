@@ -1,0 +1,42 @@
+extends Node3D;
+class_name CaseObjectOutside;
+// Changes all its values in every step. The other functions are for code outside of the batch.
+signal pinged(float amount);
+CaseSharedNone shared;
+float speed = 1.0;
+int steps = 0;
+float value = 1.0;
+bool fixed_delta = false;
+int ticks = 0;
+Callable stored;
+
+void _process(float delta) {
+    steps += 1;
+    value += 0.5;
+    if (!fixed_delta) {
+        position += Vector3(speed * delta, 0.0, value * 0.01);
+        rotation.y += delta * 0.5;
+    }
+}
+
+void _physics_process(float _delta) {
+    ticks += 1;
+    position.y += 0.25;
+}
+
+void prepare() {
+    stored = [] () -> Array { value += 1.0; return [steps, value, position]; };
+    pinged.connect(_on_pinged);
+    value = 1.0;
+    set_physics_process(fixed_delta);
+}
+
+void _on_pinged(float amount) { value += amount + steps; }
+
+float bump(float amount) {
+    value = value * 2.0 + amount;
+    position.y += 0.5;
+    return value + position.x;
+}
+
+String describe() { return str(steps) + " " + str(bump(1.0)) + " " + str(global_position); }

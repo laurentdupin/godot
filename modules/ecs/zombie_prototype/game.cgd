@@ -93,7 +93,6 @@ void _show_zombies(PackedFloat32Array state) {
 
 void switch_version() {
     kills_before = kills();
-    batch.sync_to_nodes();
     PackedFloat32Array state = version == PACKED ? packed_zombies.save_state() : horde.save_state();
     version = (version + 1) % NAMES.size();
     horde.kills = 0;
