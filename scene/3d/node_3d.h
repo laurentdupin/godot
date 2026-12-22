@@ -89,6 +89,9 @@ private:
 		DIRTY_LOCAL_TRANSFORM = 2,
 		DIRTY_GLOBAL_TRANSFORM = 4,
 		DIRTY_GLOBAL_INTERPOLATED_TRANSFORM = 8,
+		// Only used while thread groups run, see `_begin_update()`.
+		DIRTY_CHANGED_AGAIN = 16,
+		DIRTY_BEING_UPDATED = 32,
 	};
 
 	struct ClientPhysicsInterpolationData {
@@ -203,6 +206,12 @@ private:
 	void _replace_dirty_mask(uint32_t p_mask) const;
 	void _set_dirty_bits(uint32_t p_bits) const;
 	void _clear_dirty_bits(uint32_t p_bits) const;
+
+	bool _begin_update(uint32_t p_bits) const;
+	void _end_update(uint32_t p_bits) const;
+	Transform3D _get_transform_in_thread() const;
+	Transform3D _get_global_transform_in_thread() const;
+	void _get_rotation_and_scale_in_thread(Vector3 &r_rotation, Vector3 &r_scale) const;
 
 	void _update_gizmos();
 	void _notify_dirty();

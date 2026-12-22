@@ -739,6 +739,13 @@ public:
 
 	_FORCE_INLINE_ static bool is_group_processing() { return current_process_thread_group; }
 
+	/// For a caller in a thread group: whether no other thread can be changing this node now.
+	/// The main thread waits while thread groups run.
+	_FORCE_INLINE_ bool is_unchanged_by_other_threads() const {
+		const Node *owner = data.process_thread_group_owner;
+		return !owner || owner == current_process_thread_group || owner->data.process_thread_group != PROCESS_THREAD_GROUP_SUB_THREAD;
+	}
+
 	void set_process_thread_messages(BitField<ProcessThreadMessages> p_flags);
 	BitField<ProcessThreadMessages> get_process_thread_messages() const;
 

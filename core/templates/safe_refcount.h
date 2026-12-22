@@ -134,6 +134,12 @@ public:
 		}
 	}
 
+	// Stores `p_desired` if the value still is `r_expected`, which otherwise gets the current value.
+	// May fail without a reason, so use it in a loop.
+	_ALWAYS_INLINE_ bool compare_exchange(T &r_expected, T p_desired) {
+		return value.compare_exchange_weak(r_expected, p_desired, std::memory_order_acq_rel, std::memory_order_acquire);
+	}
+
 	_ALWAYS_INLINE_ T conditional_increment() {
 		T c = value.load(std::memory_order_acquire);
 		while (true) {

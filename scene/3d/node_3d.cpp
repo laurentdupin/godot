@@ -91,10 +91,7 @@ void Node3D::_notify_dirty() {
 
 void Node3D::_update_local_transform() const {
 	// This function is called when the local transform (data.local_transform) is dirty and the right value is contained in the Euler rotation and scale.
-	// Nodes of several thread groups may get here at once. They all store the same finished value; working on it in place would rotate it twice.
-	Basis basis;
-	basis.set_euler_scale(data.euler_rotation, data.scale, data.euler_rotation_order);
-	data.local_transform.basis = basis;
+	data.local_transform.basis.set_euler_scale(data.euler_rotation, data.scale, data.euler_rotation_order);
 	_clear_dirty_bits(DIRTY_LOCAL_TRANSFORM);
 }
 
@@ -104,6 +101,89 @@ void Node3D::_update_rotation_and_scale() const {
 	data.scale = data.local_transform.basis.get_scale();
 	data.euler_rotation = data.local_transform.basis.get_euler_normalized(data.euler_rotation_order);
 	_clear_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE);
+}
+
+/* Reading a transform from thread groups.
+ *
+ * Several threads may read the same node while its transform is dirty from
+ * previous work. Each of them computes the value for itself and never waits. At
+ * most one of them also stores it: the one that sets `DIRTY_BEING_UPDATED`. The
+ * others do not touch the stored value as long as it is marked as dirty, and the
+ * mark is only removed after the value was written.
+ *
+ * If something changes in the meantime, `DIRTY_CHANGED_AGAIN` is set, and the
+ * value stays dirty. Nodes of another running thread group are only read, because
+ * that group may be changing them.
+ */
+
+bool Node3D::_begin_update(uint32_t p_bits) const {
+	if (!is_unchanged_by_other_threads()) {
+		return false;
+	}
+	uint32_t mask = data.dirty.mt.get();
+	while ((mask & p_bits) && !(mask & DIRTY_BEING_UPDATED)) {
+		if (data.dirty.mt.compare_exchange(mask, (mask | DIRTY_BEING_UPDATED) & ~uint32_t(DIRTY_CHANGED_AGAIN))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void Node3D::_end_update(uint32_t p_bits) const {
+	uint32_t mask = data.dirty.mt.get();
+	uint32_t next;
+	do {
+		next = mask & ~uint32_t(DIRTY_BEING_UPDATED);
+		if (!(mask & DIRTY_CHANGED_AGAIN)) {
+			next &= ~p_bits;
+		}
+	} while (!data.dirty.mt.compare_exchange(mask, next));
+}
+
+Transform3D Node3D::_get_transform_in_thread() const {
+	const bool store = _begin_update(DIRTY_LOCAL_TRANSFORM);
+	Basis basis;
+	basis.set_euler_scale(data.euler_rotation, data.scale, data.euler_rotation_order);
+	if (store) {
+		data.local_transform.basis = basis;
+		_end_update(DIRTY_LOCAL_TRANSFORM);
+	}
+	return Transform3D(basis, data.local_transform.origin);
+}
+
+Transform3D Node3D::_get_global_transform_in_thread() const {
+	const bool store = _begin_update(DIRTY_GLOBAL_TRANSFORM);
+	const uint32_t dirty_local = data.dirty.mt.get() & DIRTY_LOCAL_TRANSFORM;
+	Transform3D local;
+	if (dirty_local) {
+		local.basis.set_euler_scale(data.euler_rotation, data.scale, data.euler_rotation_order);
+		local.origin = data.local_transform.origin;
+	} else {
+		local = data.local_transform;
+	}
+	Transform3D global = data.parent && !data.top_level ? data.parent->get_global_transform() * local : local;
+	if (data.disable_scale) {
+		global.basis.orthonormalize();
+	}
+	if (store) {
+		if (dirty_local) {
+			data.local_transform.basis = local.basis;
+		}
+		data.global_transform = global;
+		_end_update(DIRTY_GLOBAL_TRANSFORM | dirty_local);
+	}
+	return global;
+}
+
+void Node3D::_get_rotation_and_scale_in_thread(Vector3 &r_rotation, Vector3 &r_scale) const {
+	const bool store = _begin_update(DIRTY_EULER_ROTATION_AND_SCALE);
+	r_scale = data.local_transform.basis.get_scale();
+	r_rotation = data.local_transform.basis.get_euler_normalized(data.euler_rotation_order);
+	if (store) {
+		data.scale = r_scale;
+		data.euler_rotation = r_rotation;
+		_end_update(DIRTY_EULER_ROTATION_AND_SCALE);
+	}
 }
 
 void Node3D::_propagate_transform_changed_deferred() {
@@ -116,6 +196,9 @@ void Node3D::_propagate_transform_changed(Node3D *p_origin) {
 	if (!is_inside_tree()) {
 		return;
 	}
+
+	// Before the children: a thread that updates one of them must not use the old value of this node.
+	_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM | DIRTY_GLOBAL_INTERPOLATED_TRANSFORM);
 
 	for (uint32_t n = 0; n < data.node3d_children.size(); n++) {
 		Node3D *s = data.node3d_children[n];
@@ -139,7 +222,6 @@ void Node3D::_propagate_transform_changed(Node3D *p_origin) {
 			callable_mp(this, &Node3D::_propagate_transform_changed_deferred).call_deferred();
 		}
 	}
-	_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM | DIRTY_GLOBAL_INTERPOLATED_TRANSFORM);
 }
 
 void Node3D::_notification(int p_what) {
@@ -435,7 +517,9 @@ Transform3D Node3D::get_transform() const {
 	ERR_READ_THREAD_GUARD_V(Transform3D());
 	_use_local();
 	if (_test_dirty_bits(DIRTY_LOCAL_TRANSFORM)) {
-		// This update can happen if needed over multiple threads.
+		if (is_group_processing()) {
+			return _get_transform_in_thread();
+		}
 		_update_local_transform();
 	}
 
@@ -655,15 +739,13 @@ Transform3D Node3D::get_global_transform() const {
 	ERR_FAIL_COND_V(!is_inside_tree(), Transform3D());
 	data.external.use();
 
-	/* Due to how threads work at scene level, while this global transform won't be able to be changed from outside a thread,
-	 * it is possible that multiple threads can access it while it's dirty from previous work. Due to this, we must ensure that
-	 * the dirty/update process is thread safe by utilizing atomic copies.
-	 */
-
 	uint32_t dirty = _read_dirty_mask();
 	if (dirty & DIRTY_GLOBAL_TRANSFORM) {
+		if (is_group_processing()) {
+			return _get_global_transform_in_thread();
+		}
 		if (dirty & DIRTY_LOCAL_TRANSFORM) {
-			_update_local_transform(); // Update local transform atomically.
+			_update_local_transform();
 		}
 
 		Transform3D new_global;
@@ -855,6 +937,12 @@ Vector3 Node3D::get_rotation() const {
 	ERR_READ_THREAD_GUARD_V(Vector3());
 	_use_local();
 	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
+		if (is_group_processing()) {
+			Vector3 rotation;
+			Vector3 scale;
+			_get_rotation_and_scale_in_thread(rotation, scale);
+			return rotation;
+		}
 		_update_rotation_and_scale();
 	}
 
@@ -871,6 +959,12 @@ Vector3 Node3D::get_scale() const {
 	ERR_READ_THREAD_GUARD_V(Vector3());
 	_use_local();
 	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
+		if (is_group_processing()) {
+			Vector3 rotation;
+			Vector3 scale;
+			_get_rotation_and_scale_in_thread(rotation, scale);
+			return scale;
+		}
 		_update_rotation_and_scale();
 	}
 
@@ -993,7 +1087,10 @@ Vector<Ref<Node3DGizmo>> Node3D::get_gizmos() const {
 
 void Node3D::_replace_dirty_mask(uint32_t p_mask) const {
 	if (is_group_processing()) {
-		data.dirty.mt.set(p_mask);
+		// Something is always marked as dirty after this, but the mark must not be missing until then.
+		uint32_t mask = data.dirty.mt.get();
+		while (!data.dirty.mt.compare_exchange(mask, p_mask | DIRTY_GLOBAL_TRANSFORM | DIRTY_CHANGED_AGAIN | (mask & DIRTY_BEING_UPDATED))) {
+		}
 	} else {
 		data.dirty.st = p_mask;
 	}
@@ -1001,7 +1098,7 @@ void Node3D::_replace_dirty_mask(uint32_t p_mask) const {
 
 void Node3D::_set_dirty_bits(uint32_t p_bits) const {
 	if (is_group_processing()) {
-		data.dirty.mt.bit_or(p_bits);
+		data.dirty.mt.bit_or(p_bits | DIRTY_CHANGED_AGAIN);
 	} else {
 		data.dirty.st |= p_bits;
 	}
