@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 9)
+# ECS scenes in Godot: draft plan (revision 10)
 
 Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 9 adds a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 10 adds a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -130,7 +130,31 @@ The scripts of the DeepDesktop application were scanned without running it: 136 
 
 DeepDesktop is therefore a test of *compatibility*: it should run unchanged and not slower. It cannot show whether ECS scenes are worth building. That needs a game with many active objects.
 
-### 2.6 What follows
+### 2.6 A test game: thousands of zombies
+
+`modules/ecs/zombie_prototype` is a small game in which every zombie follows the player, keeps apart from the others and carries an HTML health bar. It has the zombies twice: as nodes with an ordinary script, and as packed data with a hand-written C loop on one core. The second stands in for an ECS scene. Both end in nearly the same places: after 600 equal steps, 99% of 5,000 zombies are within 4 mm.
+
+Median time of the whole frame, drawing included, 1600 x 900, without vertical sync:
+
+| Zombies | Normal scripts | Packed data | Packed loop alone |
+|---:|---:|---:|---:|
+| 1,000 | 2.8 ms | 1.8 ms | 0.02 ms |
+| 5,000 | 12.2 ms | 1.8 ms | 0.05 ms |
+| 10,000 | 39.6 ms | 1.8 ms | 0.10 ms |
+| 20,000 | 80.3 ms | 1.8 ms | 0.26 ms |
+| 50,000 | not measured | 2.2 ms | 0.92 ms |
+
+With zombies standing still and their scripts off, the node version also takes 1.8 ms. Its cost is running the scripts and moving the nodes, not drawing.
+
+**Limits.** One run on one PC. The packed version is C and MultiMesh, so it shows what is possible, not what the batch VM of 5.2 will reach.
+
+**What it teaches**
+
+- **"The closest one" is not covered by the rules of section 4.** Every zombie calls `horde.moved(self, distance)`, which keeps the smallest distance. As a recorded call this means 5,000 calls on one thread. The compiler must recognise *smallest*, *largest* and *count* like it does sums, or the engine must offer them as functions.
+- **Drawing one HTML page many times works** (8.3). A page holds a bar for each value from 0 to 100, and each zombie shows one. It fits values with few variants, not free text such as names.
+- One value per node for a shader (`instance uniform`) stops at 4,096 objects with Godot's default settings. An ECS scene must not depend on it.
+
+### 2.7 What follows
 
 - **Layout and batch execution come first, parallelism second.** Even one core gains a lot, which matters on Quest.
 - Handing results to the engine then becomes the bottleneck: about 0.12 µs per separate render instance, on one thread.
@@ -574,7 +598,7 @@ The sizes are estimates from reading the code.
 
 | # | Content | Done when |
 |---|---|---|
-| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. It also lists which engine functions the projects call and how often, and how many objects share each script. DeepDesktop has a first rough scan (2.5). A game with many active objects is still needed. **If most code of that game is in the "neither" group, the design changes before anything is built** |
+| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. It also lists which engine functions the projects call and how often, and how many objects share each script. DeepDesktop has a first rough scan (2.5). The zombie game (2.6) is the second subject. **If most code of that game is in the "neither" group, the design changes before anything is built** |
 | **M1** | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
 | **M2** | Tables, rules 1 to 5, ordering, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
@@ -627,7 +651,7 @@ A faster VM alone would help normal scenes, but the test in 2.4 shows it needs p
 
 ## 15. Decision for the owner
 
-- Which game with many active objects should M0 analyse? DeepDesktop has too few to judge the benefit (2.5).
+- Is the zombie game (2.6) enough as the test for the go or no-go decision, or should a real game be added?
 
 ---
 

@@ -1,0 +1,134 @@
+extends Node3D;
+class_name Horde;
+
+// Shared by all zombies: the crowd map that keeps them apart, the closest
+// zombie, and spawning.
+
+const float HALF = 120.0;        // The arena is 240 x 240 metres.
+const float CELL = 1.25;
+const int SIDE = 192;
+const float PUSH = 4.0;
+const float BITE_DAMAGE = 6.0;   // Per second, for each zombie touching the player.
+const float GUN_DAMAGE = 450.0;  // Per second, to the closest zombie.
+const float SPAWN_DISTANCE = 45.0;
+
+Player player;
+Mesh zombie_mesh;
+Mesh bar_mesh;
+
+int kills = 0;
+Zombie closest;
+float closest_distance = INF;
+
+Zombie _new_closest;
+float _new_distance = INF;
+
+// Number of zombies in each cell and the sum of their positions. Zombies read
+// the finished map of the last frame while the next one is being filled.
+PackedInt32Array _count;
+PackedVector2Array _sum;
+PackedInt32Array _new_count;
+PackedVector2Array _new_sum;
+
+void _ready() {
+    process_priority = -10;  // Before the zombies.
+    _count.resize(SIDE * SIDE);
+    _sum.resize(SIDE * SIDE);
+    _new_count.resize(SIDE * SIDE);
+    _new_sum.resize(SIDE * SIDE);
+}
+
+void _process(float delta) {
+    closest = _new_closest;
+    closest_distance = _new_distance;
+    _new_closest = null;
+    _new_distance = INF;
+
+    _count = _new_count.duplicate();
+    _sum = _new_sum.duplicate();
+    _new_count.fill(0);
+    _new_sum.fill(Vector2.ZERO);
+
+    if (closest != null && player.is_alive()) {
+        closest.take_damage(GUN_DAMAGE * delta);
+    }
+}
+
+int cell_of(Vector3 at) {
+    int x = clampi(int((at.x + HALF) / CELL), 0, SIDE - 1);
+    int z = clampi(int((at.z + HALF) / CELL), 0, SIDE - 1);
+    return z * SIDE + x;
+}
+
+// Away from the middle of the group standing in the same cell.
+Vector3 push_away(Vector3 at) {
+    int cell = cell_of(at);
+    int count = _count[cell];
+    if (count < 2) {
+        return Vector3.ZERO;
+    }
+    Vector2 middle = _sum[cell] / count;
+    return Vector3(at.x - middle.x, 0.0, at.z - middle.y) * PUSH * minf(count, 4.0);
+}
+
+void moved(Zombie zombie, float distance) {
+    int cell = cell_of(zombie.position);
+    _new_count[cell] += 1;
+    _new_sum[cell] += Vector2(zombie.position.x, zombie.position.z);
+    if (distance < _new_distance) {
+        _new_distance = distance;
+        _new_closest = zombie;
+    }
+}
+
+Vector3 random_position() {
+    while (true) {
+        Vector3 at = Vector3(randf_range(-HALF, HALF), 0.0, randf_range(-HALF, HALF));
+        if (at.distance_to(player.position) > SPAWN_DISTANCE) {
+            return at;
+        }
+    }
+    return Vector3.ZERO;
+}
+
+// state holds x, z, speed and health for each zombie.
+void load_state(PackedFloat32Array state) {
+    clear();
+    for (int i = 0; i < state.size(); i += 4) {
+        Zombie zombie = Zombie.new();
+        zombie.mesh = zombie_mesh;
+        zombie.player = player;
+        zombie.horde = self;
+        zombie.position = Vector3(state[i], 0.0, state[i + 1]);
+        zombie.speed = state[i + 2];
+        zombie.health = state[i + 3];
+
+        zombie.bar = MeshInstance3D.new();
+        zombie.bar.mesh = bar_mesh;
+        zombie.bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;
+        zombie.add_child(zombie.bar);
+        add_child(zombie);
+        zombie.show_health();
+    }
+}
+
+PackedFloat32Array save_state() {
+    PackedFloat32Array state = PackedFloat32Array();
+    for (Zombie zombie : get_children()) {
+        state.append_array([zombie.position.x, zombie.position.z, zombie.speed, zombie.health]);
+    }
+    return state;
+}
+
+void clear() {
+    for (Node child : get_children()) {
+        remove_child(child);
+        child.queue_free();
+    }
+    closest = null;
+    _new_closest = null;
+    closest_distance = INF;
+    _new_distance = INF;
+    _new_count.fill(0);
+    _new_sum.fill(Vector2.ZERO);
+}

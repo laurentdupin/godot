@@ -1,0 +1,19 @@
+config_version=5
+
+[application]
+
+config/name="Zombie Escape"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="disabled"
+window/vsync/vsync_mode=1
+
+[rendering]
+
+; One health value per zombie uses this buffer. The default stops at 4,096 zombies.
+limits/global_shader_variables/buffer_size=1048576

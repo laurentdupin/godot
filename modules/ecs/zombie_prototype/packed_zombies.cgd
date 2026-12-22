@@ -1,0 +1,195 @@
+extends Node3D;
+class_name PackedZombies;
+
+// The same zombies as zombie.cgd, packed by hand: values side by side in memory,
+// one loop on one core, and one hand-over to the renderer.
+// This is what an ECS scene would have to prepare from zombie.cgd by itself.
+// Nobody should have to write this file. It exists only for the comparison.
+
+native {
+    #include <math.h>
+    #include <stdint.h>
+    #include <stdlib.h>
+    #include <string.h>
+
+    #define HALF 120.0f
+    #define CELL 1.25f
+    #define SIDE 192
+    #define MAX_ZOMBIES 100000
+
+    static float px[MAX_ZOMBIES], pz[MAX_ZOMBIES], speed_[MAX_ZOMBIES], health_[MAX_ZOMBIES];
+    static float dir_x[MAX_ZOMBIES], dir_z[MAX_ZOMBIES];
+    static int count_, closest_ = -1, kills_;
+    static float closest_distance_ = INFINITY;
+    static int32_t cell_count[SIDE * SIDE], new_count[SIDE * SIDE];
+    static float sum_x[SIDE * SIDE], sum_z[SIDE * SIDE], new_x[SIDE * SIDE], new_z[SIDE * SIDE];
+    static uint32_t seed = 2463534242u;
+
+    static float random_place(void) {
+        seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+        return ((float)(seed >> 8) / 16777216.0f * 2.0f - 1.0f) * HALF;
+    }
+
+    static int cell_of(float x, float z) {
+        int cx = (int)((x + HALF) / CELL), cz = (int)((z + HALF) / CELL);
+        cx = cx < 0 ? 0 : cx >= SIDE ? SIDE - 1 : cx;
+        cz = cz < 0 ? 0 : cz >= SIDE ? SIDE - 1 : cz;
+        return cz * SIDE + cx;
+    }
+}
+
+static native void load_native(PackedFloat32Array state) {
+    count_ = (int)(state.size / 4);
+    if (count_ > MAX_ZOMBIES) { count_ = MAX_ZOMBIES; }
+    for (int i = 0; i < count_; i++) {
+        px[i] = state.data[i * 4]; pz[i] = state.data[i * 4 + 1];
+        speed_[i] = state.data[i * 4 + 2]; health_[i] = state.data[i * 4 + 3];
+        dir_x[i] = 0.0f; dir_z[i] = 1.0f;
+    }
+    closest_ = -1; closest_distance_ = INFINITY; kills_ = 0;
+    memset(new_count, 0, sizeof(new_count)); memset(new_x, 0, sizeof(new_x)); memset(new_z, 0, sizeof(new_z));
+}
+
+static native PackedFloat32Array save_native() {
+    float *out = cgd_out_alloc(cgd_out, (int64_t)count_ * 4);
+    if (!out) { return; }
+    for (int i = 0; i < count_; i++) {
+        out[i * 4] = px[i]; out[i * 4 + 1] = pz[i]; out[i * 4 + 2] = speed_[i]; out[i * 4 + 3] = health_[i];
+    }
+}
+
+// Returns: zombies touching the player, closest zombie's x, z and distance, kills.
+static native PackedFloat32Array step_native(float delta, float player_x, float player_z, float gun_damage, float push, float spawn_distance) {
+    const float dt = (float)delta, tx = (float)player_x, tz = (float)player_z;
+    float *out = cgd_out_alloc(cgd_out, 5);
+    if (!out) { return; }
+
+    out[1] = 0.0f; out[2] = 0.0f; out[3] = INFINITY;
+    if (closest_ >= 0) {
+        out[1] = px[closest_]; out[2] = pz[closest_]; out[3] = closest_distance_;
+        health_[closest_] -= (float)gun_damage * dt;
+        if (health_[closest_] <= 0.0f) {
+            float x, z;
+            do { x = random_place(); z = random_place(); } while ((x - tx) * (x - tx) + (z - tz) * (z - tz) < spawn_distance * spawn_distance);
+            px[closest_] = x; pz[closest_] = z; health_[closest_] = 100.0f;
+            kills_++;
+        }
+    }
+
+    memcpy(cell_count, new_count, sizeof(cell_count)); memcpy(sum_x, new_x, sizeof(sum_x)); memcpy(sum_z, new_z, sizeof(sum_z));
+    memset(new_count, 0, sizeof(new_count)); memset(new_x, 0, sizeof(new_x)); memset(new_z, 0, sizeof(new_z));
+
+    int touching = 0, best = -1;
+    float best_distance = INFINITY;
+    for (int i = 0; i < count_; i++) {
+        float x = px[i], z = pz[i];
+        const float to_x = tx - x, to_z = tz - z;
+        const float distance = sqrtf(to_x * to_x + to_z * to_z);
+        const float nx = distance > 0.01f ? to_x / distance : 0.0f, nz = distance > 0.01f ? to_z / distance : 0.0f;
+        if (distance > 1.0f) {
+            x += nx * speed_[i] * dt; z += nz * speed_[i] * dt;
+            dir_x[i] = nx; dir_z[i] = nz;
+        }
+        int cell = cell_of(x, z);
+        const int crowd = cell_count[cell];
+        if (crowd >= 2) {
+            const float strength = (float)push * (crowd < 4 ? (float)crowd : 4.0f) * dt;
+            const float ax = (x - sum_x[cell] / crowd) * strength, az = (z - sum_z[cell] / crowd) * strength;
+            x += ax; z += az;
+            cell = cell_of(x, z);
+        }
+        px[i] = x; pz[i] = z;
+        new_count[cell]++; new_x[cell] += x; new_z[cell] += z;
+        touching += distance < 1.3f;
+        if (distance < best_distance) { best_distance = distance; best = i; }
+    }
+    closest_ = best; closest_distance_ = best_distance;
+    out[0] = (float)touching; out[4] = (float)kills_;
+}
+
+// A 3 x 4 transform and four custom values for each zombie, as MultiMesh wants them.
+static native PackedFloat32Array instances_native() {
+    float *out = cgd_out_alloc(cgd_out, (int64_t)count_ * 16);
+    if (!out) { return; }
+    for (int i = 0; i < count_; i++, out += 16) {
+        const float s = dir_x[i], c = dir_z[i];
+        out[0] = c; out[1] = 0; out[2] = s; out[3] = px[i];
+        out[4] = 0; out[5] = 1; out[6] = 0; out[7] = 0;
+        out[8] = -s; out[9] = 0; out[10] = c; out[11] = pz[i];
+        out[12] = health_[i]; out[13] = 0; out[14] = 0; out[15] = 0;
+    }
+}
+
+Player player;
+Mesh zombie_mesh;
+Mesh bar_mesh;
+
+int kills = 0;
+Vector3 closest_position;
+float closest_distance = INF;
+float step_ms = 0.0;
+
+MultiMesh _zombies;
+MultiMesh _bars;
+
+void _ready() {
+    process_priority = -10;
+    _zombies = _new_batch(GeometryInstance3D.SHADOW_CASTING_SETTING_ON);
+    _bars = _new_batch(GeometryInstance3D.SHADOW_CASTING_SETTING_OFF);
+    set_process(false);
+}
+
+MultiMesh _new_batch(GeometryInstance3D.ShadowCastingSetting shadows) {
+    MultiMesh batch = MultiMesh.new();
+    batch.transform_format = MultiMesh.TRANSFORM_3D;
+    batch.use_custom_data = true;
+    batch.custom_aabb = AABB(Vector3(-Horde.HALF - 5.0, 0, -Horde.HALF - 5.0), Vector3(Horde.HALF * 2.0 + 10.0, 4, Horde.HALF * 2.0 + 10.0));
+    MultiMeshInstance3D instance = MultiMeshInstance3D.new();
+    instance.multimesh = batch;
+    instance.cast_shadow = shadows;
+    add_child(instance);
+    return batch;
+}
+
+void load_state(PackedFloat32Array state) {
+    _zombies.mesh = zombie_mesh;
+    _bars.mesh = bar_mesh;
+    load_native(state);
+    _zombies.instance_count = state.size() / 4;
+    _bars.instance_count = state.size() / 4;
+    kills = 0;
+    closest_distance = INF;
+    _show();
+    set_process(true);
+}
+
+PackedFloat32Array save_state() {
+    return save_native();
+}
+
+void clear() {
+    set_process(false);
+    _zombies.instance_count = 0;
+    _bars.instance_count = 0;
+    closest_distance = INF;
+}
+
+void _process(float delta) {
+    int start = Time.get_ticks_usec();
+    PackedFloat32Array result = step_native(delta, player.position.x, player.position.z,
+        player.is_alive() ? Horde.GUN_DAMAGE : 0.0, Horde.PUSH, Horde.SPAWN_DISTANCE);
+    step_ms = (Time.get_ticks_usec() - start) / 1000.0;
+    closest_position = Vector3(result[1], 0.0, result[2]);
+    closest_distance = result[3];
+    kills = int(result[4]);
+    if (result[0] > 0.0) {
+        player.take_damage(result[0] * Horde.BITE_DAMAGE * delta);
+    }
+    _show();
+}
+
+void _show() {
+    PackedFloat32Array instances = instances_native();
+    _zombies.buffer = instances;
+    _bars.buffer = instances;
+}

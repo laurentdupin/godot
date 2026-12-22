@@ -1,0 +1,52 @@
+extends Node3D;
+class_name Player;
+
+signal died;
+
+@export float speed = 9.0;
+float health = 100.0;
+
+// Set by the test run to play without a keyboard.
+Vector2 test_move = Vector2.ZERO;
+
+void _ready() {
+    process_priority = -20;  // Before the horde and the zombies.
+}
+
+void _process(float delta) {
+    if (!is_alive()) {
+        return;
+    }
+    Vector2 move = test_move;
+    if (move == Vector2.ZERO) {
+        move = Vector2(
+            float(key(KEY_D) || key(KEY_RIGHT)) - float(key(KEY_A) || key(KEY_LEFT)),
+            float(key(KEY_S) || key(KEY_DOWN)) - float(key(KEY_W) || key(KEY_UP))).normalized();
+    }
+    position += Vector3(move.x, 0.0, move.y) * speed * delta;
+    position.x = clampf(position.x, -Horde.HALF, Horde.HALF);
+    position.z = clampf(position.z, -Horde.HALF, Horde.HALF);
+    if (move != Vector2.ZERO) {
+        rotation.y = atan2(move.x, move.y);
+    }
+}
+
+// Physical keys, so that WASD is in the same place on every keyboard.
+bool key(Key code) {
+    return Input.is_physical_key_pressed(code);
+}
+
+bool is_alive() {
+    return health > 0.0;
+}
+
+void take_damage(float amount) {
+    if (!is_alive()) {
+        return;
+    }
+    health -= amount;
+    if (health <= 0.0) {
+        health = 0.0;
+        died.emit();
+    }
+}

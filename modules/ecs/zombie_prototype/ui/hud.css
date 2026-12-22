@@ -1,0 +1,14 @@
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; font-family: sans-serif; color: #f2f5f7; }
+.panel { position: absolute; top: 20px; width: 270px; padding: 14px 18px; background: rgba(12, 16, 22, 0.86); border: 1px solid #3b4654; border-radius: 10px; }
+#stats { left: 20px; }
+#speed { right: 20px; }
+.title { font-size: 17px; font-weight: bold; margin-bottom: 10px; color: #a6ef7d; }
+.row { display: flex; justify-content: space-between; font-size: 16px; line-height: 25px; }
+.name { color: #9fadbb; }
+.number { font-weight: bold; }
+.track { position: relative; height: 22px; margin-bottom: 8px; background: #2a2f38; border-radius: 5px; overflow: hidden; }
+.health-fill { position: absolute; left: 0; top: 0; height: 22px; width: 100%; background: linear-gradient(#ff7a6b, #c01f1f); }
+.health-text { position: absolute; left: 0; top: 0; width: 100%; line-height: 22px; text-align: center; font-size: 14px; font-weight: bold; }
+#help { position: absolute; left: 20px; bottom: 18px; padding: 8px 16px; font-size: 15px; color: #d5dde4; background: rgba(12, 16, 22, 0.86); border: 1px solid #3b4654; border-radius: 10px; }
+#message { position: absolute; left: 0; top: 34%; width: 100%; text-align: center; font-size: 54px; font-weight: bold; }
+.hidden { display: none; }

@@ -1,0 +1,43 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game.cgd" id="1"]
+[ext_resource type="Script" path="res://horde.cgd" id="2"]
+[ext_resource type="Script" path="res://player.cgd" id="3"]
+[ext_resource type="Script" path="res://packed_zombies.cgd" id="4"]
+[ext_resource type="Script" path="res://health_bars.cgd" id="5"]
+
+[node name="Game" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766, -0.492, 0.413, 0, 0.643, 0.766, -0.643, -0.587, 0.492, 0, 30, 0)
+light_energy = 1.1
+shadow_enabled = true
+directional_shadow_mode = 0
+directional_shadow_max_distance = 80.0
+
+[node name="Player" type="Node3D" parent="."]
+script = ExtResource("3")
+
+[node name="HealthBars" type="HTMLRenderTarget" parent="."]
+script = ExtResource("5")
+
+[node name="Horde" type="Node3D" parent="."]
+script = ExtResource("2")
+
+[node name="PackedZombies" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Camera" type="Camera3D" parent="."]
+fov = 55.0
+far = 260.0
+current = true
+
+[node name="Hud" type="HTMLView" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+input_enabled = false
+html_file = "res://ui/hud.html"
+css_files = PackedStringArray("res://ui/hud.css")

@@ -1,0 +1,7 @@
+html, body { margin: 0; padding: 0; background: transparent; }
+.bar { position: absolute; width: 92px; height: 16px; margin: 0; border: 2px solid #0b0f14; background: #2a2f38; overflow: hidden; }
+.fill { position: absolute; left: 0; top: 0; height: 16px; }
+.good .fill { background: linear-gradient(#8df06a, #2f9e2b); }
+.hurt .fill { background: linear-gradient(#ffd95a, #d98a12); }
+.weak .fill { background: linear-gradient(#ff7a6b, #c01f1f); }
+.value { position: absolute; left: 0; top: 0; width: 92px; height: 16px; line-height: 16px; text-align: center; font-family: sans-serif; font-size: 14px; font-weight: bold; color: #ffffff; }

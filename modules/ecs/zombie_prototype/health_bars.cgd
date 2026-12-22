@@ -1,0 +1,24 @@
+extends HTMLRenderTarget;
+class_name HealthBars;
+
+// Every health bar is drawn by HTML and CSS (ui/health_bar.css). The page holds
+// one bar for each value from 0 to 100, and each zombie shows the one it needs.
+// So the page does not change while playing, however many zombies there are.
+
+const int COLUMNS = 8;
+const int ROWS = 13;
+const Vector2i BAR = Vector2i(96, 20);
+
+void _ready() {
+    size = Vector2i(COLUMNS * BAR.x, ROWS * BAR.y);
+    String page = "";
+    for (int value = 0; value <= 100; value++) {
+        String level = value > 60 ? "good" : (value > 30 ? "hurt" : "weak");
+        page += "<div class=\"bar %s\" style=\"left:%dpx;top:%dpx\"><div class=\"fill\" style=\"width:%dpx\"></div><div class=\"value\">%d</div></div>" % [
+            level, (value % COLUMNS) * BAR.x, (value / COLUMNS) * BAR.y, roundi(value * 0.92), value];
+    }
+    HTMLDocument bars = HTMLDocument.new();
+    bars.html = "<html><body>" + page + "</body></html>";
+    bars.css = FileAccess.get_file_as_string("res://ui/health_bar.css");
+    document = bars;
+}

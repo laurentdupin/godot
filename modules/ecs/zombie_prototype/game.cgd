@@ -1,0 +1,267 @@
+extends Node3D;
+class_name Game;
+
+const int START_COUNT = 5000;
+const int MAX_COUNT = 50000;
+const float EXIT_RADIUS = 5.0;
+
+int count = START_COUNT;
+bool packed = false;
+bool finished = false;
+
+Player player;
+Horde horde;
+PackedZombies packed_zombies;
+Camera3D camera;
+HTMLView hud;
+MeshInstance3D beam;
+MeshInstance3D exit;
+
+int kills_before = 0;
+float frame_ms = 16.0;
+float next_hud = 0.0;
+
+void _ready() {
+    process_priority = 100;  // After everything that moves.
+    player = get_node("Player");
+    horde = get_node("Horde");
+    packed_zombies = get_node("PackedZombies");
+    camera = get_node("Camera");
+    hud = get_node("Hud");
+    player.died.connect(_on_player_died);
+
+    HealthBars bars = get_node("HealthBars");
+    Mesh zombie_mesh = _zombie_mesh();
+    horde.player = player;
+    horde.zombie_mesh = zombie_mesh;
+    horde.bar_mesh = _bar_mesh("res://shaders/health_bar_node.gdshader", bars.get_texture());
+    packed_zombies.player = player;
+    packed_zombies.zombie_mesh = zombie_mesh;
+    packed_zombies.bar_mesh = _bar_mesh("res://shaders/health_bar_packed.gdshader", bars.get_texture());
+
+    _build_world();
+    restart();
+}
+
+void restart() {
+    finished = false;
+    kills_before = 0;
+    horde.kills = 0;
+    player.health = 100.0;
+    player.position = Vector3(0, 0, Horde.HALF - 8.0);
+    exit.position = Vector3(randf_range(-80.0, 80.0), 0, -Horde.HALF + 10.0);
+    hud.set_element_attribute("message", "class", "hidden");
+    _show_zombies(_new_state(count));
+}
+
+PackedFloat32Array _new_state(int amount) {
+    PackedFloat32Array state = PackedFloat32Array();
+    for (int i = 0; i < amount; i++) {
+        Vector3 at = horde.random_position();
+        state.append_array([at.x, at.z, randf_range(2.5, 5.5), randf_range(35.0, 100.0)]);
+    }
+    return state;
+}
+
+void _show_zombies(PackedFloat32Array state) {
+    if (packed) {
+        horde.clear();
+        packed_zombies.load_state(state);
+    } else {
+        packed_zombies.clear();
+        horde.load_state(state);
+    }
+    hud.set_element_text("mode", packed ? "PACKED DATA" : "NORMAL SCRIPTS");
+    hud.set_element_text("zombies", str(state.size() / 4));
+}
+
+void switch_version() {
+    kills_before = kills();
+    PackedFloat32Array state = packed ? packed_zombies.save_state() : horde.save_state();
+    packed = !packed;
+    horde.kills = 0;
+    _show_zombies(state);
+}
+
+int kills() {
+    return kills_before + (packed ? packed_zombies.kills : horde.kills);
+}
+
+void _unhandled_key_input(InputEvent event) {
+    if (!event.is_pressed() || event.is_echo()) {
+        return;
+    }
+    InputEventKey pressed = event;
+    if (pressed.keycode == KEY_TAB) {
+        switch_version();
+    } else if (pressed.keycode == KEY_R) {
+        restart();
+    } else if (pressed.keycode == KEY_EQUAL || pressed.keycode == KEY_PLUS || pressed.keycode == KEY_KP_ADD) {
+        count = mini(count + (count < 10000 ? 1000 : 5000), MAX_COUNT);
+        restart();
+    } else if (pressed.keycode == KEY_MINUS || pressed.keycode == KEY_KP_SUBTRACT) {
+        count = maxi(count - (count <= 10000 ? 1000 : 5000), 1000);
+        restart();
+    }
+}
+
+void _process(float delta) {
+    camera.position = player.position + Vector3(0, 19, 13);
+    camera.look_at(player.position + Vector3(0, 0, -2.5));
+    _update_beam();
+
+    if (!finished && player.position.distance_to(exit.position) < EXIT_RADIUS) {
+        _finish("YOU ESCAPED");
+    }
+
+    frame_ms = lerpf(frame_ms, delta * 1000.0, 0.05);
+    hud.set_element_text("health", str(ceili(player.health)));
+    hud.set_element_style("health-fill", "width:%d%%" % ceili(player.health));
+    hud.set_element_text("kills", str(kills()));
+    hud.set_element_text("exit", "%d m" % int(player.position.distance_to(exit.position)));
+    next_hud -= delta;
+    if (next_hud <= 0.0) {
+        next_hud = 0.25;
+        hud.set_element_text("frame", "%.1f ms" % frame_ms);
+        hud.set_element_text("fps", str(roundi(1000.0 / frame_ms)));
+    }
+}
+
+// Joins the player and the closest zombie, which is the one losing health.
+void _update_beam() {
+    float distance = packed ? packed_zombies.closest_distance : horde.closest_distance;
+    beam.visible = player.is_alive() && !finished && distance < 60.0;
+    if (!beam.visible) {
+        return;
+    }
+    Vector3 target = packed ? packed_zombies.closest_position : horde.closest.position;
+    Vector3 from = player.position + Vector3(0, 1.2, 0);
+    Vector3 to = target + Vector3(0, 1.2, 0);
+    float length = from.distance_to(to);
+    // A zombie that just died is already far away.
+    if (length < 0.05 || length > 60.0) {
+        beam.visible = false;
+        return;
+    }
+    beam.look_at_from_position((from + to) * 0.5, to);
+    beam.scale = Vector3(1, 1, length);
+}
+
+void _on_player_died() {
+    _finish("YOU WERE CAUGHT");
+}
+
+void _finish(String text) {
+    if (finished) {
+        return;
+    }
+    finished = true;
+    hud.set_element_text("message", text + " - press R");
+    hud.set_element_attribute("message", "class", "");
+}
+
+// Everything below only builds shapes, so the project needs no model files.
+
+Mesh _bar_mesh(String shader, Texture2D page) {
+    ShaderMaterial material = ShaderMaterial.new();
+    material.shader = load(shader);
+    material.set_shader_parameter("page", page);
+    QuadMesh quad = QuadMesh.new();
+    quad.size = Vector2(1.6, 1.6 * HealthBars.BAR.y / HealthBars.BAR.x);
+    quad.material = material;
+    // The shader lifts the bar over the head, outside the shape's own bounds.
+    quad.custom_aabb = AABB(Vector3(-1, 0, -1), Vector3(2, 4, 2));
+    return quad;
+}
+
+void _add_box(SurfaceTool tool, Vector3 middle, Vector3 box_size, Color color) {
+    BoxMesh box = BoxMesh.new();
+    box.size = box_size;
+    Array parts = box.surface_get_arrays(0);
+    PackedVector3Array points = parts[Mesh.ARRAY_VERTEX];
+    PackedVector3Array normals = parts[Mesh.ARRAY_NORMAL];
+    PackedInt32Array order = parts[Mesh.ARRAY_INDEX];
+    for (int i : order) {
+        tool.set_color(color);
+        tool.set_normal(normals[i]);
+        tool.add_vertex(points[i] + middle);
+    }
+}
+
+Mesh _zombie_mesh() {
+    SurfaceTool tool = SurfaceTool.new();
+    tool.begin(Mesh.PRIMITIVE_TRIANGLES);
+    // The last colour value is how much the part swings: 0.5 is still.
+    _add_box(tool, Vector3(0, 1.72, 0), Vector3(0.42, 0.42, 0.42), Color(0.42, 0.62, 0.32, 0.5));
+    _add_box(tool, Vector3(0, 1.14, 0), Vector3(0.62, 0.74, 0.34), Color(0.29, 0.32, 0.42, 0.5));
+    _add_box(tool, Vector3(-0.42, 1.36, 0.34), Vector3(0.17, 0.17, 0.75), Color(0.42, 0.62, 0.32, 0.75));
+    _add_box(tool, Vector3(0.42, 1.36, 0.34), Vector3(0.17, 0.17, 0.75), Color(0.42, 0.62, 0.32, 0.25));
+    _add_box(tool, Vector3(-0.17, 0.39, 0), Vector3(0.23, 0.78, 0.26), Color(0.22, 0.2, 0.18, 1.0));
+    _add_box(tool, Vector3(0.17, 0.39, 0), Vector3(0.23, 0.78, 0.26), Color(0.22, 0.2, 0.18, 0.0));
+    ShaderMaterial material = ShaderMaterial.new();
+    material.shader = load("res://shaders/zombie.gdshader");
+    tool.set_material(material);
+    return tool.commit();
+}
+
+StandardMaterial3D _paint(Color color, bool glow) {
+    StandardMaterial3D material = StandardMaterial3D.new();
+    material.albedo_color = color;
+    material.emission_enabled = glow;
+    material.emission = color;
+    material.emission_energy_multiplier = 1.5;
+    return material;
+}
+
+MeshInstance3D _add_shape(Node parent, Mesh shape, Material material, Vector3 at) {
+    MeshInstance3D instance = MeshInstance3D.new();
+    instance.mesh = shape;
+    instance.material_override = material;
+    instance.position = at;
+    parent.add_child(instance);
+    return instance;
+}
+
+void _build_world() {
+    Environment environment = Environment.new();
+    environment.background_mode = Environment.BG_COLOR;
+    environment.background_color = Color(0.1, 0.12, 0.15);
+    environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR;
+    environment.ambient_light_color = Color(0.6, 0.68, 0.8);
+    environment.ambient_light_energy = 0.6;
+    WorldEnvironment world = WorldEnvironment.new();
+    world.environment = environment;
+    add_child(world);
+
+    PlaneMesh ground = PlaneMesh.new();
+    ground.size = Vector2.ONE * (Horde.HALF * 2.0 + 60.0);
+    ShaderMaterial ground_material = ShaderMaterial.new();
+    ground_material.shader = load("res://shaders/ground.gdshader");
+    _add_shape(self, ground, ground_material, Vector3.ZERO);
+
+    CapsuleMesh body = CapsuleMesh.new();
+    body.radius = 0.42;
+    body.height = 1.9;
+    // Drawn over everything, so the player is never lost in the crowd.
+    StandardMaterial3D player_paint = _paint(Color(0.2, 0.65, 1.0), true);
+    player_paint.no_depth_test = true;
+    player_paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA;
+    player_paint.render_priority = 10;
+    _add_shape(player, body, player_paint, Vector3(0, 0.95, 0));
+
+    CylinderMesh pad = CylinderMesh.new();
+    pad.top_radius = EXIT_RADIUS;
+    pad.bottom_radius = EXIT_RADIUS;
+    pad.height = 0.15;
+    exit = _add_shape(self, pad, _paint(Color(0.25, 1.0, 0.45), true), Vector3.ZERO);
+    CylinderMesh light = CylinderMesh.new();
+    light.top_radius = 0.35;
+    light.bottom_radius = 0.35;
+    light.height = 60.0;
+    _add_shape(exit, light, _paint(Color(0.25, 1.0, 0.45), true), Vector3(0, 30, 0));
+
+    BoxMesh line = BoxMesh.new();
+    line.size = Vector3(0.09, 0.09, 1.0);
+    beam = _add_shape(self, line, _paint(Color(1.0, 0.75, 0.25), true), Vector3.ZERO);
+    beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;
+}
