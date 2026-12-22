@@ -379,7 +379,7 @@ void ECSBatchDrawing::take(LocalVector<ECSDrawnPart> &r_parts, const Vector3 &p_
 		if (!node || node->get_mesh().is_null()) {
 			continue;
 		}
-		bool plain = !node->has_visibility_parent() && node->get_transparency() == 0.0f && node->get_visibility_range_begin() == 0.0f && node->get_visibility_range_end() == 0.0f && node->get_material_overlay().is_null() && node->get_skin().is_null() && node->get_blend_shape_count() == 0;
+		bool plain = !node->uses_visibility_parent() && node->get_transparency() == 0.0f && node->get_visibility_range_begin() == 0.0f && node->get_visibility_range_end() == 0.0f && node->get_material_overlay().is_null() && node->get_skin().is_null() && node->get_blend_shape_count() == 0;
 		plain = plain && node->get_gi_mode() == GeometryInstance3D::GI_MODE_STATIC && node->get_lod_bias() == 1.0f && node->get_extra_cull_margin() == 0.0f && node->get_custom_aabb() == AABB() && !node->is_ignoring_occlusion_culling() && node->get_sorting_offset() == 0.0f;
 		// Normals would be scaled in another way.
 		plain = plain && _is_uniform(p_scale) && _is_uniform(part.local.basis.get_scale());

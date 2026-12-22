@@ -1336,6 +1336,8 @@ void Node3D::_update_visibility_parent(bool p_update_root) {
 		GeometryInstance3D *gi = Object::cast_to<GeometryInstance3D>(parent);
 		ERR_FAIL_NULL_MSG(gi, "The visibility parent node must be a GeometryInstance3D, at path: " + String(visibility_parent_path));
 		new_parent = gi ? gi->get_instance() : RID();
+		gi->data.is_visibility_parent = true;
+		gi->data.external.changed();
 	} else if (data.parent) {
 		new_parent = data.parent->data.visibility_parent;
 	}

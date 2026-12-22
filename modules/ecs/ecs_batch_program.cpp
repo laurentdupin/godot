@@ -31,6 +31,7 @@
 #include "ecs_batch_program.h"
 
 #include "core/math/math_funcs.h"
+#include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "core/variant/variant_internal.h"
 #include "modules/gdscript/gdscript.h"
@@ -98,7 +99,8 @@ Variant *ECSProgram::find_same_member(Object *p_object, const StringName &p_name
 bool ECSProgram::get_engine_property(Object *p_object, const StringName &p_name, Variant &r_value) {
 	// These could answer in place of the engine.
 	const ScriptInstance *instance = p_object->get_script_instance();
-	if (p_object->_get_extension() || (instance && instance->has_method(SNAME("_get")))) {
+	const ClassDB::APIType api = ClassDB::get_api_type(p_object->get_class_name());
+	if (api == ClassDB::API_EXTENSION || api == ClassDB::API_EDITOR_EXTENSION || (instance && instance->has_method(SNAME("_get")))) {
 		return false;
 	}
 	if (const Node3D *node = Object::cast_to<Node3D>(p_object)) {
