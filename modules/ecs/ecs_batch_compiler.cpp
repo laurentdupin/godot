@@ -1150,6 +1150,11 @@ void ECSBatchCompiler::_find_assigned(const P::SuiteNode *p_suite, HashSet<const
 	}
 }
 
+// Tells the first turn of a `for (;;)` loop of CGD apart. Scripts cannot use this name.
+static bool _is_generated_flag(const P::Node *p_node) {
+	return p_node->type == P::Node::IDENTIFIER && String(static_cast<const P::IdentifierNode *>(p_node)->name).begins_with("__gdc_first_");
+}
+
 void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask, int p_first) {
 	int mask = p_mask;
 	LocalVector<int> skips;
@@ -1168,6 +1173,9 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask, int p_fir
 			case P::Node::VARIABLE: {
 				const P::VariableNode *variable = static_cast<const P::VariableNode *>(statement);
 				const P::DataType &type = variable->type_constraint;
+				if (_is_generated_flag(variable->identifier)) {
+					break; // `_while` does without it.
+				}
 				if (!type.is_hard_type() || type.is_variant()) {
 					_fail(statement, vformat("'%s' has no fixed type.", variable->identifier->name));
 					break;
@@ -1421,7 +1429,7 @@ void ECSBatchCompiler::_while(const P::WhileNode *p_node, int p_mask) {
 	const bool endless = p_node->condition->is_constant && p_node->condition->reduced_value.get_type() == Variant::BOOL && p_node->condition->reduced_value;
 	if (endless && !statements.is_empty() && statements[0]->type == P::Node::IF) {
 		const P::IfNode *branch = static_cast<const P::IfNode *>(statements[0]);
-		if (branch->condition->type == P::Node::IDENTIFIER && String(static_cast<const P::IdentifierNode *>(branch->condition)->name).begins_with("__gdc_first_")) {
+		if (_is_generated_flag(branch->condition)) {
 			update = branch->false_block;
 			first = 1;
 		}

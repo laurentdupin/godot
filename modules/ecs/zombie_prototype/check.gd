@@ -1,6 +1,6 @@
 extends SceneTree
 # Test run without a keyboard: compares the versions, measures them, and saves pictures.
-#   godot --path . --script check.gd -- [report] [exact] [language] [semantics] [loops] [outside] [looks] [used] [crowd] [compare] [measure] [shots] [bot]
+#   godot --path . --script check.gd -- [report] [exact] [language] [semantics] [loops] [loop_speed] [outside] [looks] [used] [crowd] [compare] [measure] [shots] [bot]
 const NAMES := ["scripts  ", "batch VM ", "C by hand"]
 const NORMAL := 0
 const BATCH := 1
@@ -68,6 +68,7 @@ func run() -> void:
 	if "language" in a: language()
 	if "semantics" in a: await semantics()
 	if "loops" in a: loops()
+	if "loop_speed" in a: loop_speed()
 	if "outside" in a: await outside()
 	if "used" in a: used()
 	if "looks" in a: await looks()
@@ -600,13 +601,20 @@ func used() -> void:
 # After `loops`, "seed=5" and "count=300" choose the random ones.
 func loops() -> void:
 	var text := FileAccess.get_file_as_string("res://vm_tests/cases/object_loop.txt")
+	var only := ""
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("only="): only = argument.trim_prefix("only=")
 	for title in LOOPS:
+		if only != "" and only != title: continue
+		# Thousands of errors that are part of the test. Printing them takes minutes.
+		Engine.print_error_messages = title != "an index outside of an array"
 		for n in [1, 3, 300]:
 			for merge in [true, false]:
 				play_loop(title, text.replace("LOOP", LOOPS[title]), n, merge, true)
+	Engine.print_error_messages = true
 	var numbers := {"seed": 1, "count": 150}
 	for argument in OS.get_cmdline_user_args():
-		if "=" in argument: numbers[argument.get_slice("=", 0)] = int(argument.get_slice("=", 1))
+		if argument.begins_with("seed=") or argument.begins_with("count="): numbers[argument.get_slice("=", 0)] = int(argument.get_slice("=", 1))
 	for i in numbers.count:
 		dice.seed = numbers.seed * 100000 + i
 		play_loop("random script %d" % dice.seed, random_script(), [3, 256, 300][i % 3], i % 2 == 0, false)
@@ -721,3 +729,38 @@ int helper(int from, int to) { float delta = 0.5;
 void _process(float delta) {
 %s}
 """ % [helper.trim_prefix("{ ").strip_edges().trim_suffix("}"), body]
+
+# How much a batch gains for loops, from the best case to the worst.
+func loop_speed() -> void:
+	var text := FileAccess.get_file_as_string("res://vm_tests/cases/object_loop.txt")
+	var cases := {
+		"8 turns for every object": "for (Vector2 p : shared.points) { float dx = p.x - position.x; float dy = p.y - position.z; x += dx * dx + dy * dy; }",
+		"0 to 25 turns, uneven": "for (int i = 0; i < number * number; i++) { x = x * 0.5 + i * delta; }",
+		"one object in 100 has 100 turns": "int turns = 1; if (steps == 1) { turns = 100; } for (int i = 0; i < turns; i++) { x = x * 0.5 + i * delta; }",
+		"8 x 8 turns, with continue": "for (int i = 0; i < 8; i++) { for (int j = 0; j < 8; j++) { if (i == j) { continue; } x = x * 0.5 + i * j; } }",
+		"8 turns that change a shared sum": "for (int i = 0; i < 8; i++) { shared.sum = shared.sum * 0.5 + i + x; }",
+		"8 turns that count in an array": "for (int i = 0; i < 8; i++) { shared.counts[i] += number; }",
+	}
+	for title in cases:
+		var path := "user://speed_%d_%d.cgd" % [OS.get_process_id(), loop_scripts]; loop_scripts += 1
+		var file := FileAccess.open(path, FileAccess.WRITE); file.store_string(text.replace("LOOP", cases[title])); file.close()
+		var script = load(path); var line := "%-34s 5000 objects:" % title; var normal := 0.0
+		for batched in [false, true]:
+			var holder := Node3D.new(); root.add_child(holder)
+			var shared = load("res://vm_tests/cases/shared_loop.cgd").new(); root.add_child(shared); shared.setup()
+			for i in 5000:
+				var o = script.new(); o.shared = shared; o.number = i % 6; o.steps = 1 if i % 100 == 0 else 0; holder.add_child(o); o.set_process(false)
+			var batch := ECSScriptBatch.new(); holder.add_sibling(batch)
+			if batched and not batch.take_over(holder.get_children()): print(batch.get_failure())
+			var objects := holder.get_children(); var times := []
+			for step in 60 if batched else 25:
+				var start := Time.get_ticks_usec()
+				if batched: batch.step(0.016)
+				else:
+					for o in objects: o._process(0.016)
+				times.append((Time.get_ticks_usec() - start) / 1000.0)
+			var m := median(times); if not batched: normal = m
+			line += "  %s %.2f ms" % ["batch" if batched else "normal", m]
+			if batched: line += "  %.1f times  (%s%s)" % [normal / m, batch.get_report().get_slice("\n", 0), ", %d redone" % batch.get_timings().redone_steps if batch.get_timings().redone_steps else ""]
+			batch.free(); holder.free(); shared.free()
+		DirAccess.remove_absolute(path); print(line)
