@@ -99,6 +99,8 @@ enum class ECSOp : uint8_t {
 	AND_NOT, // dst = a && !b
 	LAST_PURE = AND_NOT,
 	SKIP_IF_NONE, // Jumps to `target` when no lane is set in a.
+	REPEAT_IF_ANY, // The end of a loop. Jumps back to `target` when a lane is set in a.
+	LOAD_SIZE, // dst = arrays[array].size()
 	LOAD_ARRAY, // dst = arrays[array][a]
 	STORE_ARRAY, // arrays[array][a] = b
 	ADD_TO_ARRAY, // arrays[array][a] += b, object after object.
@@ -234,6 +236,7 @@ private:
 
 	void _remove_unused();
 	void _merge_smallest();
+	bool _crosses_loop(int p_from, int p_to) const;
 	void _find_ordered_parts();
 	void _assign_memory();
 	template <typename F>

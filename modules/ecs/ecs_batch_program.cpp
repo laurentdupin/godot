@@ -126,7 +126,7 @@ void ECSProgram::_remove_unused() {
 		changed = false;
 		for (int i = (int)code.size() - 1; i >= 0; i--) {
 			const ECSInstruction &in = code[i];
-			const bool removable = in.op <= ECSOp::LAST_PURE || in.op == ECSOp::LOAD_CELL;
+			const bool removable = in.op <= ECSOp::LAST_PURE || in.op == ECSOp::LOAD_CELL || in.op == ECSOp::LOAD_SIZE;
 			keep[i] = !removable || slots[in.dst].kind == ECSSlot::COLUMN || used[in.dst];
 			if (keep[i]) {
 				_for_each_read(in, [&](int p_slot) {
@@ -149,11 +149,21 @@ void ECSProgram::_remove_unused() {
 	}
 	new_index.push_back(kept.size());
 	for (ECSInstruction &in : kept) {
-		if (in.op == ECSOp::SKIP_IF_NONE) {
+		if (in.op == ECSOp::SKIP_IF_NONE || in.op == ECSOp::REPEAT_IF_ANY) {
 			in.target = new_index[in.target];
 		}
 	}
 	code = kept;
+}
+
+// Whether a loop starts or ends between two instructions.
+bool ECSProgram::_crosses_loop(int p_from, int p_to) const {
+	for (int i = 0; i < (int)code.size(); i++) {
+		if (code[i].op == ECSOp::REPEAT_IF_ANY && ((i >= p_from && i < p_to) || (code[i].target > p_from && code[i].target <= p_to))) {
+			return true;
+		}
+	}
+	return false;
 }
 
 // Recognises `if (value < smallest) { smallest = value; ... }`, where the rest
@@ -201,7 +211,7 @@ void ECSProgram::_merge_smallest() {
 				break;
 			}
 		}
-		if (load < 0) {
+		if (load < 0 || _crosses_loop(load, end)) {
 			continue;
 		}
 		const bool smallest = code[load].dst == code[compare].b;
@@ -264,7 +274,7 @@ void ECSProgram::_merge_smallest() {
 		}
 		new_index.push_back(result.size());
 		for (ECSInstruction &in : result) {
-			if (in.op == ECSOp::SKIP_IF_NONE) {
+			if (in.op == ECSOp::SKIP_IF_NONE || in.op == ECSOp::REPEAT_IF_ANY) {
 				in.target = new_index[in.target];
 			}
 		}
@@ -279,10 +289,12 @@ void ECSProgram::_find_ordered_parts() {
 		int begin = -1;
 		int end = -1;
 		bool written = false;
-		void add(int p_index, bool p_write) {
+		bool any_order = true; // Adding whole numbers gives the same sum in any order.
+		void add(int p_index, bool p_write, bool p_any_order = false) {
 			begin = begin < 0 ? p_index : begin;
 			end = p_index + 1;
 			written = written || p_write;
+			any_order = any_order && p_any_order;
 		}
 	};
 	// A cell, or one component of an array, is used by a part of the code.
@@ -313,7 +325,7 @@ void ECSProgram::_find_ordered_parts() {
 				break;
 			case ECSOp::STORE_ARRAY:
 			case ECSOp::ADD_TO_ARRAY:
-				array_parts[in.target * 3 + in.component].add(i, true);
+				array_parts[in.target * 3 + in.component].add(i, true, in.op == ECSOp::ADD_TO_ARRAY && arrays[in.target].type == Variant::PACKED_INT32_ARRAY);
 				break;
 			default:
 				break;
@@ -328,18 +340,32 @@ void ECSProgram::_find_ordered_parts() {
 	LocalVector<Part> parts;
 	for (const LocalVector<Part> *list : { &cell_parts, &array_parts }) {
 		for (const Part &part : *list) {
-			// A single instruction already goes object after object.
-			if (part.written && part.end - part.begin > 1) {
+			// A single instruction already goes object after object, but not in
+			// a loop: there the first object must finish all its turns first.
+			bool repeats = false;
+			for (int i = part.end - 1; i < count && part.written; i++) {
+				repeats = repeats || (code[i].op == ECSOp::REPEAT_IF_ANY && code[i].target <= part.begin);
+			}
+			if (part.written && !part.any_order && (part.end - part.begin > 1 || repeats)) {
 				parts.push_back(part);
 			}
 		}
 	}
-	// Join parts that overlap, and never cut an `if` in two.
+	// Join parts that overlap, and never cut an `if` or a loop in two.
 	bool changed = true;
 	while (changed) {
 		changed = false;
 		for (uint32_t i = 0; i < parts.size(); i++) {
 			for (int j = 0; j < count; j++) {
+				if (code[j].op == ECSOp::REPEAT_IF_ANY) {
+					const int begin = code[j].target;
+					const bool contained = parts[i].begin <= begin && parts[i].end > j;
+					if (!contained && begin < parts[i].end && j >= parts[i].begin) {
+						parts[i].begin = MIN(parts[i].begin, begin);
+						parts[i].end = MAX(parts[i].end, j + 1);
+						changed = true;
+					}
+				}
 				if (code[j].op != ECSOp::SKIP_IF_NONE) {
 					continue;
 				}
@@ -401,6 +427,27 @@ void ECSProgram::_assign_memory() {
 		_for_each_read(code[i], use);
 		if (code[i].dst >= 0) {
 			use(code[i].dst);
+		}
+	}
+
+	// The same for a value that enters or leaves a loop.
+	bool changed = true;
+	while (changed) {
+		changed = false;
+		for (int i = 0; i < (int)code.size(); i++) {
+			if (code[i].op != ECSOp::REPEAT_IF_ANY) {
+				continue;
+			}
+			const int begin = code[i].target;
+			for (Use &use : uses) {
+				const bool overlaps = use.first >= 0 && use.first <= i && use.last >= begin;
+				const bool crosses = use.first < begin || use.last > i;
+				if (overlaps && crosses && (use.first > begin || use.last < i)) {
+					use.first = MIN(use.first, begin);
+					use.last = MAX(use.last, i);
+					changed = true;
+				}
+			}
 		}
 	}
 
@@ -800,7 +847,13 @@ void ECSProgram::_execute(const ECSInstruction &p_in, int p_from, int p_to) {
 				abandoned_reason = reasons[p_in.target];
 			}
 			break;
+		case ECSOp::LOAD_SIZE:
+			for (int i = from; i < to; i++) {
+				((int64_t *)d)[i] = arrays[p_in.target].size;
+			}
+			break;
 		case ECSOp::SKIP_IF_NONE:
+		case ECSOp::REPEAT_IF_ANY:
 			break; // Handled by the loops below.
 	}
 }
@@ -811,6 +864,11 @@ void ECSProgram::_execute_range(int p_begin, int p_end, int p_from, int p_to) {
 		const ECSInstruction &in = code[i];
 		if (in.op == ECSOp::SKIP_IF_NONE) {
 			i = _is_any_set(in.a, p_from, p_to) ? i + 1 : in.target;
+			continue;
+		}
+		if (in.op == ECSOp::REPEAT_IF_ANY) {
+			// An abandoned step has wrong values, so the loop might never end.
+			i = !abandoned && _is_any_set(in.a, p_from, p_to) ? in.target : i + 1;
 			continue;
 		}
 		_execute(in, p_from, p_to);
@@ -848,6 +906,10 @@ bool ECSProgram::run(LocalVector<ECSColumn> &p_columns, int p_rows) {
 			const ECSInstruction &in = code[i];
 			if (in.op == ECSOp::SKIP_IF_NONE) {
 				i = _is_any_set(in.a, 0, lanes) ? i + 1 : in.target;
+				continue;
+			}
+			if (in.op == ECSOp::REPEAT_IF_ANY) {
+				i = !abandoned && _is_any_set(in.a, 0, lanes) ? in.target : i + 1;
 				continue;
 			}
 			_execute(in, 0, lanes);

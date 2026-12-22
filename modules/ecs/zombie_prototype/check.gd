@@ -1,10 +1,52 @@
 extends SceneTree
 # Test run without a keyboard: compares the versions, measures them, and saves pictures.
-#   godot --path . --script check.gd -- [report] [exact] [language] [semantics] [outside] [looks] [used] [crowd] [compare] [measure] [shots] [bot]
+#   godot --path . --script check.gd -- [report] [exact] [language] [semantics] [loops] [outside] [looks] [used] [crowd] [compare] [measure] [shots] [bot]
 const NAMES := ["scripts  ", "batch VM ", "C by hand"]
 const NORMAL := 0
 const BATCH := 1
 const PACKED := 2
+const LOOPS := {
+	"for": "for (int i = 0; i < number; i++) { a += i * 2; }",
+	"for, declared outside": "int i = 2; for (i = 5; i > number - 4; i--) { a += i; } a += i * 100;",
+	"for without a condition": "for (int i = 0; ; i += 3) { if (i > number * 2) { break; } a += i; }",
+	"for that never runs": "for (int i = 9; i < 3; i++) { a += 1; } a += 7;",
+	"a loop variable that the body changes": "for (int i = 0; i < 12; i++) { a += i; if (i == number) { i += 4; } }",
+	"range": "for (int i : range(number)) { a += i; } for (int i : range(2, number)) { a += i * 10; }",
+	"range with steps": "for (int i : range(number, -5, -2)) { a = a * 3 + i; } for (int i : range(-3, 9, 4)) { a += i; }",
+	"range with steps only known while running": "for (int i : range(0, number - 3, number - 4)) { a = a * 2 + i + 1; }",
+	"range variable that the body changes": "for (int i : range(6)) { i += number; a = a * 2 + i; }",
+	"range limits that the body changes": "int end = number; for (int i : range(end)) { end = 0; a += i + 1; } a += end;",
+	"a number": "for (int i : number) { a += i + 1; }",
+	"an array": "for (float v : shared.values) { x += v; if (x > number) { break; } }",
+	"an array of vectors": "for (Vector2 p : shared.points) { x += p.x * p.y; if (p.x > number) { continue; } x += 0.5; }",
+	"the size of an array": "for (int i = 0; i < shared.values.size(); i++) { x += shared.values[i] * i; }",
+	"while": "while (a < number * 3) { a += 2; }",
+	"while with &&": "while (a < 10 && x < number) { a += 1; x += 0.75; }",
+	"while true": "while (true) { a += 1; if (a > number) { break; } x += 0.1; }",
+	"break": "for (int i : range(10)) { if (i == number) { break; } a += 1; } a += 50;",
+	"continue": "for (int i = 0; i < 8; i++) { if (i == number) { continue; } if (i < 2) { x += 1.0; continue; } a += i; }",
+	"break and continue in one if": "for (int i = 0; i < 8; i++) { if (i == number) { break; } else if (i == 2) { continue; } else { a += 1; } a += 10; }",
+	"return": "for (int i = 0; i < 8; i++) { if (i == number) { return; } a += 1; } a += 100;",
+	"nested": "for (int i = 0; i < number; i++) { for (int j = i; j < 4; j++) { a += i * j + 1; } x += 0.5; }",
+	"nested with break and continue": "for (int i = 0; i < 5; i++) { for (int j = 0; j < 5; j++) { if (j == number) { break; } if (j == i) { continue; } a += j; } if (i > number) { break; } a += 10; }",
+	"return from a nested loop": "for (int i = 0; i < 5; i++) { int k = 0; while (true) { k += 1; if (i * k > number) { return; } if (k > 3) { break; } a += k; } a += 100; }",
+	"three deep": "for (int i = 0; i < 3; i++) { for (int j : range(number)) { int k = 0; while (k < j) { k++; if (k == 3) { continue; } a += i + j * k; } } }",
+	"a variable that starts at 0 in each turn": "for (int i = 0; i < number; i++) { int t; float u; t += i; u += 0.5; a += t; x += u; }",
+	"a value from the turn before": "int before = -1; for (int i = 0; i < number; i++) { a += before; before = i * i; }",
+	"a function with a loop": "for (int i = 0; i < 3; i++) { a += count_up(i, number); } a += count_up(number, 4);",
+	"a variable of the object": "for (int i = 0; i < number; i++) { steps += 1; position.x += 0.1 * steps; }",
+	"a shared total": "for (int i = 0; i < number; i++) { shared.total += i; a += shared.total; }",
+	"a shared sum": "for (int i = 0; i < number; i++) { shared.sum = shared.sum * 0.5 + i + number; }",
+	"only the last one stays": "for (int i = 0; i < number; i++) { shared.total = number * 10 + i; }",
+	"counting in an array": "for (int i = 0; i < number; i++) { shared.counts[i] += 1; shared.counts[i + 1] += number; }",
+	"adding vectors to an array": "for (int i = 0; i < number; i++) { shared.points[i] += Vector2(0.1, x + 0.3 * number); }",
+	"changing the array of the loop": "for (float v : shared.values) { shared.values[number] = shared.values[number] * 0.5 + v; x += v; }",
+	"the smallest value": "for (int i = 0; i < number; i++) { float d = absf(number * 1.5 - i * 2.0); if (d < shared.best) { shared.best = d; shared.best_owner = self; } }",
+	"the smallest value, found before the loop": "float best = shared.best; for (int i = 0; i < 3; i++) { if (absf(number - i) < best) { shared.best = absf(number - i); } }",
+	"an index outside of an array": "int i = number; while (shared.counts[i] == 0) { i += 1; } a = i;",
+	"something the batch cannot do": "for (int i = 0; i < number; i++) { a += 1; if (a + steps > 7) { a += str(a).length(); } }",
+	"something the batch can never do": "for (int i = 0; i < 2; i++) { a += str(a + number).length(); }",
+}
 var game: Node3D
 
 func _initialize() -> void:
@@ -25,6 +67,7 @@ func run() -> void:
 	if "exact" in a: exact()
 	if "language" in a: language()
 	if "semantics" in a: await semantics()
+	if "loops" in a: loops()
 	if "outside" in a: await outside()
 	if "used" in a: used()
 	if "looks" in a: await looks()
@@ -552,3 +595,129 @@ func used() -> void:
 				line += "  %s %.2f ms (%.2f ms of it for reading)" % ["batch" if batched else "normal", m[0] / 1000.0, m[1] / 1000.0]
 				batch.free(); holder.free(); shared.free()
 			print(line)
+
+# Writes a script for each loop, and then random scripts, and runs them both ways.
+# After `loops`, "seed=5" and "count=300" choose the random ones.
+func loops() -> void:
+	var text := FileAccess.get_file_as_string("res://vm_tests/cases/object_loop.txt")
+	for title in LOOPS:
+		for n in [1, 3, 300]:
+			for merge in [true, false]:
+				play_loop(title, text.replace("LOOP", LOOPS[title]), n, merge, true)
+	var numbers := {"seed": 1, "count": 150}
+	for argument in OS.get_cmdline_user_args():
+		if "=" in argument: numbers[argument.get_slice("=", 0)] = int(argument.get_slice("=", 1))
+	for i in numbers.count:
+		dice.seed = numbers.seed * 100000 + i
+		play_loop("random script %d" % dice.seed, random_script(), [3, 256, 300][i % 3], i % 2 == 0, false)
+	print("loops: %d failed. Of %d random scripts, %d ran as a batch to the end, %d with steps redone, %d were refused" % [failed, numbers.count, tally[0], tally[1], tally[2]])
+
+var tally := [0, 0, 0]
+var loop_scripts := 0
+var dice := RandomNumberGenerator.new()
+
+func play_loop(title: String, source: String, n: int, merge: bool, show: bool) -> void:
+	# Every process has its own files, so that several can run at once.
+	var path := "user://loop_%d_%d.cgd" % [OS.get_process_id(), loop_scripts]; loop_scripts += 1
+	var file := FileAccess.open(path, FileAccess.WRITE); file.store_string(source); file.close()
+	var script = load(path); var results := []; var note := ""
+	if not script or not script.can_instantiate(): failed += 1; print("WRONG  %s: the script has an error\n%s" % [title, source]); return
+	for batched in [false, true]:
+		var holder := Node3D.new(); root.add_child(holder)
+		var shared = load("res://vm_tests/cases/shared_loop.cgd").new(); root.add_child(shared); shared.setup()
+		for i in n:
+			var o = script.new(); o.shared = shared; o.number = i % 6; o.position.x = i; holder.add_child(o); o.set_process(false)
+		var batch := ECSScriptBatch.new(); holder.add_sibling(batch); batch.merge_smallest = merge
+		var refused: bool = batched and not batch.take_over(holder.get_children())
+		if refused: note = "refused: %s" % batch.get_failure()
+		var all := []
+		for step in 4:
+			if batched and (batch.is_active() or batch.has_pending()): batch.step(0.1)
+			else:
+				for o in holder.get_children(): o._process(0.1)
+			all.append([shared.total, shared.sum, shared.best, shared.best_owner.get_index() if shared.best_owner else -1, shared.counts.duplicate(), shared.values.duplicate(), shared.points.duplicate()])
+			for o in holder.get_children(): all.append([o.steps, o.a, o.x, o.position])
+		if batched and not refused:
+			var again: int = batch.get_timings().redone_steps
+			note = "%d of 4 steps redone" % again if again else "batch"
+			if not show: tally[1 if again else 0] += 1
+		elif refused and not show: tally[2] += 1
+		results.append(var_to_bytes(all)); batch.free(); holder.free(); shared.free()
+	DirAccess.remove_absolute(path)
+	if results[0] != results[1]: failed += 1; print("WRONG  %s, %d objects, merge %s (%s)\n%s" % [title, n, merge, note, source])
+	elif show and n == 300 and merge: print("same   %s  (%s)" % [title, note])
+
+func pick(list: Array): return list[dice.randi() % list.size()]
+
+# What can be used at a place in the script: names of whole numbers and of other numbers.
+func random_int(names: Array, deep := 2) -> String:
+	if deep == 0 or dice.randf() < 0.4:
+		return pick([str(dice.randi_range(-3, 6)), "number", "a", "steps", "shared.total", "shared.counts[%d]" % dice.randi_range(0, 7)] + names + names)
+	var first := random_int(names, deep - 1); var second := random_int(names, deep - 1)
+	return pick(["(%s + %s)", "(%s - %s)", "(%s * %s)", "mini(%s, %s)", "maxi(%s, %s)"]) % [first, second]
+
+func random_float(names: Array, deep := 2) -> String:
+	if deep == 0 or dice.randf() < 0.4:
+		return pick([str(dice.randi_range(-8, 8) * 0.25), "x", "position.x", "shared.sum", "delta", "shared.values[%s]" % random_index(names), "float(%s)" % random_int(names, 0)])
+	var first := random_float(names, deep - 1); var second := random_float(names, deep - 1)
+	return pick(["(%s + %s)", "(%s - %s)", "(%s * %s)", "minf(%s, %s)"]) % [first, second]
+
+func random_index(names: Array) -> String: return "clampi(%s, 0, 7)" % random_int(names, 1)
+
+func random_condition(names: Array, deep := 1) -> String:
+	if deep > 0 and dice.randf() < 0.3:
+		return pick(["(%s && %s)", "(%s || %s)", "!(%s && %s)"]) % [random_condition(names, deep - 1), random_condition(names, deep - 1)]
+	if dice.randf() < 0.7: return "%s %s %s" % [random_int(names, 1), pick(["<", ">", "==", "!=", "<=", ">="]), random_int(names, 1)]
+	return "%s %s %s" % [random_float(names, 1), pick(["<", ">"]), random_float(names, 1)]
+
+var next_name := 0
+
+func random_block(names: Array, deep: int, in_loop: bool, result: String) -> String:
+	var own := names.duplicate(); var text := ""
+	for i in dice.randi_range(1, 4): text += random_statement(own, deep, in_loop, result)
+	return "{ " + text + "}\n"
+
+func random_statement(names: Array, deep: int, in_loop: bool, result: String) -> String:
+	var roll := dice.randf(); var name := "v%d" % next_name; next_name += 1
+	var limit := "clampi(%s, 0, 4)" % random_int(names, 1)
+	if roll < 0.35 or deep == 0:
+		if in_loop and dice.randf() < 0.12: return "if (%s) { %s; }\n" % [random_condition(names), pick(["break", "continue", "continue", "return" + result])]
+		match dice.randi() % 11:
+			0, 1: return "a = clampi(%s, -50, 50);\n" % random_int(names)
+			2, 3: return "x = clampf(%s, -9.0, 9.0);\n" % random_float(names)
+			4: return "steps += 1;\n"
+			5: return "shared.total = clampi(%s, -99, 99);\n" % random_int(names)
+			6: return "shared.sum = clampf(%s, -9.0, 9.0);\n" % random_float(names)
+			7: return "shared.counts[%s] += %d;\n" % [random_index(names), dice.randi_range(-2, 3)]
+			8: return "shared.values[%s] = clampf(%s, -9.0, 9.0);\n" % [random_index(names), random_float(names)]
+			9: return "shared.points[%s] += Vector2(%s, 0.3);\n" % [random_index(names), "clampf(%s, -2.0, 2.0)" % random_float(names)]
+			_: return "position.x = clampf(%s, -99.0, 99.0);\n" % random_float(names)
+	if roll < 0.45:
+		names.append(name)
+		return pick(["int %s;\n" % name, "int %s = clampi(%s, -9, 9);\n" % [name, random_int(names.slice(0, -1))]])
+	if roll < 0.5 and not names.is_empty(): return "%s = clampi(%s, -9, 9);\n" % [pick(names.filter(func(n): return n.begins_with("v"))) if names.any(func(n): return n.begins_with("v")) else "a", random_int(names)]
+	if roll < 0.55: return "{ float d = %s; if (d < shared.best) { shared.best = d; shared.best_owner = self; } }\n".replace("{ float d", "if (true) { float d") % random_float(names)
+	if roll < 0.6 and result == "": return "a += helper(%s, clampi(%s, -9, 9));\n" % [limit, random_int(names)]
+	if roll < 0.72:
+		return "if (%s) %s%s" % [random_condition(names), random_block(names, deep - 1, in_loop, result), "else " + random_block(names, deep - 1, in_loop, result) if dice.randf() < 0.5 else ""]
+	# `i` names can be read, but only changed by the loop itself, so that every loop ends.
+	name = "i" + name; var inner := names + [name]
+	match dice.randi() % 6:
+		0: return "for (int %s = 0; %s < %s; %s++) %s" % [name, name, limit, name, random_block(inner, deep - 1, true, result)]
+		1: return "for (int %s : range(%s, %s)) %s" % [name, "clampi(%s, -2, 2)" % random_int(names, 1), limit, random_block(inner, deep - 1, true, result)]
+		2: return "for (int %s : range(%s, %s, %s)) %s" % [name, limit, "clampi(%s, -3, 3)" % random_int(names, 1), pick(["-1", "-2", "2", "clampi(%s, 1, 2)" % random_int(names, 1), "0 - clampi(%s, 1, 2)" % random_int(names, 1)]), random_block(inner, deep - 1, true, result)]
+		3: return "for (int %s : %s) %s" % [name, pick(["shared.counts", limit]), random_block(inner, deep - 1, true, result)]
+		4: return "int %s = 0; while (%s < 4 && %s) { %s += 1; %s }\n" % [name, name, random_condition(names), name, random_block(inner, deep - 1, true, result).trim_prefix("{ ").strip_edges().trim_suffix("}")]
+		_: return "for (int %s = 3; ; %s--) { if (%s < 0 || %s) { break; } %s }\n" % [name, name, name, random_condition(inner), random_block(inner, deep - 1, true, result).trim_prefix("{ ").strip_edges().trim_suffix("}")]
+
+func random_script() -> String:
+	next_name = 0
+	var helper := random_block(["from", "to"], 2, false, " a"); var body := ""
+	for i in 4: body += random_statement([], 3, false, "")
+	return """extends Node3D;
+CaseSharedLoop shared; int number = 0; int steps = 0; int a = 0; float x = 0.0;
+int helper(int from, int to) { float delta = 0.5;
+%sreturn clampi(from + to + a, -99, 99); }
+void _process(float delta) {
+%s}
+""" % [helper.trim_prefix("{ ").strip_edges().trim_suffix("}"), body]

@@ -97,6 +97,11 @@ private:
 		Ref<GDScriptParserRef> parser;
 	};
 
+	struct Loop {
+		int active = -1; // Lanes that are still in the loop.
+		int left = -1; // Lanes that are done with this turn, by `continue`, `break` or `return`.
+	};
+
 	struct Frame {
 		Value self;
 		Script *script = nullptr;
@@ -106,6 +111,7 @@ private:
 		int entry_mask = -1;
 		int returned = -1; // Lanes that already left this function.
 		bool returned_all = false;
+		LocalVector<Loop> loops; // The ones around the current statement.
 		Variant::Type return_type = Variant::NIL;
 	};
 
@@ -184,7 +190,12 @@ private:
 	Value _call_function(const Value &p_self, Script *p_script, const P::FunctionNode *p_function, const LocalVector<Value> &p_arguments, int p_mask, const P::Node *p_node);
 
 	void _find_assigned(const P::SuiteNode *p_suite, HashSet<const P::Node *> &r_assigned) const;
-	void _suite(const P::SuiteNode *p_suite, int p_mask);
+	void _suite(const P::SuiteNode *p_suite, int p_mask, int p_first = 0);
+	void _for(const P::ForNode *p_node, int p_mask);
+	void _while(const P::WhileNode *p_node, int p_mask);
+	int _begin_loop(const P::SuiteNode *p_body, int p_mask, int &r_start);
+	int _begin_turn(int p_condition);
+	void _end_loop(int p_start, int p_skip);
 	void _assignment(const P::AssignmentNode *p_node, int p_mask);
 	Place _place(const P::ExpressionNode *p_node, int p_mask);
 	Value _read_place(const Place &p_place, int p_mask, const P::Node *p_node);

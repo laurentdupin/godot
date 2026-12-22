@@ -543,6 +543,24 @@ static int _component_index(const StringName &p_name, Variant::Type p_type) {
 	return -1;
 }
 
+// The declaration of a local variable, a parameter or the variable of a loop.
+static const P::Node *_get_local(const P::Node *p_node) {
+	if (p_node->type != P::Node::IDENTIFIER) {
+		return nullptr;
+	}
+	const P::IdentifierNode *identifier = static_cast<const P::IdentifierNode *>(p_node);
+	switch (identifier->source) {
+		case P::IdentifierNode::FUNCTION_PARAMETER:
+			return identifier->parameter_source;
+		case P::IdentifierNode::LOCAL_VARIABLE:
+			return identifier->variable_source;
+		case P::IdentifierNode::LOCAL_ITERATOR:
+			return identifier->bind_source;
+		default:
+			return nullptr;
+	}
+}
+
 ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p_node, int p_mask) {
 	if (_failed()) {
 		return Value();
@@ -556,20 +574,10 @@ ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p
 
 		case P::Node::IDENTIFIER: {
 			const P::IdentifierNode *identifier = static_cast<const P::IdentifierNode *>(p_node);
-			const P::Node *source = nullptr;
-			switch (identifier->source) {
-				case P::IdentifierNode::FUNCTION_PARAMETER:
-					source = identifier->parameter_source;
-					break;
-				case P::IdentifierNode::LOCAL_VARIABLE:
-					source = identifier->variable_source;
-					break;
-				case P::IdentifierNode::MEMBER_VARIABLE:
-				case P::IdentifierNode::INHERITED_VARIABLE:
-					return _member(frame->self, identifier->name, p_node);
-				default:
-					break;
+			if (identifier->source == P::IdentifierNode::MEMBER_VARIABLE || identifier->source == P::IdentifierNode::INHERITED_VARIABLE) {
+				return _member(frame->self, identifier->name, p_node);
 			}
+			const P::Node *source = _get_local(identifier);
 			if (const Value *found = source ? frame->variables.getptr(source) : nullptr) {
 				return *found;
 			}
@@ -952,6 +960,19 @@ ECSBatchCompiler::Value ECSBatchCompiler::_call(const P::CallNode *p_node, int p
 	if (base.kind == Value::DATA) {
 		return _call_vector_method(base, name, arguments, p_node);
 	}
+	if (base.kind == Value::ARRAY && name == SNAME("size")) {
+		// Nothing in a batch can change the size of an array.
+		ECSInstruction load;
+		load.op = ECSOp::LOAD_SIZE;
+		load.target = base.array;
+		load.dst = _new_slot(ECSValueType::INT);
+		_emit_effect(load, p_node);
+		Value result;
+		result.kind = Value::DATA;
+		result.type = Variant::INT;
+		result.slots[0] = load.dst;
+		return result;
+	}
 	if (base.kind != Value::SELF && base.kind != Value::SHARED) {
 		_fail(p_node, vformat("'%s()' is not supported here yet.", name));
 		return Value();
@@ -975,6 +996,17 @@ ECSBatchCompiler::Value ECSBatchCompiler::_call(const P::CallNode *p_node, int p
 	return _call_function(base, script, script->tree->get_member(name).function, arguments, p_mask, p_node);
 }
 
+static const P::SuiteNode *_get_loop_body(const P::Node *p_statement) {
+	switch (p_statement->type) {
+		case P::Node::FOR:
+			return static_cast<const P::ForNode *>(p_statement)->loop;
+		case P::Node::WHILE:
+			return static_cast<const P::WhileNode *>(p_statement)->loop;
+		default:
+			return nullptr;
+	}
+}
+
 // SuiteNode::has_return only tells whether every path returns.
 static bool _contains_return(const P::SuiteNode *p_suite) {
 	if (!p_suite) {
@@ -987,6 +1019,38 @@ static bool _contains_return(const P::SuiteNode *p_suite) {
 		if (statement->type == P::Node::IF) {
 			const P::IfNode *branch = static_cast<const P::IfNode *>(statement);
 			if (_contains_return(branch->true_block) || _contains_return(branch->false_block)) {
+				return true;
+			}
+		}
+		if (const P::SuiteNode *body = _get_loop_body(statement)) {
+			if (_contains_return(body)) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static bool _may_return(const P::Node *p_statement) {
+	if (p_statement->type == P::Node::IF) {
+		const P::IfNode *branch = static_cast<const P::IfNode *>(p_statement);
+		return _contains_return(branch->true_block) || _contains_return(branch->false_block);
+	}
+	return _contains_return(_get_loop_body(p_statement));
+}
+
+// Not those that belong to a loop inside.
+static bool _contains_break_or_continue(const P::SuiteNode *p_suite) {
+	if (!p_suite) {
+		return false;
+	}
+	for (const P::Node *statement : p_suite->statements) {
+		if (statement->type == P::Node::BREAK || statement->type == P::Node::CONTINUE) {
+			return true;
+		}
+		if (statement->type == P::Node::IF) {
+			const P::IfNode *branch = static_cast<const P::IfNode *>(statement);
+			if (_contains_break_or_continue(branch->true_block) || _contains_break_or_continue(branch->false_block)) {
 				return true;
 			}
 		}
@@ -1050,13 +1114,10 @@ ECSBatchCompiler::Value ECSBatchCompiler::_call_function(const Value &p_self, Sc
 	depth++;
 	inner.entry_mask = p_mask;
 	for (const P::Node *statement : p_function->body->statements) {
-		if (statement->type == P::Node::IF && inner.returned < 0) {
-			const P::IfNode *branch = static_cast<const P::IfNode *>(statement);
-			if (_contains_return(branch->true_block) || _contains_return(branch->false_block)) {
-				inner.returned = _new_slot(ECSValueType::BOOL);
-				program->slots[inner.returned].single_write = false;
-				_emit_move(inner.returned, _constant(0, 0, ECSValueType::BOOL), -1);
-			}
+		if (statement->type != P::Node::RETURN && inner.returned < 0 && _may_return(statement)) {
+			inner.returned = _new_slot(ECSValueType::BOOL);
+			program->slots[inner.returned].single_write = false;
+			_emit_move(inner.returned, _constant(0, 0, ECSValueType::BOOL), -1);
 		}
 	}
 	_suite(p_function->body, p_mask);
@@ -1075,31 +1136,29 @@ void ECSBatchCompiler::_find_assigned(const P::SuiteNode *p_suite, HashSet<const
 			if (branch->false_block) {
 				_find_assigned(branch->false_block, r_assigned);
 			}
+		} else if (const P::SuiteNode *body = _get_loop_body(statement)) {
+			_find_assigned(body, r_assigned);
 		} else if (statement->type == P::Node::ASSIGNMENT) {
 			const P::ExpressionNode *target = static_cast<const P::AssignmentNode *>(statement)->assignee;
 			while (target->type == P::Node::SUBSCRIPT) {
 				target = static_cast<const P::SubscriptNode *>(target)->base;
 			}
-			if (target->type == P::Node::IDENTIFIER) {
-				const P::IdentifierNode *identifier = static_cast<const P::IdentifierNode *>(target);
-				if (identifier->source == P::IdentifierNode::LOCAL_VARIABLE) {
-					r_assigned.insert(identifier->variable_source);
-				} else if (identifier->source == P::IdentifierNode::FUNCTION_PARAMETER) {
-					r_assigned.insert(identifier->parameter_source);
-				}
+			if (const P::Node *local = _get_local(target)) {
+				r_assigned.insert(local);
 			}
 		}
 	}
 }
 
-void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
+void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask, int p_first) {
 	int mask = p_mask;
 	LocalVector<int> skips;
-	for (const P::Node *statement : p_suite->statements) {
+	for (int index = p_first; index < (int)p_suite->statements.size(); index++) {
+		const P::Node *statement = p_suite->statements[index];
 		if (_failed() || frame->returned_all) {
 			break;
 		}
-		bool may_return = false;
+		bool may_leave = false; // This turn of the loop, or the function.
 		const uint32_t code_size = program->code.size();
 		switch (statement->type) {
 			case P::Node::PASS:
@@ -1164,6 +1223,15 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 
 			case P::Node::IF: {
 				const P::IfNode *branch = static_cast<const P::IfNode *>(statement);
+				may_leave = _may_return(statement) || (!frame->loops.is_empty() && (_contains_break_or_continue(branch->true_block) || _contains_break_or_continue(branch->false_block)));
+				if (branch->condition->is_constant && branch->condition->reduced_value.get_type() == Variant::BOOL) {
+					// CGD puts its `for (;;)` loops in an `if true`.
+					const P::SuiteNode *block = branch->condition->reduced_value ? branch->true_block : branch->false_block;
+					if (block) {
+						_suite(block, mask);
+					}
+					break;
+				}
 				Value condition = _expression(branch->condition, mask);
 				if (_failed()) {
 					break;
@@ -1185,7 +1253,25 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 					_suite(branch->false_block, false_mask);
 					_end_skip(false_skip);
 				}
-				may_return = _contains_return(branch->true_block) || _contains_return(branch->false_block);
+			} break;
+
+			case P::Node::FOR:
+				_for(static_cast<const P::ForNode *>(statement), mask);
+				may_leave = _may_return(statement);
+				break;
+
+			case P::Node::WHILE:
+				_while(static_cast<const P::WhileNode *>(statement), mask);
+				may_leave = _may_return(statement);
+				break;
+
+			case P::Node::BREAK:
+			case P::Node::CONTINUE: {
+				const Loop &loop = frame->loops[frame->loops.size() - 1];
+				_emit_move(loop.left, _constant(0, 1, ECSValueType::BOOL), mask);
+				if (statement->type == P::Node::BREAK) {
+					_emit_move(loop.active, _constant(0, 0, ECSValueType::BOOL), mask);
+				}
 			} break;
 
 			case P::Node::RETURN: {
@@ -1235,6 +1321,10 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 				} else if (frame->returned >= 0) {
 					_emit_move(frame->returned, _constant(0, 1, ECSValueType::BOOL), mask);
 				}
+				for (const Loop &loop : frame->loops) {
+					_emit_move(loop.left, _constant(0, 1, ECSValueType::BOOL), mask);
+					_emit_move(loop.active, _constant(0, 0, ECSValueType::BOOL), mask);
+				}
 			} break;
 
 			default:
@@ -1252,14 +1342,14 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 			program->reasons.push_back(error);
 			error = String();
 			_emit_effect(abandon, statement);
-			may_return = false;
+			may_leave = false;
 		}
-		if (statement->type == P::Node::RETURN) {
+		if (statement->type == P::Node::RETURN || statement->type == P::Node::BREAK || statement->type == P::Node::CONTINUE) {
 			break; // Nothing after it can run.
 		}
-		if (may_return && !_failed() && !frame->returned_all) {
-			// Leave out the objects that returned inside this `if`.
-			mask = _and_not_mask(mask, frame->returned);
+		if (may_leave && !_failed() && !frame->returned_all) {
+			// Leave out the objects that left inside this statement.
+			mask = _and_not_mask(mask, frame->loops.is_empty() ? frame->returned : frame->loops[frame->loops.size() - 1].left);
 			skips.push_back(_emit_skip(mask));
 		}
 	}
@@ -1268,11 +1358,229 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 	}
 }
 
+// Every turn runs for all objects that still need one. A loop looks like this:
+//     active = the objects that get here
+//     start: active = active && condition, skip to the end if there are none
+//     the body, then repeat from the start if any object is still active
+int ECSBatchCompiler::_begin_loop(const P::SuiteNode *p_body, int p_mask, int &r_start) {
+	Loop loop;
+	loop.active = _new_slot(ECSValueType::BOOL);
+	program->slots[loop.active].single_write = false;
+	_emit_move(loop.active, p_mask < 0 ? _constant(0, 1, ECSValueType::BOOL) : p_mask, -1);
+	if (_contains_return(p_body) || _contains_break_or_continue(p_body)) {
+		loop.left = _new_slot(ECSValueType::BOOL);
+		program->slots[loop.left].single_write = false;
+	}
+	frame->loops.push_back(loop);
+	r_start = program->code.size();
+	return loop.active;
+}
+
+// Returns the skip to the end of the loop.
+int ECSBatchCompiler::_begin_turn(int p_condition) {
+	const Loop &loop = frame->loops[frame->loops.size() - 1];
+	if (p_condition >= 0) {
+		_emit_move(loop.active, _emit(ECSOp::AND, ECSValueType::BOOL, loop.active, p_condition), -1);
+	}
+	const int skip = _emit_skip(loop.active);
+	if (loop.left >= 0) {
+		_emit_move(loop.left, _constant(0, 0, ECSValueType::BOOL), -1);
+	}
+	return skip;
+}
+
+void ECSBatchCompiler::_end_loop(int p_start, int p_skip) {
+	ECSInstruction repeat;
+	repeat.op = ECSOp::REPEAT_IF_ANY;
+	repeat.a = frame->loops[frame->loops.size() - 1].active;
+	repeat.target = p_start;
+	program->code.push_back(repeat);
+	_end_skip(p_skip);
+	frame->loops.resize(frame->loops.size() - 1);
+}
+
+static bool _is_only_break(const P::Node *p_statement) {
+	if (p_statement->type != P::Node::IF) {
+		return false;
+	}
+	const P::IfNode *branch = static_cast<const P::IfNode *>(p_statement);
+	return !branch->false_block && branch->true_block->statements.size() == 1 && branch->true_block->statements[0]->type == P::Node::BREAK;
+}
+
+void ECSBatchCompiler::_while(const P::WhileNode *p_node, int p_mask) {
+	// CGD translates `for (first; condition; update)` to this, where the name of
+	// the flag cannot be used in a script:
+	//     while true:
+	//         if __gdc_first_0: __gdc_first_0 = false
+	//         else: update
+	//         if not (condition): break
+	// The update can also run at the end of the turn before.
+	const P::SuiteNode *update = nullptr;
+	uint32_t first = 0;
+	const auto &statements = p_node->loop->statements;
+	const bool endless = p_node->condition->is_constant && p_node->condition->reduced_value.get_type() == Variant::BOOL && p_node->condition->reduced_value;
+	if (endless && !statements.is_empty() && statements[0]->type == P::Node::IF) {
+		const P::IfNode *branch = static_cast<const P::IfNode *>(statements[0]);
+		if (branch->condition->type == P::Node::IDENTIFIER && String(static_cast<const P::IdentifierNode *>(branch->condition)->name).begins_with("__gdc_first_")) {
+			update = branch->false_block;
+			first = 1;
+		}
+	}
+
+	int start = 0;
+	const int active = _begin_loop(p_node->loop, p_mask, start);
+	int condition = -1;
+	const bool generated = first > 0 && first < (uint32_t)statements.size() && _is_only_break(statements[first]);
+	if (!endless || generated) {
+		const P::ExpressionNode *test = generated ? static_cast<const P::IfNode *>(statements[first])->condition : p_node->condition;
+		bool negate = generated;
+		if (generated && !test->is_constant && test->type == P::Node::UNARY_OPERATOR && static_cast<const P::UnaryOpNode *>(test)->operation == P::UnaryOpNode::OP_LOGIC_NOT) {
+			test = static_cast<const P::UnaryOpNode *>(test)->operand;
+			negate = false;
+		}
+		const Value value = _expression(test, active);
+		if (!_failed() && value.type != Variant::BOOL) {
+			_fail(p_node, "only a bool condition is supported yet.");
+		}
+		if (_failed()) {
+			frame->loops.resize(frame->loops.size() - 1);
+			return;
+		}
+		condition = negate ? _emit(ECSOp::NOT, ECSValueType::BOOL, value.slots[0]) : value.slots[0];
+		first += generated ? 1 : 0;
+	}
+	const int skip = _begin_turn(condition);
+	// `active` changes during the turn.
+	const int turn = _new_slot(ECSValueType::BOOL);
+	_emit_move(turn, active, -1);
+	_suite(p_node->loop, turn, first);
+	if (update) {
+		const int update_skip = _emit_skip(active);
+		_suite(update, active);
+		_end_skip(update_skip);
+	}
+	_end_loop(start, skip);
+}
+
+void ECSBatchCompiler::_for(const P::ForNode *p_node, int p_mask) {
+	const P::DataType &type = p_node->variable->type_constraint;
+	if (!type.is_hard_type() || type.is_variant() || (type.kind != P::DataType::BUILTIN && type.kind != P::DataType::ENUM)) {
+		_fail(p_node, vformat("the type of '%s' is not supported in a loop yet.", p_node->variable->name));
+		return;
+	}
+
+	// Counts from `from` to `to`. The limits are read once, before the first turn.
+	const int zero = _constant(0, 0, ECSValueType::INT);
+	int from = zero;
+	int to = -1;
+	int step = _constant(0, 1, ECSValueType::INT);
+	int64_t direction = 1; // 0 when it is only known while running.
+	Value list;
+	const P::CallNode *call = p_node->list->type == P::Node::CALL ? static_cast<const P::CallNode *>(p_node->list) : nullptr;
+	if (call && call->get_callee_type() == P::Node::IDENTIFIER && call->function_name == SNAME("range")) {
+		int slots[3] = { -1, -1, -1 };
+		const int count = call->arguments.size();
+		for (int i = 0; i < count && i < 3; i++) {
+			Value value = _expression(call->arguments[i], p_mask);
+			if (!_failed() && (value.kind != Value::DATA || value.type != Variant::INT)) {
+				_fail(p_node, "range() is only supported for whole numbers.");
+			}
+			if (_failed()) {
+				return;
+			}
+			slots[i] = _settle(value).slots[0];
+		}
+		from = count > 1 ? slots[0] : from;
+		to = count > 1 ? slots[1] : slots[0];
+		if (count > 2) {
+			step = slots[2];
+			const P::ExpressionNode *node = call->arguments[2];
+			direction = node->is_constant ? SIGN((int64_t)node->reduced_value) : 0;
+			if (node->is_constant && direction == 0) {
+				_fail(p_node, "range() with a step of 0 is not supported.");
+				return;
+			}
+		}
+	} else {
+		list = _expression(p_node->list, p_mask);
+		if (_failed()) {
+			return;
+		}
+		if (list.kind == Value::ARRAY) {
+			ECSInstruction size;
+			size.op = ECSOp::LOAD_SIZE;
+			size.target = list.array;
+			size.dst = to = _new_slot(ECSValueType::INT);
+			_emit_effect(size, p_node);
+		} else if (list.kind == Value::DATA && list.type == Variant::INT) {
+			to = _settle(list).slots[0];
+		} else {
+			_fail(p_node, "a loop over this is not supported yet.");
+			return;
+		}
+	}
+
+	const int counter = _new_slot(ECSValueType::INT);
+	program->slots[counter].single_write = false;
+	_emit_move(counter, from, -1);
+
+	int start = 0;
+	const int active = _begin_loop(p_node->loop, p_mask, start);
+	int condition = -1;
+	if (direction >= 0) {
+		condition = _emit(ECSOp::LT_INT, ECSValueType::BOOL, counter, to);
+	}
+	if (direction == 0) {
+		condition = _emit(ECSOp::AND, ECSValueType::BOOL, condition, _emit(ECSOp::LT_INT, ECSValueType::BOOL, zero, step));
+	}
+	if (direction <= 0) {
+		int down = _emit(ECSOp::LT_INT, ECSValueType::BOOL, to, counter);
+		if (direction == 0) {
+			down = _emit(ECSOp::AND, ECSValueType::BOOL, down, _emit(ECSOp::LT_INT, ECSValueType::BOOL, step, zero));
+			condition = _emit(ECSOp::OR, ECSValueType::BOOL, condition, down);
+		} else {
+			condition = down;
+		}
+	}
+	const int skip = _begin_turn(condition);
+	const int turn = _new_slot(ECSValueType::BOOL);
+	_emit_move(turn, active, -1);
+
+	Value value;
+	value.kind = Value::DATA;
+	value.type = Variant::INT;
+	value.slots[0] = counter;
+	if (list.kind == Value::ARRAY) {
+		Place place;
+		place.kind = Place::ELEMENT;
+		place.array = list.array;
+		place.index = counter;
+		value = _read_place(place, turn, p_node);
+	}
+	// The script may change its variable, but not how often the loop runs.
+	value = _convert(value, type.kind == P::DataType::ENUM ? Variant::INT : type.builtin_type, p_node);
+	if (_failed()) {
+		frame->loops.resize(frame->loops.size() - 1);
+		return;
+	}
+	value = _copy(value);
+	if (frame->assigned.has(p_node->variable)) {
+		for (int i = 0; i < ECSProgram::get_component_count(value.type); i++) {
+			program->slots[value.slots[i]].single_write = false;
+		}
+	}
+	value.location = false;
+	frame->variables[p_node->variable] = value;
+
+	_suite(p_node->loop, turn);
+	_emit_move(counter, _emit(ECSOp::ADD_INT, ECSValueType::INT, counter, step), -1);
+	_end_loop(start, skip);
+}
+
 ECSBatchCompiler::Place ECSBatchCompiler::_place(const P::ExpressionNode *p_node, int p_mask) {
 	Place place;
 	if (p_node->type == P::Node::IDENTIFIER) {
-		const P::IdentifierNode *identifier = static_cast<const P::IdentifierNode *>(p_node);
-		if (identifier->source == P::IdentifierNode::LOCAL_VARIABLE || identifier->source == P::IdentifierNode::FUNCTION_PARAMETER) {
+		if (_get_local(p_node)) {
 			const Value value = _expression(p_node, p_mask);
 			if (_failed()) {
 				return place;
@@ -1444,7 +1752,7 @@ void ECSBatchCompiler::_assignment(const P::AssignmentNode *p_node, int p_mask) 
 	while (target->type == P::Node::SUBSCRIPT && static_cast<const P::SubscriptNode *>(target)->base->type_constraint.kind == P::DataType::BUILTIN) {
 		target = static_cast<const P::SubscriptNode *>(target)->base;
 	}
-	if (target->type != P::Node::IDENTIFIER || (static_cast<const P::IdentifierNode *>(target)->source != P::IdentifierNode::LOCAL_VARIABLE && static_cast<const P::IdentifierNode *>(target)->source != P::IdentifierNode::FUNCTION_PARAMETER)) {
+	if (!_get_local(target)) {
 		effects++;
 	}
 
