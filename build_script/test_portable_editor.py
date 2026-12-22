@@ -81,6 +81,37 @@ func edit(property: String, value: Variant) -> void:
 			return
 	print("MISSING:", property)
 
+# Click along the row until the check box is hit.
+func check(tree: Tree, item: TreeItem) -> void:
+	var area := tree.get_item_area_rect(item, 0)
+	for x in range(4, 80, 6):
+		for pressed in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = pressed
+			click.position = tree.get_global_transform_with_canvas() * (area.position + Vector2(x, area.size.y / 2))
+			click.global_position = click.position
+			dialog.push_input(click, true)
+		if item.is_checked(0):
+			break
+	await get_tree().create_timer(0.3).timeout
+
+# Press the only export button and answer the question about the location.
+func export_to(answer: String, path: String) -> Dictionary:
+	var buttons := find("Button").filter(func(button): return button.text.begins_with("Export") and not button.text.contains("PCK"))
+	var state := {"buttons": buttons.map(func(button): return [button.text, button.disabled])}
+	if buttons.size() != 1 or buttons[0].disabled:
+		return state
+	buttons[0].pressed.emit()
+	await get_tree().create_timer(0.3).timeout
+	for file_dialog in find("EditorFileDialog"):
+		if file_dialog.visible:
+			state["asked"] = [file_dialog.file_mode, file_dialog.current_file]
+			file_dialog.hide()
+			file_dialog.emit_signal(answer, ProjectSettings.globalize_path("res://").path_join(path).simplify_path())
+			await get_tree().create_timer(2.0).timeout
+	return state
+
 func run() -> void:
 	while EditorInterface.get_resource_filesystem().is_scanning():
 		await get_tree().process_frame
@@ -126,30 +157,18 @@ func run() -> void:
 	await get_tree().create_timer(0.3).timeout
 	var windows := tree.get_root().get_child(0).get_child(0)
 	await select(windows)
-	find("EditorPropertyPath")[0].emit_changed("export_path", "../out/from window/App.exe")
-	await get_tree().create_timer(0.3).timeout
-	windows = tree.get_root().get_child(0).get_child(0) # The list was filled again.
-	# Click along the row until the check box is hit.
-	var area := tree.get_item_area_rect(windows, 0)
-	for x in range(4, 80, 6):
-		for pressed in [true, false]:
-			var click := InputEventMouseButton.new()
-			click.button_index = MOUSE_BUTTON_LEFT
-			click.pressed = pressed
-			click.position = tree.get_global_transform_with_canvas() * (area.position + Vector2(x, area.size.y / 2))
-			click.global_position = click.position
-			dialog.push_input(click, true)
-		if windows.is_checked(0):
-			break
-	await get_tree().create_timer(0.3).timeout
+	await check(tree, windows)
 	result["checked"] = windows.is_checked(0)
+	result["one"] = await export_to("file_selected", "../out/from window/App.exe")
+	# A second platform makes the window ask for a folder. Duplicate the profile to get one this editor can export.
+	await select(tree.get_root().get_child(0))
 	for button in find("Button"):
-		if button.text.begins_with("Build Selected"):
-			result["button"] = [button.text, button.disabled]
-			if not button.disabled:
-				button.pressed.emit()
+		if button.tooltip_text == "Duplicate":
+			button.pressed.emit()
 			break
-	await get_tree().create_timer(2.0).timeout
+	await get_tree().create_timer(0.3).timeout
+	await check(tree, tree.get_root().get_child(1).get_child(0))
+	result["several"] = await export_to("dir_selected", "../out/several")
 	result["log"] = find("RichTextLabel").map(func(label): return label.get_parsed_text())
 	print("WINDOW:", JSON.stringify(result))
 	get_tree().quit()
@@ -370,12 +389,16 @@ class Tests:
         text = (project / "export_presets.cfg").read_text(encoding="utf-8")
         presets = [json.loads(line[len("name="):]) for line in text.splitlines() if line.startswith("name=")]
         # Deleting the first profile leaves the copy. Its name comes first, then its platforms.
-        expect(presets == ["Renamed", "Renamed Windows", "Renamed macOS", "Renamed Android"], f"Wrong names: {presets}")
+        expect(presets[:4] == ["Renamed", "Renamed Windows", "Renamed macOS", "Renamed Android"], f"Wrong names: {presets}")
         for setting in ('application/file_version="3.1.0.0"', 'application/short_version="3.1"', 'version/name="9.9"',
                         'application/copyright="Windows only"', 'application/copyright="Shared"'):
             expect(setting in text, f"{setting} was not saved:\n{text}")
         output = workspace.root / "out/from window/App.exe"
-        expect(output.is_file(), f"Build Selected did not export: {window}")
+        expect(output.is_file() and window["one"]["buttons"] == [["Export...", False]], f"One platform was not exported: {window}")
+        expect(window["one"]["asked"][0] == 4 and window["one"]["asked"][1].endswith(".exe"), f"No file was asked for: {window}")
+        folders = sorted(path.parent.name for path in (workspace.root / "out/several").glob("*/App.exe"))
+        expect(folders == sorted(name for name in presets if name.endswith("Windows")) and len(folders) == 2
+               and window["several"]["asked"][0] == 2, f"Two platforms were not exported to their own folders: {window}")
 
         output = workspace.root / "out/by name/App.exe"
         code, log = workspace.export(project, "Renamed Windows", output)

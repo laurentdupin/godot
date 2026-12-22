@@ -121,7 +121,6 @@ class ProjectExportDialog : public ConfirmationDialog {
 	Label *include_label = nullptr;
 	MarginContainer *include_margin = nullptr;
 
-	Button *export_button = nullptr;
 
 	RBSet<String> feature_set;
 
@@ -234,9 +233,12 @@ class ProjectExportDialog : public ConfirmationDialog {
 	void _export_pck_zip();
 	void _export_pck_zip_selected(const String &p_path);
 
-	void _export_project();
-	void _export_project_to_path(const String &p_path);
-	void _build_selected();
+	Vector<Ref<EditorExportPreset>> _get_checked_presets() const;
+	String _get_export_file_name(const Ref<EditorExportPreset> &p_preset) const;
+	void _choose_export_location();
+	void _export_to_file(const String &p_path);
+	void _export_to_folder(const String &p_path);
+	void _export_checked();
 
 	void _update_feature_list();
 	void _custom_features_changed(const String &p_text);

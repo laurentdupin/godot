@@ -437,9 +437,7 @@ void ProjectExportDialog::_update_build_status() {
 		}
 		bool needs_templates = false;
 		String error;
-		if (preset->get_export_path().is_empty()) {
-			error = TTR("Choose an export path.");
-		} else if (preset->get_platform()->can_export(preset, error, needs_templates)) {
+		if (preset->get_platform()->can_export(preset, error, needs_templates)) {
 			error = String();
 		} else if (error.strip_edges().is_empty()) {
 			error = needs_templates ? TTR("This editor has no runtime for this platform.") : TTR("The platform is not set up.");
@@ -459,10 +457,10 @@ void ProjectExportDialog::_update_build_status() {
 			}
 		}
 	}
-	build_button->set_text(vformat(TTR("Build Selected (%d)"), selected));
+	build_button->set_text(selected > 1 ? vformat(TTR("Export %d Platforms..."), selected) : TTR("Export..."));
 	build_button->set_disabled(selected == 0 || !problems.is_empty());
 	if (selected == 0) {
-		build_status->set_text(TTR("Check the platforms to build."));
+		build_status->set_text(TTR("Check the platforms to export."));
 	} else {
 		build_status->set_text(String("\n").join(problems));
 	}
@@ -497,7 +495,6 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 		parameters->edit(nullptr);
 		presets->deselect_all();
 		get_ok_button()->set_disabled(true);
-		export_button->set_disabled(true);
 		_update_build_status();
 		duplicate_preset->set_disabled(true);
 		delete_preset->set_disabled(true);
@@ -602,7 +599,6 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 #ifndef ANDROID_ENABLED
 		android_sdk_error_container->hide();
 #endif
-		export_button->set_disabled(true);
 	} else if (!current->get_platform()->can_export(current, error, needs_templates)) {
 		if (!error.is_empty()) {
 			Vector<String> items = error.split("\n", false);
@@ -636,7 +632,6 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 #endif
 
 		export_warning->hide();
-		export_button->set_disabled(true);
 	} else {
 		if (error != String()) {
 			Vector<String> items = error.split("\n", false);
@@ -657,7 +652,6 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 #ifndef ANDROID_ENABLED
 		android_sdk_error_container->hide();
 #endif
-		export_button->set_disabled(false);
 	}
 
 	if (is_shared) {
@@ -1652,83 +1646,106 @@ void ProjectExportDialog::_export_pck_zip_selected(const String &p_path) {
 	}
 }
 
-void ProjectExportDialog::_export_project() {
-	Ref<EditorExportPreset> current = get_current_preset();
-	ERR_FAIL_COND(current.is_null());
-	Ref<EditorExportPlatform> platform = current->get_platform();
-	ERR_FAIL_COND(platform.is_null());
-
-	export_project->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
-	export_project->clear_filters();
-
-	List<String> extension_list = platform->get_binary_extensions(current);
-	for (const String &extension : extension_list) {
-		// TRANSLATORS: This is the name of a project export file format. %s will be replaced by the platform name.
-		export_project->add_filter("*." + extension, vformat(TTR("%s Export"), platform->get_name()));
-	}
-
-	String path = current->get_export_path();
-	if (!path.is_empty()) {
-		if (extension_list.find(path.get_extension()) == nullptr && extension_list.size() >= 1) {
-			path = path.get_basename() + "." + extension_list.front()->get();
-		}
-		export_project->set_current_path(path);
-	} else {
-		if (extension_list.size() >= 1) {
-			export_project->set_current_file(default_filename + "." + extension_list.front()->get());
-		} else {
-			export_project->set_current_file(default_filename);
-		}
-	}
-	export_project->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
-	export_project->popup_file_dialog();
-}
-
-void ProjectExportDialog::_export_project_to_path(const String &p_path) {
-	// Save this name for use in future exports (but drop the file extension)
-	default_filename = p_path.get_file().get_basename();
-	EditorSettings::get_singleton()->set_project_metadata("export_options", "default_filename", default_filename);
-
-	Ref<EditorExportPreset> current = get_current_preset();
-	ERR_FAIL_COND_MSG(current.is_null(), "Failed to start the export: current preset is invalid.");
-	Ref<EditorExportPlatform> platform = current->get_platform();
-	ERR_FAIL_COND_MSG(platform.is_null(), "Failed to start the export: current preset has no valid platform.");
-	current->set_export_path(p_path);
-
-	exporting = true;
-
-	platform->clear_messages();
-	current->update_value_overrides();
-	Dictionary fd_option = export_project->get_selected_options();
-	bool export_debug = fd_option.get(TTRC("Export With Debug"), true);
-
-	EditorSettings::get_singleton()->set_project_metadata("export_options", "export_debug", export_debug);
-
-	Error err = platform->export_project(current, export_debug, current->get_export_path(), 0);
-	result_dialog_log->clear();
-	if (err != ERR_SKIP) {
-		if (platform->fill_log_messages(result_dialog_log, err)) {
-			result_dialog->popup_centered_ratio(0.5);
-		}
-	}
-
-	exporting = false;
-}
-
-void ProjectExportDialog::_build_selected() {
-	Vector<Ref<EditorExportPreset>> selected;
+Vector<Ref<EditorExportPreset>> ProjectExportDialog::_get_checked_presets() const {
+	Vector<Ref<EditorExportPreset>> checked;
 	for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
 		const Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
 		if (build_presets.has(preset->get_name())) {
-			selected.push_back(preset);
+			checked.push_back(preset);
 		}
 	}
+	return checked;
+}
+
+// The name used last time, with an extension that the platform accepts.
+String ProjectExportDialog::_get_export_file_name(const Ref<EditorExportPreset> &p_preset) const {
+	const List<String> extensions = p_preset->get_platform()->get_binary_extensions(p_preset);
+	const String file = p_preset->get_export_path().get_file();
+	if (!file.is_empty() && (extensions.is_empty() || extensions.find(file.get_extension()))) {
+		return file;
+	}
+	const String name = file.is_empty() ? default_filename : file.get_basename();
+	return extensions.is_empty() ? name : name + "." + extensions.front()->get();
+}
+
+// Ask for a file when one platform is checked, and for a folder when there are several.
+void ProjectExportDialog::_choose_export_location() {
+	const Vector<Ref<EditorExportPreset>> checked = _get_checked_presets();
+	ERR_FAIL_COND(checked.is_empty());
+
+	export_project->clear_filters();
+	String directory;
+	if (checked.size() == 1) {
+		const Ref<EditorExportPreset> &preset = checked[0];
+		const Ref<EditorExportPlatform> platform = preset->get_platform();
+		for (const String &extension : platform->get_binary_extensions(preset)) {
+			// TRANSLATORS: This is the name of a project export file format. %s will be replaced by the platform name.
+			export_project->add_filter("*." + extension, vformat(TTR("%s Export"), platform->get_name()));
+		}
+		export_project->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+		export_project->set_title(vformat(TTR("Export %s"), preset->get_name()));
+		directory = preset->get_export_path().get_base_dir();
+	} else {
+		export_project->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_DIR);
+		export_project->set_title(TTR("Export Each Platform to a Subfolder of..."));
+		directory = EditorSettings::get_singleton()->get_project_metadata("export_options", "export_folder", "");
+	}
+
+	// Start in the last location, or in the closest folder that still exists.
+	const String project = ProjectSettings::get_singleton()->globalize_path("res://");
+	directory = directory.is_absolute_path() ? directory : project.path_join(directory).simplify_path();
+	while (!DirAccess::exists(directory)) {
+		const String parent = directory.get_base_dir();
+		if (parent == directory || parent.is_empty()) {
+			directory = project;
+			break;
+		}
+		directory = parent;
+	}
+	export_project->set_current_dir(directory);
+	if (checked.size() == 1) {
+		export_project->set_current_file(_get_export_file_name(checked[0]));
+	}
+	export_project->popup_file_dialog();
+}
+
+void ProjectExportDialog::_export_to_file(const String &p_path) {
+	const Vector<Ref<EditorExportPreset>> checked = _get_checked_presets();
+	ERR_FAIL_COND(checked.size() != 1);
+
+	// Save this name for use in future exports (but drop the file extension).
+	default_filename = p_path.get_file().get_basename();
+	EditorSettings::get_singleton()->set_project_metadata("export_options", "default_filename", default_filename);
+	checked[0]->set_export_path(p_path);
+	_export_checked();
+}
+
+void ProjectExportDialog::_export_to_folder(const String &p_path) {
+	EditorSettings::get_singleton()->set_project_metadata("export_options", "export_folder", p_path);
+	const Vector<Ref<EditorExportPreset>> checked = _get_checked_presets();
+	HashMap<String, int> systems;
+	for (const Ref<EditorExportPreset> &preset : checked) {
+		systems[preset->get_platform()->get_os_name()]++;
+	}
+	for (const Ref<EditorExportPreset> &preset : checked) {
+		// Preset names are unique, so two exports for one system do not overwrite each other.
+		const String system = preset->get_platform()->get_os_name();
+		const String folder = OS::get_singleton()->get_safe_dir_name(systems[system] == 1 ? system : preset->get_name());
+		preset->set_export_path(p_path.path_join(folder).path_join(_get_export_file_name(preset)));
+	}
+	_export_checked();
+}
+
+void ProjectExportDialog::_export_checked() {
+	const Vector<Ref<EditorExportPreset>> selected = _get_checked_presets();
 	const bool debug = build_mode->get_selected() == 0;
+	export_path->update_property();
+	_update_build_status();
 
 	exporting = true;
 	result_dialog_log->clear();
 	{ // Scope for the editor progress, we must free it before showing the dialog at the end.
-		EditorProgress ep("build_selected", debug ? TTR("Building (Debug)") : TTR("Building (Release)"), selected.size(), true);
+		EditorProgress ep("export_checked", debug ? TTR("Exporting (Debug)") : TTR("Exporting (Release)"), selected.size(), true);
 
 		for (int i = 0; i < selected.size(); i++) {
 			const Ref<EditorExportPreset> &preset = selected[i];
@@ -1864,8 +1881,8 @@ ProjectExportDialog::ProjectExportDialog() {
 	build_button = memnew(Button);
 	build_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	build_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	build_button->set_tooltip_text(TTRC("Export the project for every checked platform, each to its own export path."));
-	build_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_build_selected));
+	build_button->set_tooltip_text(TTRC("Export the project for every checked platform. Asks where to save it first."));
+	build_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_choose_export_location));
 	build_hb->add_child(build_button);
 	duplicate_preset = memnew(Button);
 	duplicate_preset->set_tooltip_text(TTRC("Duplicate"));
@@ -2282,12 +2299,6 @@ ProjectExportDialog::ProjectExportDialog() {
 	get_ok_button()->set_tooltip_text(TTRC("Export the project resources as a PCK or ZIP package. This is not a playable build, only the project data without a Godot executable."));
 	get_ok_button()->set_disabled(true);
 
-	export_button = add_button(TTRC("Export Project..."), !DisplayServer::get_singleton()->get_swap_cancel_ok(), "export");
-	export_button->set_tooltip_text(TTRC("Export the project as a playable build (Godot executable and project data) for the selected preset."));
-	export_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_export_project));
-	// Disable initially before we select a valid preset.
-	export_button->set_disabled(true);
-
 	export_pck_zip = memnew(EditorFileDialog);
 	export_pck_zip->add_filter("*.zip", TTRC("ZIP File"));
 	export_pck_zip->add_filter("*.pck", TTRC("Godot Project Pack"));
@@ -2351,9 +2362,9 @@ ProjectExportDialog::ProjectExportDialog() {
 	export_project = memnew(EditorFileDialog);
 	export_project->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
 	add_child(export_project);
-	export_project->connect("file_selected", callable_mp(this, &ProjectExportDialog::_export_project_to_path));
+	export_project->connect("file_selected", callable_mp(this, &ProjectExportDialog::_export_to_file));
+	export_project->connect("dir_selected", callable_mp(this, &ProjectExportDialog::_export_to_folder));
 
-	export_project->add_option(TTRC("Export With Debug"), Vector<String>(), EditorSettings::get_singleton()->get_project_metadata("export_options", "export_debug", true));
 	export_pck_zip->add_option(TTRC("Export With Debug"), Vector<String>(), EditorSettings::get_singleton()->get_project_metadata("export_options", "export_debug", true));
 	export_pck_zip->add_option(TTRC("Export As Patch"), Vector<String>(), EditorSettings::get_singleton()->get_project_metadata("export_options", "export_as_patch", true));
 

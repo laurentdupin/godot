@@ -39,8 +39,10 @@ that consume `godot_runtime.json`. Sign the editor after packing.
 
 The export window groups platforms into profiles. A profile has one name and
 holds the settings that its platforms share, such as the product name, version,
-identifier, icon, files and scripts. Check platforms in any profile and press
-*Build Selected* to export them all.
+identifier, icon, files and scripts. Check platforms in any profile, choose
+Debug or Release and press *Export*. The window always asks where to export: a
+file for one platform, or a folder for several. Each platform then gets its own
+subfolder, such as `Windows` and `Android`.
 
 * Select a profile to edit its shared settings. Below each one, the window names
   the platforms that use another value.
