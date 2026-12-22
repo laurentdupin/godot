@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 5)
+# ECS scenes in Godot: draft plan (revision 6)
 
 Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 5 runs scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 6 adds the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -177,7 +177,7 @@ In the example, 500 enemies can hit the player in the same frame. Each subtracts
 - changes another object, then reads back the value it changed;
 - uses the result of another object's method when that method also changes something;
 - uses `await`, untyped values or a `Dictionary`;
-- calls an engine function not marked as safe for this use.
+- calls native code (5.4), or an engine function not marked as safe for this use.
 
 **One difference from a normal scene remains.** Godot runs nodes in tree order, so different scripts are interleaved: A1, B1, A2, B2. Here all A run, then all B. A script relying on the order between individual objects may behave differently. `process_priority` is respected, and a scene or script can be switched to *tree order*, which means main thread.
 
@@ -243,14 +243,61 @@ A factor of two on the script itself rarely decides a frame, since handing resul
 
 **C remains possible later**, for example only on export and only for scripts the profiler shows to be limiting. It would start from the same analysis, so choosing the VM now closes no door. A JIT compiler is not proposed: iOS does not allow it, and it would be as much work as C with fewer tools.
 
-**Handwritten `native` functions** remain available for special cases, as today. They run on the main thread unless the author marks them safe.
-
 ### 5.3 Running the work
 
 - Each function of each script is a system. Within one Godot step, the engine works out from the lists above which systems depend on each other. If two conflict, the lower `process_priority` runs first, then the script that appears first in the scene tree. Otherwise they may overlap.
 - A system is split into jobs of whole pages. Job size comes from measured time per object. Under about 50 µs in total, it is not split.
 - Jobs run on Godot's existing worker threads. Every pool task takes one shared lock, and waiting for a group makes the caller sleep. So the engine starts one runner per worker for each step, and runners share jobs through atomic counters. The main thread helps instead of waiting.
 - Results do not depend on the number of cores, because recorded changes are applied in scene order.
+
+### 5.4 Native code
+
+The engine can read a script and know what it touches. It cannot do that with native code, which may write files, call the operating system, keep hidden state, start threads, or use a library that only works on one thread. **So native code runs on the main thread by default**, and so does any script function that calls it, directly or through another function.
+
+How much else must stop meanwhile depends on what the native code can reach:
+
+| Native code | What it can reach | Rule |
+|---|---|---|
+| `native` function in a CGD script | Only the values passed to it: numbers, strings, read-only views of arrays. It receives no nodes and no scene data | Main thread. Other scripts may keep running on the workers |
+| GDExtension, C# and add-ons | Any object, through engine pointers, and it can call back into scripts | Main thread, **and alone**: nothing else runs until it returns |
+| Godot's own functions | Known, because the engine is ours | Each is marked safe, recorded for later, or main thread. Unmarked means main thread |
+
+Calls run in the same order as today, one at a time.
+
+**Keeping the rest parallel.** One native call puts the whole function on the main thread. The usual fix is to move it to its own function or script:
+
+```c
+// Batch and parallel: 10,000 enemies
+void _process(float delta) {
+    position += direction * speed * delta;
+    if (health <= 0.0) { stats.kills += 1; queue_free(); }
+}
+
+// stats.cgd, one object. Main thread, because it calls native code
+void _process(float delta) {
+    if (kills != sent_kills) {
+        sent_kills = kills;
+        steam_set_stat(kills);
+    }
+}
+```
+
+When the result of a native call is not used, the engine could record the call and run it on the main thread after the step, so that the function stays parallel. That changes *when* the call happens, so it is not automatic. It is a possible later option.
+
+**Opting in.** A pure calculation in C can be marked:
+
+```c
+@parallel_safe
+static native float noise(float x, float y) { ... }
+```
+
+This is a promise by the author that the function uses only its arguments, keeps no state between calls and calls nothing that is unsafe. The engine cannot verify it. The editor can warn about obvious problems, such as writable `static` variables. FLX used the same idea with `parallel stdio.printf;`.
+
+**Protecting scene data**
+
+- Native code never receives a pointer to a column. It gets copies, or views that are valid only during the call, as CGD native does today.
+- Threads started by native code must not call into the scene. Results come back through `call_deferred`, as in Godot today.
+- Native code that corrupts memory can still crash the game. Nothing here changes that.
 
 ---
 
@@ -308,7 +355,7 @@ The author does nothing. To force an order, `process_priority` works as it does 
 
 So an ECS scene can contain any node from the start. Types become native one by one, chosen by profiling.
 
-Scripts in C# or GDExtension run as they do today, on hosted objects.
+Scripts in C# or GDExtension run as they do today, on hosted objects, on the main thread and alone (5.4).
 
 **The hard part.** Engine code and add-ons hold direct pointers to `Node`. A native object has none. If something outside these scripts asks for one, the object must switch to hosted, or be represented by a temporary node. How often this happens decides how fast real projects get. M0 measures it.
 
@@ -422,6 +469,7 @@ M0 and M1 are small enough to stop after, if the results disappoint.
 | **The rules surprise people**: a value changed on another object is not visible at once | Reading it back is detected and handled by rule 5. Check mode finds the rest |
 | **Speed is hard to predict**, because one line can move a function to the main thread | The mark and reason are shown while typing |
 | **Add-ons and engine code need real nodes** | Hosted objects |
+| **A function marked `@parallel_safe` is not** | Off by default. Check mode runs it both ways, which finds some mistakes but not all |
 | **Batching changes the picture** | Separate instances by default until proven identical |
 | **Merging new Godot versions** | New code in its own module. Small, listed hooks in the engine |
 
@@ -438,12 +486,13 @@ A faster VM alone would help normal scenes, but the test in 2.4 shows it needs p
 1. **The five rules.** Are they enough to feel like normal scripting, and is there a common gameplay pattern where they give a wrong result that rule 5 does not catch?
 2. **Script by script instead of tree order (section 4).** Right default, or should the engine detect scripts that depend on the order?
 3. **Batch VM or C (5.2).** Is a batch VM the right first step, and how badly will uneven branches and loops in real gameplay code hurt it?
-4. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
-5. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
-6. **Native objects with no `Node`.** What should happen when an add-on asks for one?
-7. **Order inside a step (6.3).** Is `process_priority`, then position in the scene tree, enough when many scripts share data?
-8. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
-9. **Are the go or no-go targets strict enough?**
+4. **Native code (5.4).** Is it right that a CGD `native` function may overlap with other scripts, while GDExtension and C# must run alone?
+5. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
+6. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
+7. **Native objects with no `Node`.** What should happen when an add-on asks for one?
+8. **Order inside a step (6.3).** Is `process_priority`, then position in the scene tree, enough when many scripts share data?
+9. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
+10. **Are the go or no-go targets strict enough?**
 
 ## 15. Decision for the owner
 
