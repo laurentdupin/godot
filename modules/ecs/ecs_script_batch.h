@@ -109,6 +109,11 @@ class ECSScriptBatch : public RefCounted {
 	int used_outside = 0;
 	uint64_t flushes = 0; // See `SceneTree::get_transform_flushes()`. From the last step.
 	uint32_t next_check = 0;
+	// What thread groups cost since the last step, and between the two steps before.
+	struct ThreadCost {
+		int given = 0;
+		uint64_t usec = 0;
+	} thread_cost, last_thread_cost;
 	uint64_t usec_objects = 0;
 	uint64_t usec_script = 0;
 	uint64_t usec_redo = 0;
@@ -155,6 +160,7 @@ public:
 	void leave(Node3D *p_node); // The node still runs, but no longer in this batch.
 	void leave_with(const Node *p_node); // Every object that is this node, above it or below it.
 	void hand_over_all(); // All objects are up to date until the next step.
+	void hand_over_to_threads(); // The same, and measures it.
 	void check_some(); // Reports objects that should have left. For debug builds.
 	bool has(const Node *p_node) const { return p_node->get_process_batch() == &turn; }
 	bool needs_update() const { return !active || mixed || touched || left > 0; }

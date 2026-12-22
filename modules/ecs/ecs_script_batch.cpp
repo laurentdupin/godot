@@ -365,6 +365,14 @@ void ECSScriptBatch::hand_over_all() {
 	}
 }
 
+void ECSScriptBatch::hand_over_to_threads() {
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	const int before = handed_over.size();
+	hand_over_all();
+	thread_cost.given += (int)handed_over.size() - before;
+	thread_cost.usec += OS::get_singleton()->get_ticks_usec() - start;
+}
+
 // A few in each step, so that all of them have their turn after a while.
 void ECSScriptBatch::check_some() {
 	for (uint32_t i = 0; active && i < MIN(rows.size(), 16u); i++) {
@@ -656,6 +664,8 @@ bool ECSScriptBatch::_step(double p_delta) {
 		start = now;
 	};
 	usec_objects = usec_script = usec_redo = 0;
+	last_thread_cost = thread_cost;
+	thread_cost = ThreadCost();
 	steps++;
 
 	// Other scripts may have switched objects off since the scene looked.
@@ -886,6 +896,8 @@ Dictionary ECSScriptBatch::get_timings() const {
 	result["drawn_together"] = together;
 	result["update"] = usec_update / 1000.0;
 	result["used_outside"] = used_outside;
+	result["given_to_threads"] = last_thread_cost.given;
+	result["giving_to_threads"] = last_thread_cost.usec / 1000.0;
 	result["redone_steps"] = redone_steps;
 	return result;
 }

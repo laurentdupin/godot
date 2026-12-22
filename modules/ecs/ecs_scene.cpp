@@ -117,7 +117,7 @@ void ECSScene::_before_process(const Vector<Node *> &p_nodes) {
 
 void ECSScene::_before_threads() {
 	for (const Group &group : groups) {
-		group.batch->hand_over_all();
+		group.batch->hand_over_to_threads();
 	}
 }
 
