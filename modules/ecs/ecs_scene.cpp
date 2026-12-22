@@ -205,6 +205,10 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 	bool last_is_mine = false;
 	for (int64_t index = 0; index < p_nodes.size(); index++) {
 		Node *node = p_nodes[index];
+		if (get_tree()->was_removed_in_this_pass(node)) {
+			nodes_version = UINT64_MAX; // Only in this pass, so look again in the next one.
+			continue;
+		}
 		if (node->get_parent() != last_parent) {
 			last_parent = node->get_parent();
 			last_is_mine = _is_mine(node);

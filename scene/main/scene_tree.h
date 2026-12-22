@@ -362,6 +362,8 @@ public:
 
 	void add_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.push_back(p_batcher); }
 	const LocalVector<NodeProcessBatcher *> &get_process_batchers() const { return process_batchers; }
+	// Such a node has no turn in the current round of processing, also when it is back in the tree.
+	bool was_removed_in_this_pass(const Node *p_node) const { return !nodes_removed_on_group_call.is_empty() && nodes_removed_on_group_call.has(const_cast<Node *>(p_node)); }
 	void remove_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.erase(p_batcher); }
 	const Vector<Node *> &get_process_nodes(); // The main group, in the order of `_process()`.
 	void _process_node_changed(Node *p_node);
