@@ -25,6 +25,8 @@ godot --path . --script check.gd -- report
 godot --path . --script check.gd -- exact
 godot --path . --script check.gd -- language
 godot --path . --script check.gd -- semantics
+godot --path . --script check.gd -- loops seed=1 count=150
+godot --path . --script check.gd -- loop_speed
 godot --path . --script check.gd -- outside
 godot --path . --script check.gd -- looks
 godot --path . --script check.gd -- used
@@ -34,4 +36,4 @@ godot --path . --script check.gd -- crowd
 godot --path . --script check.gd -- bot
 ```
 
-`report` tells how `zombie.cgd` was compiled. `exact` runs it in the normal VM and in the batch VM and compares every bit. `language` does the same for the scripts in `vm_tests`. `semantics` runs short scripts, in `vm_tests/cases`, that give another result if anything happens in another order. It ends with the number of failures. The errors about an index outside of an array are part of it. `outside` uses batched objects from other scripts, in every way that Godot offers, and compares each answer. `used` measures what that costs. `looks` compares pictures. `compare` compares with the C version, which rounds differently. `crowd` measures a player who is being bitten. `measure` turns vertical sync off. `bot` lets two simple players try to escape.
+`report` tells how `zombie.cgd` was compiled. `exact` runs it in the normal VM and in the batch VM and compares every bit. `language` does the same for the scripts in `vm_tests`. `semantics` runs short scripts, in `vm_tests/cases`, that give another result if anything happens in another order. It ends with the number of failures. The errors about an index outside of an array are part of it. `loops` does the same for every kind of loop, and then for random scripts: another `seed` gives others. `loop_speed` measures loops. `outside` uses batched objects from other scripts, in every way that Godot offers, and compares each answer. `used` measures what that costs. `looks` compares pictures. `compare` compares with the C version, which rounds differently. `crowd` measures a player who is being bitten. `measure` turns vertical sync off. `bot` lets two simple players try to escape.

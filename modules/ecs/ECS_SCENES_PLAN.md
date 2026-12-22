@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 13)
+# ECS scenes in Godot: draft plan (revision 14)
 
 Status: draft for review. A first batch VM exists as a test (2.7). The scene type, workers and editor parts are not implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 13 adds references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 14 adds loops (2.7). Revision 13 added references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -202,9 +202,25 @@ With zombies standing still and their scripts off, the node version also takes 1
 
 The normal version should only get slower down this table. That it does not shows how rough these numbers are, as other programs kept the PC busy. At 100% the batch is slower than normal scripts in this test, because each handed-out object costs about 0.6 µs. Two scripts that both visit all objects should therefore both be batches, which M2 must make fast.
 
+**Loops.** Each turn of a loop runs for all objects that still need one. `break`, `continue` and `return` leave objects out. A loop that changes shared values runs completely for one object before the next one starts. Only counting whole numbers in an array does not need this, because the order cannot change the sum. Supported: `while`, the `for (;;)` of CGD, `range()`, a number, a shared packed array, and `size()` of such an array.
+
+- **Same results** for 41 written loops with 1, 3 and 300 objects, and for 1,000 random scripts with nested loops, functions and shared values (`check.gd -- loops`). All 1,000 ran as a batch. The random scripts found one error, which had nothing to do with loops: a batch could turn `-0.0` into `0.0` when it handed a node back.
+- **The gain depends on how equal the loops are.** Script time for 5,000 objects, two runs that agree within 7%:
+
+| Loop | Normal scripts | Batch VM | Gain |
+|---|---:|---:|---:|
+| 8 turns over a shared array | 5.4 ms | 0.25 ms | 22 times |
+| 8 x 8 turns, with `continue` | 28.4 ms | 1.0 ms | 28 times |
+| 0 to 25 turns, uneven | 4.0 ms | 0.31 ms | 13 times |
+| 8 turns that count in an array | 4.4 ms | 0.10 ms | 43 times |
+| 8 turns that change a shared sum | 4.7 ms | 2.8 ms | 1.7 times |
+| 1 turn, but 100 turns for one object in 100 | 1.6 ms | 1.2 ms | 1.3 times |
+
+The last two are the weak cases. In the last one, every object of a block is computed again for each turn that a single one needs. Packing the remaining objects together, as 5.2 proposes, would help there. A shared sum of decimal numbers must keep its order, so it cannot become much faster.
+
 **Limits of references.** A node in a batch can only be used on the main thread. From another thread, it reports an error and gives an old value. Refused: physics interpolation, a script with `_notification`, and a reference from an object to one of its own children or to another object of the same batch.
 
-**Limits.** One PC, one run of each, in an editor build. The normal version is unsteady: 12 to 21 ms at 5,000 in most runs, and 35 ms in one. The value above is the highest of three repeats. The versions also draw differently, so the table compares whole solutions, not only the VM. No workers. A batch stops, and its nodes run normally, when one of them is removed or hidden. It does not notice every later change, such as another mesh, or another node that starts processing in between. Supported: numbers, vectors, `if`, early returns, script functions, packed arrays and a few maths functions. Not supported yet: loops, strings, creating or removing objects during play, references that differ per object or point into the same batch, and scripts that extend a script. Objects are ordinary nodes that hand their work over, so they still cost their memory and loading time.
+**Limits.** One PC, one run of each, in an editor build. The normal version is unsteady: 12 to 21 ms at 5,000 in most runs, and 35 ms in one. The value above is the highest of three repeats. The versions also draw differently, so the table compares whole solutions, not only the VM. No workers. A batch stops, and its nodes run normally, when one of them is removed or hidden. It does not notice every later change, such as another mesh, or another node that starts processing in between. Supported: numbers, vectors, `if`, early returns, script functions, packed arrays and a few maths functions. Not supported yet: loops over objects or other arrays, whole-number division and `%`, strings, creating or removing objects during play, references that differ per object or point into the same batch, and scripts that extend a script. Objects are ordinary nodes that hand their work over, so they still cost their memory and loading time.
 
 ### 2.8 What follows
 
@@ -670,7 +686,7 @@ The sizes are estimates from reading the code.
 | **M1**, started (2.7) | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
 | **M1a**, done (2.7) | The same result as a normal scene for everything the batch VM accepts | Each example of the review gives the same result or is refused, with and without optimizations (2.7) |
 | **M1b**, done on one thread (2.7) | References: real nodes whose values live in columns | Scripts, signals and add-ons see the current value without copying. Speed measured with 0 to 100% of the objects used from outside |
-| **M1c** | Loops | Same results with uneven counts, nested loops, `break`, `continue` and `return` |
+| **M1c**, done (2.7) | Loops | Same results with uneven counts, nested loops, `break`, `continue` and `return` |
 | **M2** | Tables, ordering between scripts, creating and removing objects, then workers: first independent work, then shared counts and smallest values. `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
 | **M3** | Scene file, editor, conversion, hosted nodes including `HTMLView` | An existing scene with a HUD, sounds and an animated character is converted, plays the same, and can be edited, saved and exported |
@@ -729,7 +745,7 @@ Astra reviewed revision 11 by reading the code. Its examples were then run on bo
 
 1. Is undoing a step sound in every case, or is there an effect that escapes it?
 2. How much of `Node3D` has to change so that every reader finds the values in the columns (7)?
-3. Do loops keep enough of the gain (M1c)?
+3. Loops keep most of the gain when objects need a similar number of turns (2.7). Is packing the remaining objects worth it for the uneven ones?
 
 ## 15. Decision for the owner
 
