@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 6)
+# ECS scenes in Godot: draft plan (revision 7)
 
 Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 6 adds the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 7 adds how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -299,6 +299,47 @@ This is a promise by the author that the function uses only its arguments, keeps
 - Threads started by native code must not call into the scene. Results come back through `call_deferred`, as in Godot today.
 - Native code that corrupts memory can still crash the game. Nothing here changes that.
 
+### 5.5 Engine functions and transforms
+
+A script line such as `rotate_y(0.1)` or `global_position` calls engine code. The script compiler cannot see from the call what that code reads or changes.
+
+**What Godot records today is not enough.** Each function exposed to scripts carries a `const` flag. `Node3D` itself has 26 functions marked `const` and 45 that are not. The flag has two problems:
+
+- It does not say *which* data is read or changed.
+- `const` does not mean that nothing is written. `Node3D` keeps the same transform in several forms (`node_3d.h:113`): local, global, and Euler rotation with scale. All are `mutable`, with bits marking which are out of date. Reading `rotation` or `global_transform` can therefore recompute and **write** the stored value. Reading a global transform can also do this for every parent (`node_3d.cpp:640`).
+
+**A new representation for native objects**
+
+| Column | Contains | Written by |
+|---|---|---|
+| Position | Local position | Scripts and engine functions |
+| Orientation | Local basis, Euler rotation and scale, and which form was set last | Scripts and engine functions |
+| Global transform | Result of the parents and the local values | **Only the engine** |
+
+- **Reading never writes.** If the requested form is not the one stored, it is computed into a temporary value and not saved.
+- Position and orientation are separate, so a script that turns objects does not conflict with one that reads positions.
+- Names in scripts do not change. `position`, `rotation`, `transform`, `global_position` and the others become views on these columns. Setting `transform` writes the first two. Setting `global_position` reads the parent's global transform and writes the position.
+
+**Global transforms.** After scripts change local values, the engine recomputes the affected global transforms, parents first, in parallel. It does this before drawing, and also between two scripts when the second one reads global values that the first may have changed. Inside a function, an object's own `global_position` is computed from its parent's global transform and its own current local values, so reading it after a move gives the new value, as today. If the parent runs the same script, rule 2 applies: its value from the start of the step is used. That differs from a normal scene.
+
+**Each engine function declares its access.** For example:
+
+| Function | Reads | Changes |
+|---|---|---|
+| `get_position` | position | nothing |
+| `translate` | position, orientation | position |
+| `rotate_y` | orientation | orientation |
+| `look_at` | position, orientation, parent's global transform | orientation |
+| `get_global_position` | position, parent's global transform | nothing |
+
+Today `look_at` sets the whole global transform (`node_3d.cpp:1250`), so it also writes back the same position with possible rounding. The new version would leave the position untouched.
+
+Native types have no `Node`, so their functions need a new version that works on columns in any case. The declaration is written with that version. In test builds, the columns a function does not declare are made inaccessible to it, so a wrong declaration fails a test instead of causing a rare race. **A function without a declaration runs on the main thread.** Thousands of functions therefore do not need to be declared before the first version works.
+
+**Values are simpler.** `Vector3`, `Basis` and `Transform3D` are copied in Godot scripts. `var t = transform; t.origin.x = 5` changes only the copy. `transform.origin.x = 5` is compiled as read, change, write back, so the write is visible to the script compiler. `Array` and `Dictionary` are shared by reference, and are treated as changed when passed to code that is not known.
+
+Hosted objects keep their real node and today's representation. Their transforms are read before the step, and changes are applied on the main thread.
+
 ---
 
 ## 6. Scene file and order of execution
@@ -487,12 +528,13 @@ A faster VM alone would help normal scenes, but the test in 2.4 shows it needs p
 2. **Script by script instead of tree order (section 4).** Right default, or should the engine detect scripts that depend on the order?
 3. **Batch VM or C (5.2).** Is a batch VM the right first step, and how badly will uneven branches and loops in real gameplay code hurt it?
 4. **Native code (5.4).** Is it right that a CGD `native` function may overlap with other scripts, while GDExtension and C# must run alone?
-5. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
-6. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
-7. **Native objects with no `Node`.** What should happen when an add-on asks for one?
-8. **Order inside a step (6.3).** Is `process_priority`, then position in the scene tree, enough when many scripts share data?
-9. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
-10. **Are the go or no-go targets strict enough?**
+5. **Transforms (5.5).** Is computing global values between scripts right, or should scripts see the value from the start of the step unless they ask for a new one?
+6. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
+7. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
+8. **Native objects with no `Node`.** What should happen when an add-on asks for one?
+9. **Order inside a step (6.3).** Is `process_priority`, then position in the scene tree, enough when many scripts share data?
+10. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
+11. **Are the go or no-go targets strict enough?**
 
 ## 15. Decision for the owner
 
