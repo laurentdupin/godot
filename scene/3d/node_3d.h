@@ -217,6 +217,8 @@ private:
 protected:
 	_FORCE_INLINE_ void set_ignore_transform_notification(bool p_ignore) { data.ignore_notification = p_ignore; }
 
+	virtual void _physics_interpolated_changed() override;
+
 	_FORCE_INLINE_ void _use_external_values() const { data.external.use(); }
 	_FORCE_INLINE_ void _update_local_transform() const;
 	_FORCE_INLINE_ void _update_rotation_and_scale() const;

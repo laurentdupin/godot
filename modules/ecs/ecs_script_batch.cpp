@@ -89,16 +89,22 @@ static bool _is_skewed(const Node3D *p_node) {
 	return !made.is_equal_approx(p_node->get_basis());
 }
 
+// The settings of the object itself. They can change while the object has its own values.
+static String _check_settings(const Node3D *p_node) {
+	if (p_node->is_processing_internal() || p_node->is_set_as_top_level() || p_node->is_scale_disabled() || p_node->is_physics_interpolated_and_enabled() || p_node->get_process_thread_group() != Node::PROCESS_THREAD_GROUP_INHERIT) {
+		return "An object is top level, has scaling disabled, or uses physics interpolation, internal processing or its own thread group.";
+	}
+	return _is_skewed(p_node) ? "An object is skewed." : "";
+}
+
 String ECSScriptBatch::check_object(const Node3D *p_node) {
 	ScriptInstance *instance = p_node->get_script_instance();
 	if (!instance || instance->is_placeholder() || instance->get_language() != GDScriptLanguage::get_singleton()) {
 		return "Only nodes with a CGD or GDScript script can be in a batch.";
 	}
-	if (p_node->is_processing_internal() || p_node->is_set_as_top_level() || p_node->is_scale_disabled() || p_node->is_physics_interpolated_and_enabled() || p_node->get_process_thread_group() != Node::PROCESS_THREAD_GROUP_INHERIT) {
-		return "An object is top level, has scaling disabled, or uses physics interpolation, internal processing or its own thread group.";
-	}
-	if (_is_skewed(p_node)) {
-		return "An object is skewed.";
+	const String settings = _check_settings(p_node);
+	if (!settings.is_empty()) {
+		return settings;
 	}
 	if (p_node->is_moved_by_parent_batch()) {
 		return "It is below an object of another batch.";
@@ -771,7 +777,7 @@ void ECSScriptBatch::_before_frame() {
 		if (!row.node) {
 			continue;
 		}
-		if (row.node->is_set_as_top_level() || _is_skewed(row.node) || (row.changed && !_look(index).is_empty())) {
+		if (!_check_settings(row.node).is_empty() || (row.changed && !_look(index).is_empty())) {
 			_evict(index, false); // It draws itself from now on.
 		}
 	}

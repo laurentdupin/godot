@@ -1050,6 +1050,10 @@ void Node3D::reparent(RequiredParam<Node> p_parent, bool p_keep_global_transform
 	}
 }
 
+void Node3D::_physics_interpolated_changed() {
+	data.external.changed();
+}
+
 void Node3D::set_disable_scale(bool p_enabled) {
 	ERR_THREAD_GUARD;
 	data.external.changed();
