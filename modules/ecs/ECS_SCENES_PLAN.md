@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 4)
+# ECS scenes in Godot: draft plan (revision 5)
 
 Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 4 removes the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 5 runs scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -19,9 +19,9 @@ Claims about existing code were read in the source or measured. Everything about
 **What the engine does behind it**
 
 1. Variables of all objects using the same script are stored together in columns, not inside separate objects.
-2. The script is compiled to native code, as one loop over all those objects.
-3. The compiler sees what each function reads and changes. From that, the engine works out what can overlap and spreads the work over the cores.
-4. A function the compiler cannot prove safe runs as it does today: on the main thread, one object at a time. The editor says why.
+2. The script VM is adapted to run each instruction for a whole block of objects, instead of running the whole script for one object at a time.
+3. The script compiler sees what each function reads and changes. From that, the engine works out what can overlap and spreads the work over the cores.
+4. A function that cannot be proven safe runs as it does today: on the main thread, one object at a time. The editor says why.
 
 Point 4 is what makes this transparent. **The default is correct behaviour. Speed is added where it can be proven.**
 
@@ -91,20 +91,27 @@ Same PC and build. One `HTMLView` of 1280x720 on Vulkan, with absolutely positio
 
 For comparison, 1,000 Godot `Label` nodes: moving all of them does not measurably change the frame time. Changing all their texts adds about 9 ms, and changing 100 adds 0.2 ms.
 
-### 2.4 Normal scripts against a compiled loop
+### 2.4 Ways to run a script
 
-The script of section 3 without its attack, on 20,000 `Node3D` objects, compared with the same arithmetic as one hand-written C loop over packed data:
+The movement and health part of the script in section 3, on 20,000 objects, without drawing:
 
 | Version | Time per frame | Threads |
 |---|---:|---:|
-| 20,000 scripted nodes (CGD on Godot's script VM) | 6.83 ms | 1 |
-| One compiled loop over the same values | 0.025 ms | 1 |
+| 20,000 scripted nodes, as today | 6.83 ms | 1 |
+| Today's VM, one call looping over packed arrays | 3.04 ms | 1 |
+| The same, split into 16 tasks | 0.53 ms | 16 |
+| **Batch VM (model):** each instruction runs over 1,024 objects | 0.066 ms | 1 |
+| Compiled C loop | 0.035 ms | 1 |
 
-That is about 270 times faster **without any parallelism**. It is the best case: simple arithmetic, compact data that fits in the CPU cache, and no rendering in either version. The loop also leaves out the test that removes dead objects. Real scripts will gain less. It still shows where the time goes: calling a script 20,000 times and reaching scattered objects, not the arithmetic.
+- Better data layout alone gives about 2 times. The VM then remains the limit, because it interprets every instruction again for every object.
+- Running each instruction over a block shares that cost between 1,024 objects. The model is about 100 times faster than nodes, and about half the speed of C.
+- All of this is before using more cores.
+
+**Limits.** The batch VM is a hand-written model in C with six instructions called through a table. It is not a real VM. The script is simple arithmetic whose data fits in the CPU cache, and its only branch is never taken, so it is a best case for both the model and C. The two VM rows come from an editor build, which includes debug checks a release build does not have.
 
 ### 2.5 What follows
 
-- **Layout and compilation come first, parallelism second.** Even one core gains a lot, which matters on Quest.
+- **Layout and batch execution come first, parallelism second.** Even one core gains a lot, which matters on Quest.
 - Handing results to the engine then becomes the bottleneck: about 0.12 µs per separate render instance, on one thread.
 - HCSR costs follow the size of a document that changed, not the number of changes.
 - Splitting work costs in the order of 16 µs, so short work stays on one thread.
@@ -161,7 +168,7 @@ Running objects in parallel means some effects cannot be instant. These rules ar
 | 2 | A script reads **another** object | It sees the latest finished value. For objects running the same script, that is the value from the start of the step |
 | 3 | A script changes **another** object, or calls a method on it without using the result | Applied as soon as this script's step ends, in scene order. Several `+=` or `-=` add up, so no hit is lost |
 | 4 | A script creates or removes objects | Applied at the end of the step. `queue_free` already works this way |
-| 5 | The compiler cannot prove that rules 1 to 4 give the expected result | The function runs on the main thread, in tree order, with today's exact behaviour |
+| 5 | The script compiler cannot prove that rules 1 to 4 give the expected result | The function runs on the main thread, in tree order, with today's exact behaviour |
 
 In the example, 500 enemies can hit the player in the same frame. Each subtracts from `target.health`, and the engine adds up the subtractions. The author did not have to think about it.
 
@@ -174,7 +181,7 @@ In the example, 500 enemies can hit the player in the same frame. Each subtracts
 
 **One difference from a normal scene remains.** Godot runs nodes in tree order, so different scripts are interleaved: A1, B1, A2, B2. Here all A run, then all B. A script relying on the order between individual objects may behave differently. `process_priority` is respected, and a scene or script can be switched to *tree order*, which means main thread.
 
-**Check mode.** Because the script VM still exists, the editor can run the same scene both ways with the same input and report the first difference. This tests the compiler, and gives the author a way to trust it.
+**Check mode.** The one-object-at-a-time VM still exists, so the editor can run the same scene both ways with the same input and report the first difference. This tests the batch VM, and gives the author a way to trust it.
 
 ---
 
@@ -189,11 +196,9 @@ In the example, 500 enemies can hit the player in the same frame. Each subtracts
 - Strings and arrays are kept in side storage. Arrays of plain values are usable in parallel code. A `Dictionary` is not.
 - Each page records which columns changed, so unchanged data is neither recomputed nor sent again.
 
-### 5.2 Compiler
+### 5.2 Running scripts: a batch VM
 
-The analyzer already resolves the type of every expression in a typed script, including which class a member such as `target.health` belongs to. That is the information needed to list what a function reads and writes. The compiler would also follow calls to other script functions.
-
-The list for `_process` above:
+**Finding what a function uses.** The analyzer already resolves the type of every expression in a typed script, including which class a member such as `target.health` belongs to. From that, the script compiler lists what each function reads and writes, following calls to other script functions. For `_process` in section 3:
 
 | Data | Access | Consequence |
 |---|---|---|
@@ -202,27 +207,43 @@ The list for `_process` above:
 | `Player.health` | subtract on other | Recorded per job, added up afterwards |
 | `queue_free` | remove | Recorded |
 
-It then produces C, simplified here:
+**Running it.** Today the VM runs all instructions for object 1, then all for object 2. The batch VM runs instruction 1 for a block of objects, then instruction 2 for the same block:
 
-```c
-for (int i = first; i < last; i++) {
-    const Vector3 target_pos = lookup_position(target[i]);
-    Vector3 dir = direction_to(position[i], target_pos);
-    position[i] = add(position[i], mul(dir, speed[i] * delta));
-    if (distance(position[i], target_pos) < 1.0f)
-        record_add(job, target[i], PLAYER_HEALTH, -10.0f * delta);
-    if (health[i] <= 0.0f)
-        record_remove(job, i);
-}
+```
+direction_to   tmp1[0..1023] = position[0..1023], target position
+multiply       tmp2[0..1023] = tmp1, speed[0..1023]
+multiply       tmp1[0..1023] = tmp2, delta
+add            position[0..1023] = position, tmp1
 ```
 
-The author never sees this unless they ask for it.
+Each line is a small typed loop written once in the engine and compiled with it.
 
-**What exists already.** CGD has the compiler toolchain, cache, error positions, hot reload and export for native code on Windows, Linux, macOS and Android. What it compiles today is C written by hand inside `native` blocks. Ordinary CGD code runs on the script VM.
+**What can be reused.** The tokenizer, parser, analyzer, and the walk through the syntax tree. `GDScriptCodeGenerator` is already an abstract interface with one implementation, for today's bytecode. The batch VM would add a second one.
 
-**What is missing.** A translator from analysed CGD to C. This is the largest new piece of the project. `GDScriptCodeGenerator` is an abstract interface with one implementation, for bytecode, which shows the compiler is already separated from its output. Whether to reuse that interface or translate from the analysed syntax tree is to be decided in M1.
+**What must be new.** The execution part. Today's instructions work on `Variant` values, which carry a type and are reached through one object's pointers. For example, reading a built-in property goes through a lookup by name in `ClassDB` (`gdscript_vm.cpp:1299`). Batch instructions need plain typed columns. So this is a second VM beside the current one, sharing its front end, not a small change to it.
 
-**Handwritten `native` functions** remain possible inside a script for special cases. Compiled code calls them directly with plain values. They run on the main thread unless marked safe by the author.
+**Branches and loops** are the difficult part, because objects in a block may go different ways:
+
+- `if`: the block is split into the objects that take each side, and each side runs for its own list. A side with no objects is skipped.
+- `for` and `while`: objects leave the list when their loop ends.
+- Very uneven code gains less. The worst case is close to running objects one by one, but still on packed data and several cores.
+
+**Why not translate to C?**
+
+| | Batch VM | Translate to C |
+|---|---|---|
+| Speed in the test above | 0.066 ms | 0.035 ms |
+| C compiler needed on the developer's PC | No | Yes |
+| Waiting after a script change | None expected | A compile |
+| Platforms | Expected on all that Godot supports | Windows, Linux, macOS and Android |
+| Matching today's behaviour | Same front end, value rules must be matched | Same, plus C's own rules |
+| Uneven branches | Weaker | Stronger |
+
+A factor of two on the script itself rarely decides a frame, since handing results to the renderer then costs more. The batch VM is therefore the first choice.
+
+**C remains possible later**, for example only on export and only for scripts the profiler shows to be limiting. It would start from the same analysis, so choosing the VM now closes no door. A JIT compiler is not proposed: iOS does not allow it, and it would be as much work as C with fewer tools.
+
+**Handwritten `native` functions** remain available for special cases, as today. They run on the main thread unless the author marks them safe.
 
 ### 5.3 Running the work
 
@@ -289,7 +310,7 @@ So an ECS scene can contain any node from the start. Types become native one by 
 
 Scripts in C# or GDExtension run as they do today, on hosted objects.
 
-**The hard part.** Engine code and add-ons hold direct pointers to `Node`. A native object has none. If something outside the compiled scripts asks for one, the object must switch to hosted, or be represented by a temporary node. How often this happens decides how fast real projects get. M0 measures it.
+**The hard part.** Engine code and add-ons hold direct pointers to `Node`. A native object has none. If something outside these scripts asks for one, the object must switch to hosted, or be represented by a temporary node. How often this happens decides how fast real projects get. M0 measures it.
 
 ---
 
@@ -361,16 +382,15 @@ Two limits come from HCSR and not from this design:
 ## 9. Editor and debugging
 
 - Opening an ECS scene shows normal nodes in the tree, the 3D view and the inspector, so existing tools work. Saving writes `.ecscn`. Running does not create nodes for native objects. Scenes with many thousands of hand-placed objects have today's editing cost.
-- A breakpoint in a script moves that script to the VM for the debugging session.
+- A breakpoint in a script makes that script run one object at a time for the debugging session.
 - Changed scripts are swapped between frames. Variables are kept by name.
 - The profiler lists each script function with total time, time per object, and what it waited for.
-- Compiling takes time. Until it finishes, the scene can run on the VM.
 
 ---
 
 ## 10. Out of scope for the first version
 
-2D native types, networking, GPU simulation, web export, making every node type native, and parallel execution of untyped scripts. All except web still work, as hosted or main-thread code. Web has no CGD native support today, so an ECS scene there would run on the VM.
+2D native types, networking, GPU simulation, testing on the web, making every node type native, and parallel execution of untyped scripts. The rest still works, as hosted or main-thread code.
 
 ---
 
@@ -378,8 +398,8 @@ Two limits come from HCSR and not from this design:
 
 | # | Content | Done when |
 |---|---|---|
-| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be parallel, compiled but serial, or neither, and why. **If most real code falls in the last group, the design changes before anything is built** |
-| **M1** | Translator from typed CGD to C, one thread, normal scenes and tables in a test harness | Same results as the VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes |
+| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. **If most real code falls in the last group, the design changes before anything is built** |
+| **M1** | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
 | **M2** | Tables, rules 1 to 5, ordering, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
 | **M3** | Scene file, editor, conversion, hosted nodes including `HTMLView` | An existing scene with a HUD, sounds and an animated character is converted, plays the same, and can be edited, saved and exported |
@@ -388,7 +408,7 @@ Two limits come from HCSR and not from this design:
 | **M6** | HCSR: collected calls, documents on workers | A HUD of 125 elements changing every frame adds under 1 ms. Every value shown belongs to the current frame. HCSR image tests unchanged |
 | **M7** | More native types, hot reload, check mode in the editor | Chosen from profiles of real projects |
 
-M1 has value on its own: faster scripts in normal scenes, even if the rest is never built.
+M0 and M1 are small enough to stop after, if the results disappoint.
 
 ---
 
@@ -396,20 +416,20 @@ M1 has value on its own: faster scripts in normal scenes, even if the rest is ne
 
 | Risk | Response |
 |---|---|
-| **The translator is a large project**, and must match the script VM exactly, including number conversion and errors | Start with a small typed subset. Everything else falls back to the VM. Compare both automatically |
+| **The batch VM must match today's VM exactly**, including number conversion and errors | Start with a small typed subset. Everything else falls back to today's VM. Compare both automatically |
+| **Branching scripts gain little** | Tested in M1, before anything depends on it |
 | **Real scripts mostly need the main thread**, because they call nodes all the time | M0 measures it first. Collected calls (rule 3) cover the usual case, which is setting something without reading a result |
 | **The rules surprise people**: a value changed on another object is not visible at once | Reading it back is detected and handled by rule 5. Check mode finds the rest |
 | **Speed is hard to predict**, because one line can move a function to the main thread | The mark and reason are shown while typing |
 | **Add-ons and engine code need real nodes** | Hosted objects |
 | **Batching changes the picture** | Separate instances by default until proven identical |
-| **Compile time slows down iteration** | Run on the VM until the native version is ready |
 | **Merging new Godot versions** | New code in its own module. Small, listed hooks in the engine |
 
 ---
 
 ## 13. Why not simply improve normal scenes?
 
-Compiling scripts helps normal scenes too, and M1 delivers that. The rest needs a different scene, because a `Node` is a separate object with its own memory, reachable by any code at any time. That prevents both columns and safe parallel execution. A new scene type can state the five rules without breaking existing projects.
+A faster VM alone would help normal scenes, but the test in 2.4 shows it needs packed data to work on. That needs a different scene, because a `Node` is a separate object with its own memory, reachable by any code at any time. That prevents both columns and safe parallel execution. A new scene type can state the five rules without breaking existing projects.
 
 ---
 
@@ -417,7 +437,7 @@ Compiling scripts helps normal scenes too, and M1 delivers that. The rest needs 
 
 1. **The five rules.** Are they enough to feel like normal scripting, and is there a common gameplay pattern where they give a wrong result that rule 5 does not catch?
 2. **Script by script instead of tree order (section 4).** Right default, or should the engine detect scripts that depend on the order?
-3. **Translate CGD to C, or something else?** The alternatives are translating GDScript bytecode, or generating LLVM code directly.
+3. **Batch VM or C (5.2).** Is a batch VM the right first step, and how badly will uneven branches and loops in real gameplay code hurt it?
 4. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
 5. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
 6. **Native objects with no `Node`.** What should happen when an add-on asks for one?
@@ -433,7 +453,7 @@ Compiling scripts helps normal scenes too, and M1 delivers that. The rest needs 
 
 ## Appendix A. The prototype
 
-It proved that data in columns with known access scales: 7.1 times faster with 16 workers (2.1). Its hand-written declarations become the *output* of the compiler here, so its ideas remain while its syntax goes.
+It proved that data in columns with known access scales: 7.1 times faster with 16 workers (2.1). Its hand-written declarations become what the script compiler works out here, so its ideas remain while its syntax goes.
 
 Defects found, to avoid in the new runtime:
 
