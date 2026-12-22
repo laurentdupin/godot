@@ -107,11 +107,13 @@ func run() -> void:
 		for button in find("Button"):
 			if button.tooltip_text == title:
 				button.pressed.emit()
+				break
 		await get_tree().create_timer(0.3).timeout
 		if title == "Delete":
 			for confirm in find("ConfirmationDialog"):
 				if confirm.dialog_text.contains("all of its platforms"):
-					confirm.confirmed.emit()
+					confirm.get_ok_button().pressed.emit()
+					break
 		else:
 			result["profiles"] = tree.get_root().get_child_count()
 	await get_tree().create_timer(0.3).timeout
@@ -120,19 +122,33 @@ func run() -> void:
 	for line in find("LineEdit"):
 		if line.placeholder_text == "Optional":
 			line.text_submitted.emit("Renamed")
+			break
 	await get_tree().create_timer(0.3).timeout
 	var windows := tree.get_root().get_child(0).get_child(0)
 	await select(windows)
 	find("EditorPropertyPath")[0].emit_changed("export_path", "../out/from window/App.exe")
 	await get_tree().create_timer(0.3).timeout
+	windows = tree.get_root().get_child(0).get_child(0) # The list was filled again.
+	# Click along the row until the check box is hit.
+	var area := tree.get_item_area_rect(windows, 0)
+	for x in range(4, 80, 6):
+		for pressed in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = pressed
+			click.position = tree.get_global_transform_with_canvas() * (area.position + Vector2(x, area.size.y / 2))
+			click.global_position = click.position
+			dialog.push_input(click, true)
+		if windows.is_checked(0):
+			break
+	await get_tree().create_timer(0.3).timeout
 	result["checked"] = windows.is_checked(0)
-	windows.set_checked(0, true)
-	tree.item_edited.emit()
 	for button in find("Button"):
 		if button.text.begins_with("Build Selected"):
 			result["button"] = [button.text, button.disabled]
 			if not button.disabled:
 				button.pressed.emit()
+			break
 	await get_tree().create_timer(2.0).timeout
 	result["log"] = find("RichTextLabel").map(func(label): return label.get_parsed_text())
 	print("WINDOW:", JSON.stringify(result))
@@ -293,8 +309,12 @@ class Tests:
         (folder / "plugin.gd").write_text(WINDOW_SCRIPT, encoding="utf-8")
         with (project / "project.godot").open("a", encoding="utf-8") as stream:
             stream.write('[editor_plugins]\nenabled=PackedStringArray("res://addons/export_window/plugin.cfg")\n')
-        result = subprocess.run([str(workspace.editor), "--headless", "--editor", "--path", str(project)], capture_output=True, timeout=180)
-        log = (result.stdout + result.stderr).decode("utf-8", "replace")
+        command = [str(workspace.editor), "--headless", "--editor", "--path", str(project)]
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=60)
+            log = (result.stdout + result.stderr).decode("utf-8", "replace")
+        except subprocess.TimeoutExpired as error:
+            log = ((error.stdout or b"") + (error.stderr or b"")).decode("utf-8", "replace")
         line = next((line for line in log.splitlines() if line.startswith("WINDOW:")), None)
         expect(line, f"The window test did not finish:\n{log[-3000:]}")
         window = json.loads(line[len("WINDOW:"):])
