@@ -79,6 +79,16 @@ Variant *ECSProgram::get_member(Object *p_object, int p_member) {
 	return instance->get_member_ptr(p_member);
 }
 
+int ECSProgram::find_member(Object *p_object, const StringName &p_name) {
+	ScriptInstance *instance = p_object->get_script_instance();
+	Ref<GDScript> script = instance && !instance->is_placeholder() ? instance->get_script() : Ref<Script>();
+	if (script.is_null()) {
+		return -1;
+	}
+	const auto found = script->debug_get_member_indices().find(p_name);
+	return found ? found->value.index : -1;
+}
+
 /* Preparing */
 
 void ECSProgram::set_constant(int p_slot, double p_value) {
@@ -116,7 +126,7 @@ void ECSProgram::_remove_unused() {
 		changed = false;
 		for (int i = (int)code.size() - 1; i >= 0; i--) {
 			const ECSInstruction &in = code[i];
-			const bool removable = in.op <= ECSOp::LAST_PURE || in.op == ECSOp::LOAD_CELL || in.op == ECSOp::LOAD_ARRAY;
+			const bool removable = in.op <= ECSOp::LAST_PURE || in.op == ECSOp::LOAD_CELL;
 			keep[i] = !removable || slots[in.dst].kind == ECSSlot::COLUMN || used[in.dst];
 			if (keep[i]) {
 				_for_each_read(in, [&](int p_slot) {
@@ -214,6 +224,8 @@ void ECSProgram::_merge_smallest() {
 				matches = false;
 			} else if (store.op == ECSOp::STORE_CELL && store.target == cell && store.a == value) {
 				stores_value = true;
+			} else if (store.op == ECSOp::STORE_CELL && (store.a == code[load].dst || store.a == code[compare].dst || store.a == condition_slot)) {
+				matches = false; // It needs a value that would no longer exist.
 			} else if ((store.op == ECSOp::STORE_CELL || store.op == ECSOp::STORE_CELL_OBJECT) && store.target != cell && extra < 2) {
 				merged.extra_cell[extra] = store.target;
 				merged.extra_value[extra++] = store.op == ECSOp::STORE_CELL ? store.a : -1;
@@ -646,7 +658,9 @@ void ECSProgram::_execute(const ECSInstruction &p_in, int p_from, int p_to) {
 			MAP(FLOAT_TO_REAL, float, double, x)
 			MAP(INT_TO_FLOAT, double, int64_t, x)
 			MAP(INT_TO_REAL, float, int64_t, x)
-			MAP(FLOAT_TO_INT, int64_t, double, x)
+			// Lanes outside of the mask may hold anything, and C++ does not define
+			// this conversion for values that do not fit.
+			MAP(FLOAT_TO_INT, int64_t, double, x >= -9223372036854775808.0 && x < 9223372036854775808.0 ? (int64_t)x : INT64_MIN)
 			MAP2(EQ_REAL, uint8_t, float, x == y)
 			MAP2(NE_REAL, uint8_t, float, x != y)
 			MAP2(EQ_FLOAT, uint8_t, double, x == y)
@@ -695,7 +709,8 @@ void ECSProgram::_execute(const ECSInstruction &p_in, int p_from, int p_to) {
 					break;
 			}
 			if (unlikely(!valid)) {
-				error_line = p_in.line;
+				abandoned = true;
+				abandoned_reason = vformat("line %d uses an index outside of an array", p_in.line);
 			}
 		} break;
 
@@ -779,6 +794,12 @@ void ECSProgram::_execute(const ECSInstruction &p_in, int p_from, int p_to) {
 				_execute(store, best_lane, best_lane + 1);
 			}
 		} break;
+		case ECSOp::ABANDON:
+			if (_is_any_set(p_in.a, from, to)) {
+				abandoned = true;
+				abandoned_reason = reasons[p_in.target];
+			}
+			break;
 		case ECSOp::SKIP_IF_NONE:
 			break; // Handled by the loops below.
 	}
@@ -797,7 +818,11 @@ void ECSProgram::_execute_range(int p_begin, int p_end, int p_from, int p_to) {
 	}
 }
 
-void ECSProgram::run(LocalVector<ECSColumn> &p_columns, int p_rows) {
+bool ECSProgram::can_abandon() const {
+	return !reasons.is_empty() || !arrays.is_empty();
+}
+
+bool ECSProgram::run(LocalVector<ECSColumn> &p_columns, int p_rows) {
 	for (const ECSInstruction &in : prologue) {
 		_execute(in, 0, BLOCK);
 	}
@@ -810,9 +835,6 @@ void ECSProgram::run(LocalVector<ECSColumn> &p_columns, int p_rows) {
 				ECSColumn &column = p_columns[slots[i].column];
 				pointers[i] = column.data.ptr() + (size_t)row * get_value_size(column.type);
 			}
-		}
-		if (initial_mask >= 0 && !_is_any_set(initial_mask, 0, lanes)) {
-			continue;
 		}
 		int i = 0;
 		while (i < count) {
@@ -831,7 +853,16 @@ void ECSProgram::run(LocalVector<ECSColumn> &p_columns, int p_rows) {
 			_execute(in, 0, lanes);
 			i++;
 		}
+		if (unlikely(abandoned)) {
+			for (ECSArray &array : arrays) {
+				if (!array.backup.is_empty()) {
+					memcpy(array.data, array.backup.ptr(), array.backup.size());
+				}
+			}
+			return false;
+		}
 	}
+	return true;
 }
 
 /* Shared objects */
@@ -842,8 +873,12 @@ static bool _read_shared(const ECSSharedValue &p_value, Variant &r_value, String
 		r_error = vformat("The object that holds '%s' no longer exists.", p_value.name);
 		return false;
 	}
+	if (p_value.member >= 0 && ECSProgram::find_member(object, p_value.name) != p_value.member) {
+		r_error = vformat("The script that holds '%s' has changed.", p_value.name);
+		return false;
+	}
 	r_value = p_value.member >= 0 ? *ECSProgram::get_member(object, p_value.member) : object->get(p_value.name);
-	if (r_value.get_type() != p_value.type) {
+	if (!p_value.is_object && r_value.get_type() != p_value.type) {
 		r_error = vformat("'%s' changed its type.", p_value.name);
 		return false;
 	}
@@ -878,7 +913,7 @@ static void _split(const Variant &p_value, double *r_floats, int64_t &r_int) {
 }
 
 bool ECSProgram::begin_step(double p_delta, String &r_error) {
-	error_line = 0;
+	abandoned = false;
 	if (delta_slot >= 0) {
 		_fill(delta_slot, p_delta, 0);
 	}
@@ -895,12 +930,12 @@ bool ECSProgram::begin_step(double p_delta, String &r_error) {
 		}
 	}
 	for (ECSCell &cell : cells) {
+		if (!_read_shared(shared_cells[cell.shared], value, r_error)) {
+			return false;
+		}
 		if (cell.is_object) {
 			cell.as_int = -1;
 			continue;
-		}
-		if (!_read_shared(shared_cells[cell.shared], value, r_error)) {
-			return false;
 		}
 		double floats[3] = {};
 		int64_t integer = 0;
@@ -928,6 +963,7 @@ bool ECSProgram::begin_step(double p_delta, String &r_error) {
 #define ARRAY(m_type, m_getter)                                                                                   \
 	case Variant::m_type: {                                                                                       \
 		auto *packed = VariantInternal::m_getter(&value);                                                         \
+		array.identity = packed;                                                                                  \
 		array.size = packed->size();                                                                              \
 		array.data = array.written ? (uint8_t *)packed->ptrw() : (uint8_t *)const_cast<void *>((const void *)packed->ptr()); \
 	} break;
@@ -940,6 +976,22 @@ bool ECSProgram::begin_step(double p_delta, String &r_error) {
 				break;
 		}
 #undef ARRAY
+	}
+	for (uint32_t i = 0; i < arrays.size(); i++) {
+		for (uint32_t j = 0; j < i; j++) {
+			if (arrays[i].identity == arrays[j].identity && (arrays[i].written || arrays[j].written)) {
+				r_error = vformat("'%s' and '%s' are the same array.", arrays[j].name, arrays[i].name);
+				return false;
+			}
+		}
+		ECSArray &array = arrays[i];
+		if (array.written && can_abandon()) {
+			const int element = array.type == Variant::PACKED_VECTOR2_ARRAY ? 8 : (array.type == Variant::PACKED_VECTOR3_ARRAY ? 12 : 4);
+			array.backup.resize(array.size * element);
+			if (array.size > 0) {
+				memcpy(array.backup.ptr(), array.data, array.backup.size());
+			}
+		}
 	}
 	return true;
 }

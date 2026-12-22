@@ -1,0 +1,10 @@
+extends Node3D;
+class_name CaseObjectItems;
+CaseSharedItems shared;
+int index = 0;
+int health = 0;
+void _process(float delta) {
+    int amount = shared.items[index];
+    health += amount + 1;
+    shared.consume();
+}

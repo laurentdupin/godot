@@ -1,0 +1,16 @@
+extends Node3D;
+class_name CaseSharedPlayer;
+signal hit;
+bool shielded = false;
+float health = 100.0;
+int limit = 2;
+int hits = 0;
+PackedInt32Array log;
+void setup() { log.resize(3); }
+void take_damage(float amount) {
+    if (shielded) { return; }
+    health -= amount;
+    hits += 1;
+    log[0] += 1;
+    if (hits == limit) { hit.emit(); }
+}

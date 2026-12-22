@@ -1,0 +1,8 @@
+extends Node3D;
+class_name CaseObjectOrder;
+CaseSharedNone shared;
+int value = 1;
+int result = 0;
+int change() { value = 10; return 5; }
+int sum(int a, int b) { return a * 100 + b; }
+void _process(float _delta) { result += sum(value, change()); }

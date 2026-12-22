@@ -1,0 +1,5 @@
+extends Node3D;
+class_name CaseObjectBest;
+CaseSharedBest shared;
+float distance = 0.0;
+void _process(float delta) { shared.consider(distance); }

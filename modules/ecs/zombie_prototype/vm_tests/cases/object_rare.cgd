@@ -1,0 +1,13 @@
+extends Node3D;
+class_name CaseObjectRare;
+CaseSharedNone shared;
+int steps = 0;
+float value = 1.0;
+void _process(float _delta) {
+    steps += 1;
+    value = value * 1.5;
+    if (steps == 3) {
+        value = value + float(get_child_count());
+        add_child(Node3D.new());
+    }
+}

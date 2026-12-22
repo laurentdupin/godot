@@ -1,0 +1,5 @@
+extends Node3D;
+class_name CaseObjectChain;
+CaseSharedNone shared;
+Node3D leader;
+void _process(float _delta) { position = leader.position + Vector3.ONE; }

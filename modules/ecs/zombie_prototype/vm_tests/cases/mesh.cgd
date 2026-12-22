@@ -1,0 +1,4 @@
+extends MeshInstance3D;
+class_name CaseMesh;
+float speed = 0.0;
+void _process(float delta) { position.x += speed * delta; }

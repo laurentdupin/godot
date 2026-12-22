@@ -1,6 +1,6 @@
 extends SceneTree
 # Test run without a keyboard: compares the versions, measures them, and saves pictures.
-#   godot --path . --script check.gd -- [report] [exact] [language] [crowd] [compare] [measure] [shots] [bot]
+#   godot --path . --script check.gd -- [report] [exact] [language] [semantics] [looks] [crowd] [compare] [measure] [shots] [bot]
 const NAMES := ["scripts  ", "batch VM ", "C by hand"]
 const NORMAL := 0
 const BATCH := 1
@@ -24,6 +24,8 @@ func run() -> void:
 	if "report" in a: report()
 	if "exact" in a: exact()
 	if "language" in a: language()
+	if "semantics" in a: await semantics()
+	if "looks" in a: await looks()
 	if "compare" in a: compare()
 	if "crowd" in a: await crowd()
 	if "shots" in a: await shots()
@@ -51,7 +53,7 @@ func exact() -> void:
 			var first := play(NORMAL, n)
 			var second := play(BATCH, n)
 			var at := first_difference(first, second)
-			print("%d zombies, merge %s: %s (%d kills, %d bites run by the normal VM)" % [n, merge, "IDENTICAL after 900 steps" if at < 0 else "DIFFERENT from step %d: %s / %s" % [at + 1, first[at].slice(0, 5), second[at].slice(0, 5)], second[-1][1], bites])
+			print("%d zombies, merge %s: %s (%d kills, %d steps redone)" % [n, merge, "IDENTICAL after 900 steps" if at < 0 else "DIFFERENT from step %d: %s / %s" % [at + 1, first[at].slice(0, 5), second[at].slice(0, 5)], second[-1][1], redone])
 	game.batch.merge_smallest = true
 	# This comparison must fail: one zombie starts 0.0001 m further.
 	print("control: %s" % ("a small change is found from step %d" % (first_difference(play(NORMAL, 300), play(BATCH, 300, 0.0001)) + 1)))
@@ -61,13 +63,13 @@ func first_difference(a: Array, b: Array) -> int:
 		if a[i] != b[i]: return i
 	return -1
 
-var bites := 0
+var redone := 0
 
 # One entry for each step: the player's health, kills, the closest zombie and all positions.
 func play(version: int, n: int, shift := 0.0) -> Array:
 	seed(11)
 	game.set_process(false); game.player.set_process(false); game.horde.set_process(false)
-	game.horde.kills = 0; bites = 0
+	game.horde.kills = 0
 	game.player.health = 100.0; game.player.position = Vector3(3, 0, 5)
 	var state := PackedFloat32Array()
 	for i in n: state.append_array([randf_range(-40, 40), randf_range(-40, 40), randf_range(2.5, 5.5), randf_range(5, 100)])
@@ -84,7 +86,6 @@ func play(version: int, n: int, shift := 0.0) -> Array:
 		game.horde._process(delta)
 		if version == BATCH:
 			game.batch.step(delta)
-			bites += game.batch.get_timings().vm_calls
 		else:
 			for z in game.horde.get_children(): z._process(delta)
 		var entry := [game.player.health, game.horde.kills, game.horde._new_distance, game.horde._new_closest.get_index(), hash(game.horde._new_count), hash(game.horde._new_sum)]
@@ -95,6 +96,7 @@ func play(version: int, n: int, shift := 0.0) -> Array:
 			for z in game.horde.get_children(): turns.append(z.rotation)
 			entry.append(hash(turns))
 		result.append(entry)
+	if version == BATCH: redone = game.batch.get_timings().redone_steps
 	return result
 
 # The C version was written by hand and rounds differently, so it only comes close.
@@ -229,18 +231,150 @@ func play_test(batched: bool, n: int, merge: bool) -> Array:
 	batch.free(); holder.free(); shared.free(); health.free()
 	return result
 
-# A player who stands still until the crowd arrives: every bite runs in the normal VM.
+# A player who stands still until the crowd arrives.
 func crowd() -> void:
 	resume()
 	for version in [NORMAL, BATCH]:
 		seed(7); game.count = 5000; game.version = version; game.restart()
 		game.player.position = Vector3.ZERO; game.player.speed = 0.0
 		Engine.time_scale = 8.0; await create_timer(40.0).timeout; Engine.time_scale = 1.0
-		var frames := []; var calls := []; var amount := []
+		var frames := []
 		for i in 400:
 			game.player.health = 100.0
 			var t := Time.get_ticks_usec(); await process_frame
 			frames.append((Time.get_ticks_usec() - t) / 1000.0)
-			calls.append(game.batch.get_timings().calls); amount.append(game.batch.get_timings().vm_calls)
-		print("crowd of 5000, %s: frame %.2f ms%s" % [NAMES[version], median(frames), ", %d bites in %.3f ms" % [median(amount), median(calls)] if version == BATCH else ""])
+		print("crowd of 5000, %s: frame %.2f ms, script %.3f ms" % [NAMES[version], median(frames), game.batch.get_timings().script if version == BATCH else 0.0])
 	game.player.speed = 9.0
+
+# Short scripts where doing things in another order gives another result. The batch
+# may refuse a script, but it may never accept one and give a different result.
+var failed := 0
+
+func semantics() -> void:
+	case("one bullet for everyone", "ammo", "ammo", ["ammo"], ["ammo"])
+	case("a signal changes the caller", "cb", "cb", ["health"], ["cheers", "killed"], func(o, s, _i): s.died.connect(o.on_died))
+	case("one call reads what another wrote", "score", "score", ["points"], [], func(o, s, i):
+		if i == 0: other = load("res://vm_tests/cases/shared_display.cgd").new(); other.score = s; root.add_child(other)
+		o.display = other)
+	case("the previous best value", "best", "best", ["best", "previous_best"], [], func(o, _s, i): o.distance = 10.0 - i)
+	case("return of a call without a result", "ret", "none", [], ["velocity"])
+	case("a condition that changes", "tern", "none", [], ["result", "enabled"])
+	case("a condition that changes, with &&", "and", "none", [], ["calls", "enabled"])
+	case("an argument that changes", "order", "none", [], ["result", "value"])
+	case("two variables, one array", "alias", "alias", ["observed", "first"], [])
+	print("(the next errors are part of the test)")
+	case("an index outside of an array", "items", "items", ["consumed"], ["health"], func(o, _s, i): o.index = i * 2)
+	case("division by zero in another branch", "div", "none", [], ["value"], func(o, _s, i): o.distance = i)
+	case("a rare branch the batch cannot run", "rare", "none", [], ["steps", "value", "child_count"], Callable(), 6)
+	case("a signal in the middle of a step", "player", "player", ["health", "hits", "log"], ["steps", "position"], Callable(), 6)
+	case("a signal removes an object", "player", "player", ["health", "hits", "log"], ["steps", "position"], func(o, s, i):
+		if i == 2: s.hit.connect(o.free), 6)
+	case("an object is removed between steps", "player", "player", ["health", "hits"], ["steps", "position"], func(_o, s, _i): s.limit = -1, 6, func(h, step): if step == 2: h.get_child(1).free())
+	case("a value changed from outside", "player", "player", ["health", "hits"], ["steps"], func(_o, s, _i): s.limit = -1, 6, func(h, step): if step == 3: h.get_child(0).shared.shielded = true)
+	case("each follows the one before", "chain", "none", [], ["position"], func(o, s, i): o.leader = s if i == 0 else o.get_parent().get_child(i - 1), 3)
+	# In a real scene, where Godot decides the order.
+	for place in 4:
+		for removed in [false, true]:
+			var a: Array = await in_scene(false, place, removed)
+			var b: Array = await in_scene(true, place, removed)
+			result("in the scene, shield at %d, removal %s" % [place, removed], a, b)
+	print("semantics: %d failed" % failed)
+
+func result(title: String, a: Array, b: Array) -> void:
+	if str(a[0]) != str(b[0]): failed += 1
+	print("%s  %s%s" % ["same " if str(a[0]) == str(b[0]) else "WRONG", title, b[1]])
+	if str(a[0]) != str(b[0]): print("   normal %s\n   batch  %s" % [a[0], b[0]])
+
+var other: Node
+
+func case(title: String, object: String, shared: String, shared_values: Array, values: Array, prepare := Callable(), steps := 1, between := Callable()) -> void:
+	for n in [3, 300]:
+		for merge in [true, false]:
+			var a := play_case(false, n, merge, object, shared, shared_values, values, prepare, steps, between)
+			var b := play_case(true, n, merge, object, shared, shared_values, values, prepare, steps, between)
+			result("%s, %d objects, merge %s" % [title, n, merge], a, b)
+
+func play_case(batched: bool, n: int, merge: bool, object: String, shared: String, shared_values: Array, values: Array, prepare: Callable, steps: int, between: Callable) -> Array:
+	var holder := Node3D.new(); root.add_child(holder)
+	var s = load("res://vm_tests/cases/shared_%s.cgd" % shared).new(); root.add_child(s)
+	if s.has_method("setup"): s.setup()
+	for i in n:
+		var o = load("res://vm_tests/cases/object_%s.cgd" % object).new(); o.shared = s; holder.add_child(o); o.set_process(false)
+		if prepare.is_valid(): prepare.call(o, s, i)
+	var batch := ECSScriptBatch.new(); holder.add_sibling(batch); batch.merge_smallest = merge
+	var note := ""
+	if batched and not batch.take_over(holder.get_children()): note = "  (refused: %s)" % batch.get_failure()
+	for step in steps:
+		if between.is_valid(): batch.sync_to_nodes(); between.call(holder, step)
+		# After a stop, the batch still owes the nodes one turn.
+		if batched and (batch.is_active() or batch.has_pending()): batch.step(0.1)
+		else:
+			for o in holder.get_children():
+				if is_instance_valid(o): o._process(0.1)
+	batch.sync_to_nodes()
+	if batched and note == "":
+		note = "  (%d of %d steps redone%s)" % [batch.get_timings().redone_steps, steps, "" if batch.is_active() else ", then stopped"]
+	var all := []
+	for value in shared_values: all.append(s.get(value))
+	if other: all.append(other.total)
+	for value in values:
+		for o in holder.get_children(): all.append(o.get_child_count() if value == "child_count" else o.get(value))
+	batch.free(); holder.free(); s.free()
+	if other: other.free(); other = null
+	return [all, note]
+
+# Two groups of enemies with a shield that starts before, between or after them.
+func in_scene(batched: bool, place: int, removed: bool) -> Array:
+	var player = load("res://vm_tests/cases/shared_player.cgd").new(); player.setup(); player.limit = -1; root.add_child(player)
+	var holder := Node3D.new(); root.add_child(holder)
+	for i in 3:
+		var o = load("res://vm_tests/cases/object_player.cgd").new(); o.shared = player; holder.add_child(o)
+	var enemies := holder.get_children()
+	var batch := ECSScriptBatch.new(); holder.add_sibling(batch)
+	var shield = load("res://vm_tests/cases/shield.cgd").new(); shield.shared = player
+	if place < 3: holder.add_child(shield); holder.move_child(shield, place)
+	else: root.add_child(shield)
+	var note := ""
+	if batched and not batch.take_over(enemies): note = "  (refused: %s)" % batch.get_failure()
+	for i in 4:
+		player.shielded = false
+		if removed and i == 2: enemies[1].free()
+		await process_frame
+	batch.sync_to_nodes()
+	var all := [player.health, player.hits]
+	for o in enemies:
+		if is_instance_valid(o): all.append([o.steps, o.position])
+	if batched and note == "": note = "  (%s)" % ("batch" if batch.is_active() else "stopped")
+	batch.free(); holder.free(); player.free()
+	if is_instance_valid(shield): shield.free()
+	return [all, note]
+
+# What is drawn: a large object next to small ones, a parent that moves after the
+# batch, and an object that is hidden. Compares pictures of the two versions.
+func looks() -> void:
+	game.free()
+	var camera := Camera3D.new(); root.add_child(camera); camera.position = Vector3(0, 0, 14); camera.current = true
+	for title in ["large", "parent", "hidden", "plain"]:
+		var pictures := []
+		for batched in [false, true]:
+			var holder := Node3D.new(); root.add_child(holder)
+			for i in 3:
+				var o = load("res://vm_tests/cases/mesh.cgd").new(); o.mesh = BoxMesh.new(); holder.add_child(o)
+				o.mesh = holder.get_child(0).mesh; o.position = Vector3(i * 3 - 3, 0, 0)
+			if title == "large":
+				for o in holder.get_children(): o.position = Vector3(-26, 0, 0)
+				holder.get_child(2).scale = Vector3.ONE * 20.0
+			var batch := ECSScriptBatch.new(); holder.add_sibling(batch)
+			if batched and not batch.take_over(holder.get_children()): print("refused: ", batch.get_failure())
+			for i in 3: await process_frame
+			if title == "parent": holder.position.x = 5.0
+			if title == "hidden": holder.get_child(1).hide()
+			await RenderingServer.frame_post_draw
+			pictures.append(root.get_texture().get_image())
+			batch.free(); holder.free()
+		var different := 0; var covered := 0
+		for x in range(0, pictures[0].get_width(), 3):
+			for y in range(0, pictures[0].get_height(), 3):
+				if pictures[0].get_pixel(x, y) != pictures[1].get_pixel(x, y): different += 1
+				if pictures[0].get_pixel(x, y) != pictures[0].get_pixel(pictures[0].get_width() - 1, 0): covered += 1
+		print("%s  picture '%s': %d of %d compared pixels differ, %d covered" % ["same " if different == 0 else "WRONG", title, different, (pictures[0].get_width() / 3 + 1) * (pictures[0].get_height() / 3 + 1), covered])

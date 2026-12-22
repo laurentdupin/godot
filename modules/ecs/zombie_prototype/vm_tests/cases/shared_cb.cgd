@@ -1,0 +1,8 @@
+extends Node3D;
+class_name CaseSharedCb;
+signal died;
+float health = 15.0;
+void take_damage(float amount) {
+    health -= amount;
+    if (health <= 0.0) { died.emit(); }
+}

@@ -30,9 +30,12 @@
 
 #include "ecs_script_batch.h"
 
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/3d/world_3d.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh.h"
@@ -110,6 +113,77 @@ bool ECSScriptBatch::_compile() {
 	return true;
 }
 
+// The batch does the work of all its objects at one point in the frame. That is
+// only the same as before if nothing else runs in between.
+bool ECSScriptBatch::_check_order() {
+	Node *first = static_cast<Node3D *>(objects[0]);
+	Node *last = static_cast<Node3D *>(objects[objects.size() - 1]);
+	set_process_priority(first->get_process_priority());
+	if (first->is_greater_than(this)) {
+		first = this;
+	} else if (is_greater_than(last)) {
+		last = this;
+	}
+	HashSet<Node *> own;
+	for (Object *object : objects) {
+		own.insert(static_cast<Node3D *>(object));
+	}
+	LocalVector<Node *> open;
+	open.push_back((Node *)get_tree()->get_root());
+	while (!open.is_empty()) {
+		Node *node = open[open.size() - 1];
+		open.remove_at(open.size() - 1);
+		for (int i = 0; i < node->get_child_count(); i++) {
+			open.push_back(node->get_child(i));
+		}
+		if (node == this || own.has(node) || !(node->is_processing() || node->is_processing_internal()) || node->get_process_priority() != get_process_priority()) {
+			continue;
+		}
+		if (node->is_greater_than(first) && last->is_greater_than(node)) {
+			failure = vformat("'%s' runs in between the objects, or between them and the batch.", String(node->get_name()));
+			return false;
+		}
+	}
+	return true;
+}
+
+// Raw pointers to these nodes are kept, so the batch must know when one leaves.
+void ECSScriptBatch::_watch(bool p_enabled) {
+	const Callable changed = callable_mp(this, &ECSScriptBatch::_object_changed);
+	auto watch = [&](Object *p_object, const StringName &p_signal) {
+		if (p_enabled) {
+			p_object->connect(p_signal, changed);
+		} else {
+			p_object->disconnect(p_signal, changed);
+		}
+	};
+	for (Object *object : objects) {
+		watch(object, SNAME("tree_exiting"));
+		watch(object, SNAME("script_changed"));
+		watch(object, SNAME("visibility_changed"));
+	}
+	for (Drawing &drawing : drawings) {
+		for (uint32_t i = 0; i < drawing.nodes.size(); i++) {
+			if (drawing.nodes[i] != objects[i]) {
+				watch(drawing.nodes[i], SNAME("tree_exiting"));
+				watch(drawing.nodes[i], SNAME("visibility_changed"));
+			}
+		}
+	}
+	const Callable frame = callable_mp(this, &ECSScriptBatch::_before_frame);
+	if (p_enabled) {
+		RS::get_singleton()->connect(SNAME("frame_pre_draw"), frame);
+	} else {
+		RS::get_singleton()->disconnect(SNAME("frame_pre_draw"), frame);
+	}
+}
+
+void ECSScriptBatch::_object_changed() {
+	if (active) {
+		_stop_with("An object was removed, hidden, or got another script. That is not supported yet.");
+	}
+}
+
 bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 	release();
 	failure = String();
@@ -136,6 +210,14 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 			}
 		} else if (node->get_parent() != parent || Ref<Script>(node->get_script()) != script) {
 			failure = "All objects must share one parent and one script.";
+		} else {
+			const Node3D *first = static_cast<Node3D *>(objects[0]);
+			if (node->is_processing() != first->is_processing() || node->get_process_priority() != first->get_process_priority() || node->get_process_mode() != first->get_process_mode() || node->get_rotation_order() != first->get_rotation_order()) {
+				failure = "The objects do not all have the same processing settings and rotation order.";
+			}
+		}
+		if (failure.is_empty() && (node->is_set_as_top_level() || node->is_processing_internal() || node->get_process_thread_group() != Node::PROCESS_THREAD_GROUP_INHERIT)) {
+			failure = "An object is top level, uses internal processing, or has its own thread group.";
 		}
 		if (!failure.is_empty()) {
 			objects.clear();
@@ -146,7 +228,16 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 		object_ids.push_back(node->get_instance_id());
 	}
 
-	if (!_compile() || !_prepare_drawing()) {
+	// The order in which the scene runs them.
+	struct ByIndex {
+		bool operator()(Object *p_a, Object *p_b) const { return static_cast<Node3D *>(p_a)->get_index() < static_cast<Node3D *>(p_b)->get_index(); }
+	};
+	objects.sort_custom<ByIndex>();
+	for (uint32_t i = 0; i < objects.size(); i++) {
+		object_ids[i] = objects[i]->get_instance_id();
+	}
+
+	if (!_check_order() || !_compile() || !_prepare_drawing()) {
 		_free_drawing();
 		objects.clear();
 		object_ids.clear();
@@ -156,6 +247,8 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 	scales.resize(objects.size());
 	is_exposed.resize(objects.size());
 	exposed.clear();
+	redone_in_a_row = redone_steps = 0;
+	was_processing = static_cast<Node3D *>(objects[0])->is_processing();
 	for (uint32_t i = 0; i < objects.size(); i++) {
 		is_exposed[i] = false;
 		_pull(i);
@@ -167,19 +260,43 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 		}
 	}
 	active = true;
-	set_process(true);
+	_watch(true);
+	set_process(was_processing);
 	_draw_all();
 	return true;
 }
 
-static void _find_meshes(Node *p_node, LocalVector<MeshInstance3D *> &r_meshes) {
+// Only finds what can be drawn together. Anything else is an error.
+static String _find_meshes(Node *p_node, bool p_is_object, LocalVector<MeshInstance3D *> &r_meshes) {
+	const StringName type = p_node->get_class_name();
+	if (type != SNAME("MeshInstance3D") && type != SNAME("Node3D") && type != SNAME("Node")) {
+		return vformat("An object has a '%s', which cannot be drawn in a batch yet.", type);
+	}
+	if (!p_is_object && (p_node->get_script_instance() || p_node->is_processing() || p_node->is_processing_internal())) {
+		return "A child of an object has its own script or processing.";
+	}
+	Node3D *node = Object::cast_to<Node3D>(p_node);
+	if (node && (!node->is_visible_in_tree() || (!p_is_object && node->is_set_as_top_level()))) {
+		return "An object is hidden, or has a top level child.";
+	}
 	MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(p_node);
 	if (mesh && mesh->get_mesh().is_valid()) {
+		bool plain = mesh->get_transparency() == 0.0f && mesh->get_visibility_range_begin() == 0.0f && mesh->get_visibility_range_end() == 0.0f && mesh->get_material_overlay().is_null() && mesh->get_skin().is_null() && mesh->get_blend_shape_count() == 0;
+		for (int i = 0; i < mesh->get_surface_override_material_count(); i++) {
+			plain = plain && mesh->get_surface_override_material(i).is_null();
+		}
+		if (!plain) {
+			return "A mesh uses transparency, a visibility range, a skin, or its own surface materials, which a batch cannot draw yet.";
+		}
 		r_meshes.push_back(mesh);
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
-		_find_meshes(p_node->get_child(i), r_meshes);
+		const String error = _find_meshes(p_node->get_child(i), false, r_meshes);
+		if (!error.is_empty()) {
+			return error;
+		}
 	}
+	return String();
 }
 
 bool ECSScriptBatch::_prepare_drawing() {
@@ -187,7 +304,10 @@ bool ECSScriptBatch::_prepare_drawing() {
 	for (uint32_t row = 0; row < objects.size(); row++) {
 		Node3D *object = static_cast<Node3D *>(objects[row]);
 		meshes.clear();
-		_find_meshes(object, meshes);
+		failure = _find_meshes(object, true, meshes);
+		if (!failure.is_empty()) {
+			return false;
+		}
 		if (row == 0) {
 			drawings.resize(meshes.size());
 		}
@@ -206,14 +326,10 @@ bool ECSScriptBatch::_prepare_drawing() {
 				drawing.offset = !local.is_equal_approx(Transform3D());
 			} else {
 				MeshInstance3D *first = static_cast<MeshInstance3D *>(drawing.nodes[0]);
-				if (mesh->get_mesh() != first->get_mesh() || mesh->get_material_override() != first->get_material_override() || !local.is_equal_approx(drawing.local)) {
+				if (mesh->get_mesh() != first->get_mesh() || mesh->get_material_override() != first->get_material_override() || mesh->get_layer_mask() != first->get_layer_mask() || mesh->get_cast_shadows_setting() != first->get_cast_shadows_setting() || !local.is_equal_approx(drawing.local)) {
 					failure = "The objects do not have the same meshes in the same places.";
 					return false;
 				}
-			}
-			if (mesh != object && mesh->get_script_instance()) {
-				failure = "A child of an object has its own script.";
-				return false;
 			}
 			drawing.nodes.push_back(mesh);
 		}
@@ -221,6 +337,7 @@ bool ECSScriptBatch::_prepare_drawing() {
 
 	RenderingServer *rs = RS::get_singleton();
 	Node3D *parent = Object::cast_to<Node3D>(static_cast<Node3D *>(objects[0])->get_parent());
+	parent_transform = parent ? parent->get_global_transform() : Transform3D();
 	parameters.clear();
 	for (Drawing &drawing : drawings) {
 		MeshInstance3D *first = static_cast<MeshInstance3D *>(drawing.nodes[0]);
@@ -246,7 +363,7 @@ bool ECSScriptBatch::_prepare_drawing() {
 		drawing.instance = rs->instance_create();
 		rs->instance_set_base(drawing.instance, drawing.multimesh);
 		rs->instance_set_scenario(drawing.instance, get_world_3d()->get_scenario());
-		rs->instance_set_transform(drawing.instance, parent ? parent->get_global_transform() : Transform3D());
+		rs->instance_set_transform(drawing.instance, parent_transform);
 		rs->instance_set_layer_mask(drawing.instance, first->get_layer_mask());
 		rs->instance_geometry_set_cast_shadows_setting(drawing.instance, (RSE::ShadowCastingSetting)first->get_cast_shadows_setting());
 		if (first->get_material_override().is_valid()) {
@@ -269,25 +386,27 @@ void ECSScriptBatch::_free_drawing() {
 }
 
 void ECSScriptBatch::release() {
-	if (!active) {
-		return;
+	if (active) {
+		_let_go();
 	}
-	sync_to_nodes();
+	_enable_pending();
+}
+
+void ECSScriptBatch::_let_go() {
+	if (!nodes_are_current) {
+		sync_to_nodes();
+	}
 	active = false;
-	set_process(false);
-	for (uint32_t i = 0; i < objects.size(); i++) {
-		Node3D *node = ObjectDB::get_instance<Node3D>(object_ids[i]);
-		if (!node) {
-			continue;
-		}
-		node->set_process(true);
-		for (Drawing &drawing : drawings) {
+	_watch(false);
+	for (Drawing &drawing : drawings) {
+		for (GeometryInstance3D *node : drawing.nodes) {
 			if (node->is_inside_world()) {
-				RS::get_singleton()->instance_set_scenario(drawing.nodes[i]->get_instance(), node->get_world_3d()->get_scenario());
+				RS::get_singleton()->instance_set_scenario(node->get_instance(), node->get_world_3d()->get_scenario());
 			}
 		}
 	}
 	_free_drawing();
+	pending = object_ids;
 	objects.clear();
 	object_ids.clear();
 	exposed.clear();
@@ -295,9 +414,27 @@ void ECSScriptBatch::release() {
 }
 
 void ECSScriptBatch::_stop_with(const String &p_reason) {
-	release();
+	_let_go();
 	failure = p_reason;
 	WARN_PRINT("The batch stopped, so the normal script VM takes over: " + p_reason);
+}
+
+void ECSScriptBatch::_enable_pending() {
+	if (was_processing) {
+		for (const ObjectID &id : pending) {
+			if (Node *node = ObjectDB::get_instance<Node>(id)) {
+				node->set_process(true);
+			}
+		}
+	}
+	pending.clear();
+	set_process(false);
+}
+
+void ECSScriptBatch::_run_pending(double p_delta) {
+	const LocalVector<ObjectID> ids(pending);
+	_run_normally(ids, p_delta);
+	_enable_pending();
 }
 
 /* Keeping nodes and columns the same */
@@ -359,7 +496,7 @@ void ECSScriptBatch::sync_to_nodes() {
 
 bool ECSScriptBatch::_references_changed(int p_row) {
 	for (int member : code.self_references) {
-		if ((Object *)*ECSProgram::get_member(objects[p_row], member) != (Object *)*ECSProgram::get_member(objects[0], member)) {
+		if (ECSProgram::get_member(objects[p_row], member)->get_validated_object() != ECSProgram::get_member(objects[0], member)->get_validated_object()) {
 			return true;
 		}
 	}
@@ -368,18 +505,73 @@ bool ECSScriptBatch::_references_changed(int p_row) {
 
 /* Running */
 
-Variant ECSScriptBatch::_argument(const ECSRecordedCall::Argument &p_argument, int p_row) {
-	if (p_argument.is_self) {
-		return objects[p_row];
+void ECSScriptBatch::_run_normally(const LocalVector<ObjectID> &p_ids, double p_delta) {
+	const Variant delta = p_delta;
+	const Variant *arguments[1] = { &delta };
+	for (const ObjectID &id : p_ids) {
+		// Any call may remove other objects, or pause the scene.
+		Node *node = ObjectDB::get_instance<Node>(id);
+		if (node && node->is_inside_tree() && node->can_process()) {
+			Callable::CallError call_error;
+			node->callp(SNAME("_process"), arguments, 1, call_error);
+		}
 	}
-	if (p_argument.type == Variant::NIL) {
-		return ObjectDB::get_instance(p_argument.object);
+}
+
+// The batch met something it cannot do. Nothing outside of the columns has
+// changed yet, so go back to the start of the step and run it normally.
+void ECSScriptBatch::_redo(double p_delta) {
+	for (uint32_t i = 0; i < backup.size(); i++) {
+		if (!backup[i].is_empty()) {
+			memcpy(code.columns[i].data.ptr(), backup[i].ptr(), backup[i].size());
+		}
 	}
-	return _read_row(code.columns, p_argument.type, p_argument.columns, p_row);
+	for (uint32_t i = 0; i < objects.size(); i++) {
+		_push(i);
+	}
+	redone_steps++;
+	redone_in_a_row++;
+	redone_reason = code.program.abandoned_reason;
+
+	nodes_are_current = true;
+	const LocalVector<ObjectID> ids(object_ids);
+	_run_normally(ids, p_delta);
+	nodes_are_current = false;
+	if (!active) {
+		_enable_pending(); // One of the calls stopped the batch. This step is done.
+		return;
+	}
+
+	HashMap<ObjectID, int> rows;
+	bool references_changed = false;
+	for (uint32_t i = 0; i < objects.size(); i++) {
+		_pull(i);
+		rows[object_ids[i]] = i;
+		references_changed = references_changed || _references_changed(i);
+	}
+	for (const ECSCell &cell : code.program.cells) {
+		if (cell.is_object) {
+			const ECSSharedValue &shared = code.program.shared_cells[cell.shared];
+			Object *holder = ObjectDB::get_instance(shared.object);
+			Object *value = holder ? ECSProgram::get_member(holder, shared.member)->get_validated_object() : nullptr;
+			const int *row = value ? rows.getptr(value->get_instance_id()) : nullptr;
+			if (row) {
+				_expose(*row);
+			}
+		}
+	}
+	if (references_changed) {
+		_stop_with("An object now refers to a different object than the others.");
+		_enable_pending();
+	} else if (redone_in_a_row >= 10) {
+		_stop_with("Every step had to be done again, because " + redone_reason);
+		_enable_pending();
+	}
 }
 
 void ECSScriptBatch::step(double p_delta) {
 	if (!active) {
+		_run_pending(p_delta);
 		return;
 	}
 	OS *os = OS::get_singleton();
@@ -389,69 +581,58 @@ void ECSScriptBatch::step(double p_delta) {
 		r_usec += now - start;
 		start = now;
 	};
-	usec_objects = usec_script = usec_apply = usec_calls = usec_drawing = 0;
-	last_vm_calls = 0;
+	usec_objects = usec_script = usec_redo = 0;
 
 	// Other scripts may have changed the objects they can reach.
+	String error;
 	for (int row : exposed) {
-		if (!ObjectDB::get_instance(object_ids[row])) {
-			_stop_with("An object was removed. That is not supported yet.");
-			return;
-		}
 		_pull(row);
 		if (_references_changed(row)) {
-			_stop_with("An object now refers to a different object than the others.");
-			return;
+			error = "An object now refers to a different object than the others.";
 		}
 	}
 	for (const ECSReference &reference : code.references) {
 		Object *holder = ObjectDB::get_instance(reference.holder);
-		Object *value = holder ? (Object *)*ECSProgram::get_member(holder, reference.member) : nullptr;
+		Object *value = holder ? ECSProgram::get_member(holder, reference.member)->get_validated_object() : nullptr;
 		if (!value || value->get_instance_id() != reference.value) {
-			_stop_with("A reference that the script follows has changed.");
-			return;
+			error = "A reference that the script follows has changed.";
+			break;
 		}
 	}
 	lap(usec_objects);
 
-	const int rows = objects.size();
-	String error;
-	for (const ECSRecordedCall &call : code.calls) {
-		if (call.mask_column >= 0) {
-			LocalVector<uint8_t> &mask = code.columns[call.mask_column].data;
-			memset(mask.ptr(), 0, mask.size());
-		}
-	}
-	if (!code.program.begin_step(p_delta, error)) {
+	if (!error.is_empty() || !code.program.begin_step(p_delta, error)) {
 		_stop_with(error);
+		_run_pending(p_delta);
 		return;
 	}
-	code.program.run(code.columns, rows);
-	if (code.program.error_line > 0) {
-		ERR_PRINT(vformat("Line %d uses an index outside of an array.", code.program.error_line));
+	if (code.program.can_abandon()) {
+		backup.resize(code.columns.size());
+		for (const ECSBatchVariable &variable : code.variables) {
+			for (int column : variable.columns) {
+				if (column >= 0 && variable.written) {
+					backup[column] = code.columns[column].data;
+				} else if (column >= 0) {
+					backup[column].clear();
+				}
+			}
+		}
 	}
+	const bool finished = code.program.run(code.columns, objects.size());
 	lap(usec_script);
+	if (!finished) {
+		_redo(p_delta);
+		lap(usec_redo);
+		return;
+	}
+	redone_in_a_row = 0;
 
 	LocalVector<int> new_exposed;
-	for (ECSRecordedCall &call : code.calls) {
-		if (!call.compiled) {
-			continue;
-		}
-		if (!call.program.begin_step(p_delta, error)) {
-			_stop_with(error);
-			return;
-		}
-		call.program.run(code.columns, rows);
-		if (!call.program.end_step(objects, new_exposed, error)) {
-			_stop_with(error);
-			return;
-		}
-		if (call.program.error_line > 0) {
-			ERR_PRINT(vformat("Line %d uses an index outside of an array.", call.program.error_line));
-		}
+	if (!code.program.end_step(objects, new_exposed, error)) {
+		_stop_with(error);
+		_enable_pending();
+		return;
 	}
-	lap(usec_apply);
-
 	for (int row : new_exposed) {
 		_expose(row);
 	}
@@ -459,47 +640,28 @@ void ECSScriptBatch::step(double p_delta) {
 		_push(row);
 	}
 	lap(usec_objects);
+}
 
-	// The other calls go through the normal script VM, in scene order.
-	LocalVector<const ECSRecordedCall *> vm_calls;
-	for (const ECSRecordedCall &call : code.calls) {
-		if (!call.compiled) {
-			vm_calls.push_back(&call);
+// After every script has run and before the frame is rendered, so that nothing
+// is drawn one frame late.
+void ECSScriptBatch::_before_frame() {
+	if (!active) {
+		return;
+	}
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	for (int row : exposed) {
+		_pull(row);
+	}
+	const Node3D *parent = Object::cast_to<Node3D>(static_cast<Node3D *>(objects[0])->get_parent());
+	const Transform3D transform = parent ? parent->get_global_transform() : Transform3D();
+	if (transform != parent_transform) {
+		parent_transform = transform;
+		for (Drawing &drawing : drawings) {
+			RS::get_singleton()->instance_set_transform(drawing.instance, transform);
 		}
 	}
-	for (int row = 0; row < rows && !vm_calls.is_empty(); row++) {
-		for (const ECSRecordedCall *call : vm_calls) {
-			if (call->mask_column >= 0 && !code.columns[call->mask_column].data[row]) {
-				continue;
-			}
-			Object *target = ObjectDB::get_instance(call->target);
-			if (!target) {
-				continue;
-			}
-			LocalVector<Variant> arguments;
-			LocalVector<const Variant *> pointers;
-			for (const ECSRecordedCall::Argument &argument : call->arguments) {
-				if (argument.is_self && !is_exposed[row]) {
-					_expose(row);
-					_push(row);
-				}
-				arguments.push_back(_argument(argument, row));
-			}
-			for (const Variant &argument : arguments) {
-				pointers.push_back(&argument);
-			}
-			Callable::CallError call_error;
-			target->callp(call->method, pointers.ptr(), pointers.size(), call_error);
-			last_vm_calls++;
-			if (!active) {
-				return; // The call released the batch.
-			}
-		}
-	}
-	lap(usec_calls);
-
 	_draw_all();
-	lap(usec_drawing);
+	usec_drawing = OS::get_singleton()->get_ticks_usec() - start;
 }
 
 void ECSScriptBatch::_draw_all() {
@@ -559,13 +721,16 @@ void ECSScriptBatch::_draw_all() {
 
 		Vector3 low(px[0], py[0], pz[0]);
 		Vector3 high = low;
+		float largest = 0.0f;
 		for (int i = 0; i < rows; i++) {
 			low = low.min(Vector3(px[i], py[i], pz[i]));
 			high = high.max(Vector3(px[i], py[i], pz[i]));
+			const Vector3 scale = scales[i].abs();
+			largest = MAX(largest, MAX(scale.x, MAX(scale.y, scale.z)));
 		}
 		// Far enough for the mesh in any direction.
 		const AABB placed = drawing.local.xform(drawing.aabb);
-		const Vector3 reach = placed.position.abs().max(placed.get_end().abs()) * scales[0].abs()[scales[0].abs().max_axis_index()];
+		const Vector3 reach = placed.position.abs().max(placed.get_end().abs()) * largest;
 		const float radius = reach.length();
 		RS::get_singleton()->multimesh_set_custom_aabb(drawing.multimesh, AABB(low, high - low).grow(radius));
 		RS::get_singleton()->multimesh_set_buffer(drawing.multimesh, buffer);
@@ -575,7 +740,9 @@ void ECSScriptBatch::_draw_all() {
 void ECSScriptBatch::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_PROCESS:
-			step(get_process_delta_time());
+			if (!active || static_cast<Node3D *>(objects[0])->can_process()) {
+				step(get_process_delta_time());
+			}
 			break;
 		case NOTIFICATION_EXIT_TREE:
 			release();
@@ -589,16 +756,10 @@ String ECSScriptBatch::get_report() const {
 	if (!active) {
 		return "Not running: " + failure;
 	}
-	String report = vformat("_process(): %d instructions, plus %d once per step. Values: %d.\n", code.program.code.size(), code.program.prologue.size(), code.program.slots.size());
-	for (const ECSRecordedCall &call : code.calls) {
-		if (call.compiled) {
-			report += vformat("line %d, %s(): recorded, then compiled for the batch. %d instructions, %d of them one object at a time.\n", call.line, call.method, call.program.code.size(), call.program.ordered_instructions);
-		} else {
-			report += vformat("line %d, %s(): recorded, then run by the normal VM, because %s\n", call.line, call.method, call.reason);
-		}
-	}
-	for (const String &note : code.notes) {
-		report += "note: " + note + "\n";
+	const ECSProgram &program = code.program;
+	String report = vformat("_process(): %d instructions, %d of them one object at a time, plus %d once per step.\n", program.code.size(), program.ordered_instructions, program.prologue.size());
+	for (const String &reason : program.reasons) {
+		report += "The step is run normally if an object gets to " + reason + "\n";
 	}
 	return report;
 }
@@ -607,11 +768,10 @@ Dictionary ECSScriptBatch::get_timings() const {
 	Dictionary result;
 	result["objects"] = usec_objects / 1000.0;
 	result["script"] = usec_script / 1000.0;
-	result["apply"] = usec_apply / 1000.0;
-	result["calls"] = usec_calls / 1000.0;
+	result["redo"] = usec_redo / 1000.0;
 	result["drawing"] = usec_drawing / 1000.0;
 	result["exposed_objects"] = exposed.size();
-	result["vm_calls"] = last_vm_calls;
+	result["redone_steps"] = redone_steps;
 	return result;
 }
 
@@ -622,6 +782,7 @@ void ECSScriptBatch::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("sync_to_nodes"), &ECSScriptBatch::sync_to_nodes);
 	ClassDB::bind_method(D_METHOD("step", "delta"), &ECSScriptBatch::step);
 	ClassDB::bind_method(D_METHOD("is_active"), &ECSScriptBatch::is_active);
+	ClassDB::bind_method(D_METHOD("has_pending"), &ECSScriptBatch::has_pending);
 	ClassDB::bind_method(D_METHOD("get_count"), &ECSScriptBatch::get_count);
 	ClassDB::bind_method(D_METHOD("get_failure"), &ECSScriptBatch::get_failure);
 	ClassDB::bind_method(D_METHOD("get_report"), &ECSScriptBatch::get_report);

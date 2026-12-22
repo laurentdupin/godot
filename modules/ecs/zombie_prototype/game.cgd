@@ -43,7 +43,7 @@ void _ready() {
     horde.zombie_mesh = zombie_mesh;
     horde.bar_mesh = _bar_mesh("res://shaders/health_bar_node.gdshader", bars.get_texture());
     batch = ECSScriptBatch.new();
-    add_child(batch);
+    horde.add_sibling(batch);  // It runs at the same point in the frame as the zombies.
     packed_zombies.player = player;
     packed_zombies.zombie_mesh = zombie_mesh;
     packed_zombies.bar_mesh = _bar_mesh("res://shaders/health_bar_packed.gdshader", bars.get_texture());

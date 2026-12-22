@@ -1,0 +1,7 @@
+extends Node3D;
+class_name CaseSharedAlias;
+PackedInt32Array first;
+PackedInt32Array second;
+int observed = 0;
+void setup() { first.resize(1); second = first; }
+void update() { first[0] += 1; observed += second[0]; }

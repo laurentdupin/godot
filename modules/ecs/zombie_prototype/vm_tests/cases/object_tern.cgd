@@ -1,0 +1,7 @@
+extends Node3D;
+class_name CaseObjectTern;
+CaseSharedNone shared;
+bool enabled = true;
+float result = 0.0;
+float consume() { enabled = false; return 42.0; }
+void _process(float delta) { result = enabled ? consume() : 0.0; }

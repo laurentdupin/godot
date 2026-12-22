@@ -1,0 +1,6 @@
+extends Node3D;
+class_name CaseObjectDiv;
+CaseSharedNone shared;
+float distance = 0.0;
+int value = 7;
+void _process(float delta) { if (distance > 0.0) { value = int(100.0 / distance); } }

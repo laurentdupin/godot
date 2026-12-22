@@ -87,12 +87,6 @@ ECSBatchCompiler::Script *ECSBatchCompiler::_get_script(Object *p_object, const 
 	return result;
 }
 
-int ECSBatchCompiler::_get_member_index(Object *p_object, const StringName &p_name) const {
-	Ref<GDScript> script = p_object->get_script();
-	const auto found = script->debug_get_member_indices().find(p_name);
-	return found ? found->value.index : -1;
-}
-
 /* Instructions */
 
 int ECSBatchCompiler::_new_slot(ECSValueType p_type) {
@@ -250,6 +244,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_convert(const Value &p_value, Variant
 	}
 	Value result = p_value;
 	result.type = p_type;
+	result.location = false;
 	if (p_value.type == Variant::INT && p_type == Variant::FLOAT) {
 		result.slots[0] = _emit(ECSOp::INT_TO_FLOAT, ECSValueType::FLOAT, p_value.slots[0]);
 	} else if (p_value.type == Variant::FLOAT && p_type == Variant::INT) {
@@ -273,13 +268,28 @@ ECSBatchCompiler::Value ECSBatchCompiler::_copy(const Value &p_value) {
 	return result;
 }
 
-int ECSBatchCompiler::_add_column(ECSValueType p_type) {
-	ECSColumn column;
-	column.type = p_type;
-	column.data.resize((size_t)objects->size() * ECSProgram::get_value_size(p_type));
-	memset(column.data.ptr(), 0, column.data.size());
-	batch->columns.push_back(column);
-	return batch->columns.size() - 1;
+// Keeps a value that was already decided, such as a condition, even if the code
+// that follows changes the variable it came from.
+ECSBatchCompiler::Value ECSBatchCompiler::_settle(const Value &p_value) {
+	bool fixed = true;
+	for (int i = 0; i < ECSProgram::get_component_count(p_value.type); i++) {
+		fixed = fixed && _is_fixed(p_value.slots[i]);
+	}
+	Value result = fixed ? p_value : _copy(p_value);
+	result.location = false;
+	return result;
+}
+
+static String _shared_key(const Object *p_object, const StringName &p_name) {
+	return itos(p_object->get_instance_id()) + ":" + String(p_name);
+}
+
+void ECSBatchCompiler::_mark_written(Object *p_object, const StringName &p_name) {
+	const String key = _shared_key(p_object, p_name);
+	if (!written.has(key)) {
+		written.insert(key);
+		found_written = true;
+	}
 }
 
 int ECSBatchCompiler::add_variable(ECSBatchCode &r_code, const StringName &p_name, int p_member, Variant::Type p_type, int p_rows) {
@@ -323,6 +333,7 @@ int ECSBatchCompiler::_get_cell(Object *p_object, const StringName &p_name, int 
 		value.name = p_name;
 		value.member = p_member;
 		value.type = p_type;
+		value.is_object = p_is_object;
 		program->shared_cells.push_back(value);
 		shared = program->shared_cells.size() - 1;
 	}
@@ -342,6 +353,9 @@ int ECSBatchCompiler::_get_cell(Object *p_object, const StringName &p_name, int 
 
 ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const StringName &p_name, const P::Node *p_node) {
 	Object *object = p_base.kind == Value::SELF ? (*objects)[0] : p_base.object;
+	if (p_base.kind == Value::SHARED && !p_base.object->get_script_instance()) {
+		return _engine_property(p_base, p_name, p_node);
+	}
 	Script *script = _get_script(object, p_node);
 	if (!script) {
 		return Value();
@@ -355,7 +369,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const Str
 		return Value();
 	}
 	const P::DataType &type = variable->type_constraint;
-	const int member = _get_member_index(object, p_name);
+	const int member = ECSProgram::find_member(object, p_name);
 	if (member < 0 || !type.is_hard_type() || type.is_variant()) {
 		_fail(p_node, vformat("'%s' has no fixed type.", p_name));
 		return Value();
@@ -363,14 +377,18 @@ ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const Str
 
 	if (type.kind != P::DataType::BUILTIN && type.kind != P::DataType::ENUM) {
 		// A reference to another object.
-		Object *first = *ECSProgram::get_member(object, member);
+		Object *first = ECSProgram::get_member(object, member)->get_validated_object();
 		if (!first) {
 			_fail(p_node, vformat("'%s' is null.", p_name));
 			return Value();
 		}
+		if (members.has(first)) {
+			_fail(p_node, vformat("'%s' is one of the objects in the batch, which is not supported yet.", p_name));
+			return Value();
+		}
 		if (p_base.kind == Value::SELF) {
 			for (Object *other : *objects) {
-				if ((Object *)*ECSProgram::get_member(other, member) != first) {
+				if (ECSProgram::get_member(other, member)->get_validated_object() != first) {
 					_fail(p_node, vformat("'%s' is a different object for each one in the batch, which is not supported yet.", p_name));
 					return Value();
 				}
@@ -379,11 +397,9 @@ ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const Str
 				batch->self_references.push_back(member);
 			}
 		} else {
-			for (const ECSSharedValue &shared : program->shared_cells) {
-				if (shared.object == object->get_instance_id() && shared.member == member) {
-					_fail(p_node, vformat("'%s' is read after it was changed.", p_name));
-					return Value();
-				}
+			if (written.has(_shared_key(object, p_name))) {
+				_fail(p_node, vformat("'%s' is read and changed by the same script.", p_name));
+				return Value();
 			}
 		}
 		ECSReference reference;
@@ -433,10 +449,12 @@ ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const Str
 		for (int i = 0; i < count; i++) {
 			result.slots[i] = _column_slot(batch->variables[index].columns[i]);
 		}
+		result.location = true;
 		return result;
 	}
-	if (applying) {
-		// It may change while the calls are applied.
+	if (written.has(_shared_key(object, p_name))) {
+		// An object of the batch may read what another one wrote.
+		result.location = true;
 		for (int i = 0; i < count; i++) {
 			ECSInstruction load;
 			load.op = ECSOp::LOAD_CELL;
@@ -470,6 +488,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_engine_property(const Value &p_base, 
 			return Value();
 		}
 		result.type = Variant::VECTOR3;
+		result.location = true;
 		int index = batch->find_variable(p_name);
 		if (index < 0) {
 			index = add_variable(*batch, p_name, -1, Variant::VECTOR3, objects->size());
@@ -598,6 +617,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p
 			if (unary->operation == P::UnaryOpNode::OP_POSITIVE) {
 				return value;
 			}
+			value.location = false;
 			if (unary->operation == P::UnaryOpNode::OP_LOGIC_NOT && value.type == Variant::BOOL) {
 				value.slots[0] = _emit(ECSOp::NOT, ECSValueType::BOOL, value.slots[0]);
 				return value;
@@ -617,7 +637,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p
 		case P::Node::BINARY_OPERATOR: {
 			const P::BinaryOpNode *binary = static_cast<const P::BinaryOpNode *>(p_node);
 			const bool is_and = binary->operation == P::BinaryOpNode::OP_LOGIC_AND;
-			const Value left = _expression(binary->left_operand, p_mask);
+			Value left = _expression(binary->left_operand, p_mask);
 			if (_failed()) {
 				return Value();
 			}
@@ -627,6 +647,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p
 					return Value();
 				}
 				// The right side only runs where the left side does not decide.
+				left = _settle(left);
 				const int mask = is_and ? _and_mask(p_mask, left.slots[0]) : _and_not_mask(p_mask, left.slots[0]);
 				const Value right = _expression(binary->right_operand, mask);
 				if (_failed()) {
@@ -637,16 +658,22 @@ ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p
 					return Value();
 				}
 				Value result = left;
+				result.location = false;
 				result.slots[0] = _emit(is_and ? ECSOp::AND : ECSOp::OR, ECSValueType::BOOL, left.slots[0], right.slots[0]);
 				return result;
 			}
+			const int before = effects;
 			const Value right = _expression(binary->right_operand, p_mask);
+			if (effects != before && left.location) {
+				_fail(p_node, "the right side changes something while the left side still needs it.");
+				return Value();
+			}
 			return _binary(binary->variant_op, left, right, p_node);
 		}
 
 		case P::Node::TERNARY_OPERATOR: {
 			const P::TernaryOpNode *ternary = static_cast<const P::TernaryOpNode *>(p_node);
-			const Value condition = _expression(ternary->condition, p_mask);
+			Value condition = _expression(ternary->condition, p_mask);
 			if (_failed()) {
 				return Value();
 			}
@@ -654,6 +681,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p
 				_fail(p_node, "only a bool condition is supported yet.");
 				return Value();
 			}
+			condition = _settle(condition);
 			const Value if_true = _expression(ternary->true_expr, _and_mask(p_mask, condition.slots[0]));
 			const Value if_false = _expression(ternary->false_expr, _and_not_mask(p_mask, condition.slots[0]));
 			if (_failed()) {
@@ -664,6 +692,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p
 				return Value();
 			}
 			Value result = if_true;
+			result.location = false;
 			for (int i = 0; i < ECSProgram::get_component_count(result.type); i++) {
 				result.slots[i] = _emit(ECSOp::SELECT, ECSProgram::get_value_type(result.type), if_true.slots[i], if_false.slots[i], condition.slots[0]);
 			}
@@ -671,7 +700,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_expression(const P::ExpressionNode *p
 		}
 
 		case P::Node::CALL:
-			return _call(static_cast<const P::CallNode *>(p_node), p_mask, false);
+			return _call(static_cast<const P::CallNode *>(p_node), p_mask);
 
 		default:
 			_fail(p_node, "this kind of expression is not supported yet.");
@@ -879,7 +908,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_call_vector_method(const Value &p_bas
 	return result;
 }
 
-ECSBatchCompiler::Value ECSBatchCompiler::_call(const P::CallNode *p_node, int p_mask, bool p_is_statement) {
+ECSBatchCompiler::Value ECSBatchCompiler::_call(const P::CallNode *p_node, int p_mask) {
 	if (p_node->is_super || !p_node->callee) {
 		_fail(p_node, "this kind of call is not supported yet.");
 		return Value();
@@ -894,8 +923,14 @@ ECSBatchCompiler::Value ECSBatchCompiler::_call(const P::CallNode *p_node, int p
 		base = _expression(static_cast<const P::SubscriptNode *>(p_node->callee)->base, p_mask);
 	}
 	LocalVector<Value> arguments;
+	bool reads_location = base.location;
 	for (const P::ExpressionNode *argument : p_node->arguments) {
+		const int before = effects;
 		arguments.push_back(_expression(argument, p_mask));
+		if (effects != before && reads_location) {
+			_fail(p_node, "an argument changes something while an earlier one still needs it.");
+		}
+		reads_location = reads_location || arguments[arguments.size() - 1].location;
 	}
 	if (_failed()) {
 		return Value();
@@ -929,10 +964,6 @@ ECSBatchCompiler::Value ECSBatchCompiler::_call(const P::CallNode *p_node, int p
 			}
 		}
 		_fail(p_node, vformat("the engine function '%s()' is not available in a batch yet.", name));
-		return Value();
-	}
-	if (!applying && base.kind == Value::SHARED && p_is_statement) {
-		_record_call(base, name, arguments, p_mask, p_node);
 		return Value();
 	}
 	return _call_function(base, script, script->tree->get_member(name).function, arguments, p_mask, p_node);
@@ -1004,6 +1035,7 @@ ECSBatchCompiler::Value ECSBatchCompiler::_call_function(const Value &p_self, Sc
 				}
 			}
 		}
+		value.location = false;
 		inner.variables[parameter] = value;
 	}
 
@@ -1062,6 +1094,7 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 			break;
 		}
 		bool may_return = false;
+		const uint32_t code_size = program->code.size();
 		switch (statement->type) {
 			case P::Node::PASS:
 			case P::Node::CONSTANT:
@@ -1111,6 +1144,7 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 					_fail(statement, "changing which object a variable refers to is not supported yet.");
 					break;
 				}
+				value.location = false;
 				frame->variables[variable] = value;
 			} break;
 
@@ -1119,7 +1153,7 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 				break;
 
 			case P::Node::CALL:
-				_call(static_cast<const P::CallNode *>(statement), mask, true);
+				_call(static_cast<const P::CallNode *>(statement), mask);
 				break;
 
 			case P::Node::IF: {
@@ -1150,7 +1184,17 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 
 			case P::Node::RETURN: {
 				const P::ReturnNode *node = static_cast<const P::ReturnNode *>(statement);
-				if (node->return_value && !node->void_return) {
+				if (node->return_value && node->void_return) {
+					// `return stop();` in a function without a result.
+					if (node->return_value->type == P::Node::CALL) {
+						_call(static_cast<const P::CallNode *>(node->return_value), mask);
+					} else {
+						_expression(node->return_value, mask);
+					}
+					if (_failed()) {
+						break;
+					}
+				} else if (node->return_value) {
 					const Value value = _convert(_expression(node->return_value, mask), frame->return_type, statement);
 					if (_failed()) {
 						break;
@@ -1190,6 +1234,19 @@ void ECSBatchCompiler::_suite(const P::SuiteNode *p_suite, int p_mask) {
 			default:
 				_fail(statement, "this kind of statement is not supported yet.");
 				break;
+		}
+		if (_failed() && mask >= 0) {
+			// Not every object gets here, and often none does. So keep the batch,
+			// and undo the whole step if one ever does.
+			program->code.resize(code_size);
+			ECSInstruction abandon;
+			abandon.op = ECSOp::ABANDON;
+			abandon.a = mask;
+			abandon.target = program->reasons.size();
+			program->reasons.push_back(error);
+			error = String();
+			_emit_effect(abandon, statement);
+			may_return = false;
 		}
 		if (statement->type == P::Node::RETURN) {
 			break; // Nothing after it can run.
@@ -1239,7 +1296,7 @@ ECSBatchCompiler::Place ECSBatchCompiler::_place(const P::ExpressionNode *p_node
 			if (_failed()) {
 				return place;
 			}
-			if (array.kind != Value::ARRAY || !applying) {
+			if (array.kind != Value::ARRAY) {
 				_fail(p_node, "changing this element is not supported here.");
 				return place;
 			}
@@ -1273,20 +1330,12 @@ ECSBatchCompiler::Place ECSBatchCompiler::_place(const P::ExpressionNode *p_node
 	}
 
 	if (base.kind == Value::SELF) {
-		if (applying) {
-			_fail(p_node, "a recorded call changes the object that made it.");
-			return place;
-		}
 		const Value value = _member(base, name, p_node);
 		if (_failed()) {
 			return place;
 		}
 		if (value.kind != Value::DATA) {
 			_fail(p_node, vformat("changing '%s' is not supported yet.", name));
-			return place;
-		}
-		if (!self_given_away.is_empty()) {
-			_fail(p_node, vformat("'%s' changes after '%s()' received the object.", name, self_given_away));
 			return place;
 		}
 		batch->variables[batch->find_variable(name)].written = true;
@@ -1297,13 +1346,13 @@ ECSBatchCompiler::Place ECSBatchCompiler::_place(const P::ExpressionNode *p_node
 		}
 		return place;
 	}
-	if (base.kind != Value::SHARED || !applying) {
+	if (base.kind != Value::SHARED) {
 		_fail(p_node, vformat("changing '%s' of another object is not supported here.", name));
 		return place;
 	}
 
 	Script *script = _get_script(base.object, p_node);
-	const int member = _get_member_index(base.object, name);
+	const int member = script ? ECSProgram::find_member(base.object, name) : -1;
 	if (_failed() || member < 0 || !script->tree->has_member(name) || script->tree->get_member(name).type != P::ClassNode::Member::VARIABLE) {
 		_fail(p_node, vformat("changing '%s' of another object is not supported yet.", name));
 		return place;
@@ -1322,6 +1371,7 @@ ECSBatchCompiler::Place ECSBatchCompiler::_place(const P::ExpressionNode *p_node
 		_fail(p_node, vformat("changing '%s' is not supported yet.", name));
 		return place;
 	}
+	_mark_written(base.object, name);
 	for (int i = 0; i < count; i++) {
 		place.cells[i] = _get_cell(base.object, name, member, place.type, i, is_object);
 	}
@@ -1373,12 +1423,24 @@ ECSBatchCompiler::Value ECSBatchCompiler::_read_place(const Place &p_place, int 
 }
 
 void ECSBatchCompiler::_assignment(const P::AssignmentNode *p_node, int p_mask) {
+	const int before = effects;
 	const Place place = _place(p_node->assignee, p_mask);
 	Value value = _expression(p_node->assigned_value, p_mask);
 	if (_failed()) {
 		return;
 	}
 	const bool component = place.type == Variant::NIL && place.kind != Place::ELEMENT;
+	if (effects != before && (component || place.kind == Place::ELEMENT)) {
+		_fail(p_node, "the value changes something while part of the target was already read.");
+		return;
+	}
+	const P::ExpressionNode *target = p_node->assignee;
+	while (target->type == P::Node::SUBSCRIPT && static_cast<const P::SubscriptNode *>(target)->base->type_constraint.kind == P::DataType::BUILTIN) {
+		target = static_cast<const P::SubscriptNode *>(target)->base;
+	}
+	if (target->type != P::Node::IDENTIFIER || (static_cast<const P::IdentifierNode *>(target)->source != P::IdentifierNode::LOCAL_VARIABLE && static_cast<const P::IdentifierNode *>(target)->source != P::IdentifierNode::FUNCTION_PARAMETER)) {
+		effects++;
+	}
 
 	if (place.type == Variant::OBJECT) {
 		if (value.kind != Value::SELF || p_node->operation != P::AssignmentNode::OP_NONE) {
@@ -1443,93 +1505,45 @@ void ECSBatchCompiler::_assignment(const P::AssignmentNode *p_node, int p_mask) 
 	}
 }
 
-/* Recorded calls */
+/* Compiling */
 
-void ECSBatchCompiler::_record_call(const Value &p_target, const StringName &p_method, const LocalVector<Value> &p_arguments, int p_mask, const P::Node *p_node) {
-	ECSRecordedCall call;
-	call.target = p_target.object->get_instance_id();
-	call.method = p_method;
-	call.line = p_node->start_line;
-	for (const Value &value : p_arguments) {
-		ECSRecordedCall::Argument argument;
-		switch (value.kind) {
-			case Value::SELF:
-				argument.is_self = true;
-				self_given_away = p_method;
-				break;
-			case Value::SHARED:
-				argument.object = value.object->get_instance_id();
-				break;
-			case Value::DATA:
-				argument.type = value.type;
-				for (int i = 0; i < ECSProgram::get_component_count(value.type); i++) {
-					argument.columns[i] = _add_column(ECSProgram::get_value_type(value.type));
-					_emit_move(_column_slot(argument.columns[i]), value.slots[i], p_mask);
-				}
-				break;
-			default:
-				_fail(p_node, "this argument is not supported yet.");
-				return;
-		}
-		call.arguments.push_back(argument);
-	}
-	if (p_mask >= 0) {
-		call.mask_column = _add_column(ECSValueType::BOOL);
-		_emit_move(_column_slot(call.mask_column), p_mask, -1);
-	}
-	batch->calls.push_back(call);
-}
-
-void ECSBatchCompiler::_start_program(ECSProgram *p_program, bool p_applying) {
-	program = p_program;
-	applying = p_applying;
+void ECSBatchCompiler::_compile_once(const StringName &p_function) {
+	program = &batch->program;
 	column_slots.clear();
 	real_source.clear();
 	real_ops.clear();
 	constants.clear();
-	program->delta_slot = -1;
-}
+	effects = 0;
+	depth = 0;
+	found_written = false;
 
-void ECSBatchCompiler::_compile_recorded_call(ECSRecordedCall &p_call) {
-	Object *target = ObjectDB::get_instance(p_call.target);
-	_start_program(&p_call.program, true);
-	Script *script = _get_script(target, nullptr);
-	if (script) {
-		Value self;
-		self.kind = Value::SHARED;
-		self.object = target;
+	Value self;
+	self.kind = Value::SELF;
+	Script *script = _get_script((*objects)[0], nullptr);
+	if (!script) {
+		return;
+	}
+	Frame root;
+	root.script = script;
+	root.self = self;
+	frame = &root;
+	if (!script->tree->has_function(p_function)) {
+		_fail(nullptr, vformat("the script has no function '%s()'.", p_function));
+	} else {
+		const P::FunctionNode *function = script->tree->get_member(p_function).function;
 		LocalVector<Value> arguments;
-		for (const ECSRecordedCall::Argument &argument : p_call.arguments) {
-			Value value;
-			if (argument.is_self) {
-				value.kind = Value::SELF;
-			} else if (argument.type == Variant::NIL) {
-				value.kind = Value::SHARED;
-				value.object = ObjectDB::get_instance(argument.object);
-			} else {
-				value.kind = Value::DATA;
-				value.type = argument.type;
-				for (int i = 0; i < ECSProgram::get_component_count(argument.type); i++) {
-					value.slots[i] = _column_slot(argument.columns[i]);
-				}
-			}
-			arguments.push_back(value);
+		if (function->parameters.size() == 1) {
+			Value delta;
+			delta.kind = Value::DATA;
+			delta.type = Variant::FLOAT;
+			delta.slots[0] = _new_slot(ECSValueType::FLOAT);
+			program->slots[delta.slots[0]].kind = ECSSlot::UNIFORM;
+			program->delta_slot = delta.slots[0];
+			arguments.push_back(delta);
 		}
-		const int mask = p_call.mask_column >= 0 ? _column_slot(p_call.mask_column) : -1;
-		p_call.program.initial_mask = mask;
-		Frame root;
-		root.script = script;
-		root.self = self;
-		frame = &root;
-		_call_function(self, script, script->tree->get_member(p_call.method).function, arguments, mask, nullptr);
-		frame = nullptr;
+		_call_function(self, script, function, arguments, -1, nullptr);
 	}
-	p_call.compiled = !_failed();
-	p_call.reason = error;
-	error = String();
-	if (p_call.compiled) {
-		p_call.program.finish(merge);
-	}
+	frame = nullptr;
 }
 
 bool ECSBatchCompiler::compile(const LocalVector<Object *> &p_objects, const StringName &p_function, bool p_merge, ECSBatchCode &r_code, String &r_error) {
@@ -1537,94 +1551,19 @@ bool ECSBatchCompiler::compile(const LocalVector<Object *> &p_objects, const Str
 	GDScriptCache::CompilationScope scope;
 	objects = &p_objects;
 	batch = &r_code;
-	merge = p_merge;
-
-	_start_program(&r_code.program, false);
-	Value self;
-	self.kind = Value::SELF;
-	Script *script = _get_script(p_objects[0], nullptr);
-	if (script) {
-		Frame root;
-		root.script = script;
-		root.self = self;
-		frame = &root;
-		if (!script->tree->has_function(p_function)) {
-			_fail(nullptr, vformat("the script has no function '%s()'.", p_function));
-		} else {
-			const P::FunctionNode *function = script->tree->get_member(p_function).function;
-			LocalVector<Value> arguments;
-			if (function->parameters.size() == 1) {
-				Value delta;
-				delta.kind = Value::DATA;
-				delta.type = Variant::FLOAT;
-				delta.slots[0] = _new_slot(ECSValueType::FLOAT);
-				program->slots[delta.slots[0]].kind = ECSSlot::UNIFORM;
-				program->delta_slot = delta.slots[0];
-				arguments.push_back(delta);
-			}
-			_call_function(self, script, function, arguments, -1, nullptr);
-		}
-		frame = nullptr;
+	members.clear();
+	for (Object *object : p_objects) {
+		members.insert(object);
 	}
+	do {
+		r_code = ECSBatchCode();
+		error = String();
+		_compile_once(p_function);
+	} while (found_written);
 	if (_failed()) {
 		r_error = error;
 		return false;
 	}
-	r_code.program.finish(merge);
-
-	for (ECSRecordedCall &call : r_code.calls) {
-		_compile_recorded_call(call);
-	}
-
-	// Compiled calls run one after the other for the whole batch. That is only
-	// right when no other call uses what they change.
-	auto changes = [](const ECSProgram &p_program, HashSet<String> &r_read, HashSet<String> &r_written) {
-		for (const ECSCell &cell : p_program.cells) {
-			const ECSSharedValue &shared = p_program.shared_cells[cell.shared];
-			(cell.written ? r_written : r_read).insert(itos(shared.object) + ":" + String(shared.name));
-		}
-		for (const ECSArray &array : p_program.arrays) {
-			(array.written ? r_written : r_read).insert(itos(array.object) + ":" + String(array.name));
-		}
-		for (const ECSUniform &uniform : p_program.uniforms) {
-			r_read.insert(itos(uniform.object) + ":" + String(uniform.name));
-		}
-	};
-	for (uint32_t i = 0; i < r_code.calls.size(); i++) {
-		for (uint32_t j = 0; j < r_code.calls.size(); j++) {
-			ECSRecordedCall &call = r_code.calls[i];
-			const ECSRecordedCall &other = r_code.calls[j];
-			if (i == j || !call.compiled) {
-				continue;
-			}
-			bool conflict = !other.compiled && other.target == call.target;
-			if (other.compiled) {
-				HashSet<String> read, written, other_read, other_written;
-				changes(call.program, read, written);
-				changes(other.program, other_read, other_written);
-				for (const String &E : written) {
-					conflict = conflict || other_read.has(E) || other_written.has(E);
-				}
-			}
-			if (conflict) {
-				call.compiled = false;
-				call.reason = vformat("'%s()' uses the same variables and must run in between.", other.method);
-				i = 0; // Another call may now conflict with this one.
-				j = -1;
-			}
-		}
-	}
-
-	HashSet<String> main_read, main_written;
-	changes(r_code.program, main_read, main_written);
-	for (const ECSRecordedCall &call : r_code.calls) {
-		HashSet<String> read, written;
-		changes(call.program, read, written);
-		for (const String &E : written) {
-			if (call.compiled && main_read.has(E)) {
-				r_code.notes.push_back(vformat("'%s' is read before '%s()' changes it for any object. A normal scene mixes both.", E.get_slicec(':', 1), call.method));
-			}
-		}
-	}
+	r_code.program.finish(p_merge);
 	return true;
 }

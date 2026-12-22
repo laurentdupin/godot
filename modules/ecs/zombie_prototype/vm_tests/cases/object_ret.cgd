@@ -1,0 +1,10 @@
+extends Node3D;
+class_name CaseObjectRet;
+CaseSharedNone shared;
+Vector3 velocity = Vector3.ONE;
+bool stunned = true;
+void stop_moving() { velocity = Vector3.ZERO; }
+void update_motion() {
+    if (stunned) { return stop_moving(); }
+}
+void _process(float delta) { update_motion(); }

@@ -1,0 +1,8 @@
+extends Node3D;
+class_name CaseObjectScore;
+CaseSharedScore shared;
+CaseSharedDisplay display;
+void _process(float delta) {
+    shared.add_point();
+    display.capture_score();
+}

@@ -4,7 +4,8 @@
 		Runs one script for many nodes at once.
 	</brief_description>
 	<description>
-		Takes over nodes that share one script, runs their [method Node._process] as a single batch on plain values, and draws their meshes together. The scripts do not change.
+		Takes over nodes that share one script, runs their [method Node._process] as a single batch on plain values, and draws their meshes together. The scripts do not change, and the result is the same as running them one by one.
+		If a node gets to a part of the script that a batch cannot run, such as emitting a signal, the whole step is undone and run normally. If a node is removed or hidden, the batch stops and all nodes run normally again.
 		While the batch runs, the nodes do not hold the current values, except those that another script received a reference to. Call [method sync_to_nodes] before reading them, and [method release] before removing them.
 	</description>
 	<tutorials>
@@ -25,13 +26,19 @@
 		<method name="get_report" qualifiers="const">
 			<return type="String" />
 			<description>
-				How the script was compiled, and which calls still use the normal script VM.
+				How the script was compiled, and which parts of it make a step run normally.
 			</description>
 		</method>
 		<method name="get_timings" qualifiers="const">
 			<return type="Dictionary" />
 			<description>
 				Milliseconds spent in each part of the last step.
+			</description>
+		</method>
+		<method name="has_pending" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Whether the batch has stopped and its nodes still wait for its next turn, when they go back to normal processing.
 			</description>
 		</method>
 		<method name="is_active" qualifiers="const">

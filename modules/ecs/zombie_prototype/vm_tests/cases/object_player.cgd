@@ -1,0 +1,9 @@
+extends Node3D;
+class_name CaseObjectPlayer;
+CaseSharedPlayer shared;
+int steps = 0;
+void _process(float delta) {
+    steps += 1;
+    position.x += 1.0;
+    shared.take_damage(10.0);
+}

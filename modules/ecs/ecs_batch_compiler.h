@@ -45,25 +45,6 @@ struct ECSBatchVariable {
 	bool written = false;
 };
 
-// `player.take_damage(x)`: a call that may change an object outside of the batch.
-// The arguments are kept during the step. The calls happen when it ends.
-struct ECSRecordedCall {
-	struct Argument {
-		bool is_self = false;
-		ObjectID object;
-		Variant::Type type = Variant::NIL;
-		int columns[3] = { -1, -1, -1 };
-	};
-	ObjectID target;
-	StringName method;
-	LocalVector<Argument> arguments;
-	int mask_column = -1; // -1: every object makes the call.
-	int line = 0;
-	bool compiled = false;
-	String reason; // Why it is not compiled.
-	ECSProgram program;
-};
-
 // A reference that was followed while compiling. The code is only valid as long
 // as it still points to the same object.
 struct ECSReference {
@@ -78,8 +59,6 @@ struct ECSBatchCode {
 	LocalVector<int> self_references; // Script variables that hold the same object in the whole batch.
 	LocalVector<ECSReference> references;
 	ECSProgram program;
-	LocalVector<ECSRecordedCall> calls;
-	PackedStringArray notes;
 
 	int find_variable(const StringName &p_name) const;
 };
@@ -109,6 +88,7 @@ private:
 		int slots[3] = { -1, -1, -1 };
 		Object *object = nullptr;
 		int array = -1;
+		bool location = false; // Read straight from a variable, which a call could still change.
 	};
 
 	struct Script {
@@ -148,11 +128,14 @@ private:
 	ECSBatchCode *batch = nullptr;
 	ECSProgram *program = nullptr;
 	Frame *frame = nullptr;
-	bool applying = false; // Compiling a recorded call, which may change shared objects.
-	bool merge = true;
 	int depth = 0;
 	String error;
-	String self_given_away; // The recorded call that received the object itself.
+	int effects = 0; // Changes made so far to anything but local variables.
+	HashSet<Object *> members; // The objects of the batch.
+	// Shared variables that the code changes. This is only known after
+	// compiling once, so the code is compiled again when a new one is found.
+	HashSet<String> written;
+	bool found_written = false;
 	HashMap<String, Script *> scripts;
 	LocalVector<Script *> owned_scripts;
 	HashMap<int, int> column_slots;
@@ -169,7 +152,6 @@ private:
 	bool _failed() const { return !error.is_empty(); }
 
 	Script *_get_script(Object *p_object, const P::Node *p_node);
-	int _get_member_index(Object *p_object, const StringName &p_name) const;
 
 	int _new_slot(ECSValueType p_type);
 	int _emit(ECSOp p_op, ECSValueType p_type, int p_a, int p_b = -1, int p_c = -1);
@@ -187,28 +169,27 @@ private:
 	Value _constant_value(const Variant &p_value, const P::Node *p_node);
 	Value _convert(const Value &p_value, Variant::Type p_type, const P::Node *p_node);
 	Value _copy(const Value &p_value);
+	Value _settle(const Value &p_value);
 	int _column_slot(int p_column);
-	int _add_column(ECSValueType p_type);
 	int _get_cell(Object *p_object, const StringName &p_name, int p_member, Variant::Type p_type, int p_component, bool p_is_object);
 
 	Value _expression(const P::ExpressionNode *p_node, int p_mask);
 	Value _member(const Value &p_base, const StringName &p_name, const P::Node *p_node);
 	Value _engine_property(const Value &p_base, const StringName &p_name, const P::Node *p_node);
 	Value _binary(Variant::Operator p_operator, Value p_left, Value p_right, const P::Node *p_node);
-	Value _call(const P::CallNode *p_node, int p_mask, bool p_is_statement);
+	Value _call(const P::CallNode *p_node, int p_mask);
 	Value _call_utility(const StringName &p_name, LocalVector<Value> &p_arguments, const P::Node *p_node, bool &r_found);
 	Value _construct(Variant::Type p_type, LocalVector<Value> &p_arguments, const P::Node *p_node);
 	Value _call_vector_method(const Value &p_base, const StringName &p_name, LocalVector<Value> &p_arguments, const P::Node *p_node);
 	Value _call_function(const Value &p_self, Script *p_script, const P::FunctionNode *p_function, const LocalVector<Value> &p_arguments, int p_mask, const P::Node *p_node);
-	void _record_call(const Value &p_target, const StringName &p_method, const LocalVector<Value> &p_arguments, int p_mask, const P::Node *p_node);
-	void _compile_recorded_call(ECSRecordedCall &p_call);
 
 	void _find_assigned(const P::SuiteNode *p_suite, HashSet<const P::Node *> &r_assigned) const;
 	void _suite(const P::SuiteNode *p_suite, int p_mask);
 	void _assignment(const P::AssignmentNode *p_node, int p_mask);
 	Place _place(const P::ExpressionNode *p_node, int p_mask);
 	Value _read_place(const Place &p_place, int p_mask, const P::Node *p_node);
-	void _start_program(ECSProgram *p_program, bool p_applying);
+	void _mark_written(Object *p_object, const StringName &p_name);
+	void _compile_once(const StringName &p_function);
 
 public:
 	~ECSBatchCompiler();

@@ -1,0 +1,5 @@
+extends Node3D;
+class_name CaseSharedDisplay;
+CaseSharedScore score;
+int total = 0;
+void capture_score() { total += score.points; }

@@ -1,0 +1,10 @@
+extends Node3D;
+class_name CaseObjectAmmo;
+CaseSharedAmmo shared;
+int ammo = 0;
+void _process(float delta) {
+    if (shared.ammo > 0) {
+        shared.consume_one();
+        ammo += 1;
+    }
+}

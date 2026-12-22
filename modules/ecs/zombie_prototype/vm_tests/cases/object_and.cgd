@@ -1,0 +1,9 @@
+extends Node3D;
+class_name CaseObjectAnd;
+CaseSharedNone shared;
+bool enabled = true;
+int calls = 0;
+bool turn_off() { enabled = false; calls += 1; return true; }
+void _process(float _delta) {
+    if (enabled && turn_off()) { calls += 10; }
+}

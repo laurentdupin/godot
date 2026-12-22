@@ -1,0 +1,11 @@
+extends Node3D;
+class_name CaseSharedBest;
+float best = 100.0;
+float previous_best = -1.0;
+void consider(float distance) {
+    float old_best = best;
+    if (distance < old_best) {
+        best = distance;
+        previous_best = old_best;
+    }
+}

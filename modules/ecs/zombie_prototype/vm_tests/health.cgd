@@ -1,8 +1,7 @@
 extends Node3D;
 class_name VMTestHealth;
 
-// Two functions that change the same value. Their calls must stay in order,
-// so the batch VM leaves both to the normal VM.
+// Two functions that change the same value. Their calls must stay in order.
 
 float health = 1000.0;
 

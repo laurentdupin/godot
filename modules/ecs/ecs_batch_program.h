@@ -107,6 +107,7 @@ enum class ECSOp : uint8_t {
 	STORE_CELL_OBJECT, // cells[cell] = the object itself
 	KEEP_SMALLEST, // if (a < cells[cell]) { cells[cell] = a; and up to two more values }
 	KEEP_LARGEST,
+	ABANDON, // Undo the step when a lane in the mask gets here. `target` is the reason.
 };
 
 struct ECSInstruction {
@@ -152,6 +153,7 @@ struct ECSSharedValue {
 	StringName name;
 	int member = -1; // Index of a script variable, or -1 for an engine property.
 	Variant::Type type = Variant::NIL;
+	bool is_object = false; // A reference that may be null.
 };
 
 struct ECSUniform : public ECSSharedValue {
@@ -177,6 +179,8 @@ struct ECSArray : public ECSSharedValue {
 	bool written = false;
 	uint8_t *data = nullptr;
 	int64_t size = 0;
+	const void *identity = nullptr;
+	LocalVector<uint8_t> backup;
 };
 
 class ECSProgram {
@@ -191,14 +195,17 @@ public:
 	LocalVector<ECSCell> cells;
 	LocalVector<ECSArray> arrays;
 	int delta_slot = -1;
-	int initial_mask = -1;
 
 	// Parts that must run object after object, because one object reads what the
 	// one before it wrote. The value is the end of the part, 0 elsewhere.
 	LocalVector<int32_t> ordered_end;
 	int ordered_instructions = 0;
 
-	int error_line = 0; // A script line that used an index outside of an array.
+	// Set when the batch met something it cannot do, such as a signal or an
+	// index outside of an array. Then nothing it did may count.
+	PackedStringArray reasons;
+	bool abandoned = false;
+	String abandoned_reason;
 
 	void set_constant(int p_slot, double p_value);
 	void set_constant_int(int p_slot, int64_t p_value);
@@ -207,10 +214,13 @@ public:
 	void finish(bool p_merge);
 
 	bool begin_step(double p_delta, String &r_error);
-	void run(LocalVector<ECSColumn> &p_columns, int p_rows);
+	// False when the step was abandoned. Arrays are restored, columns are not.
+	bool run(LocalVector<ECSColumn> &p_columns, int p_rows);
+	bool can_abandon() const;
 	bool end_step(const LocalVector<Object *> &p_objects, LocalVector<int> &r_exposed, String &r_error);
 
 	static Variant *get_member(Object *p_object, int p_member);
+	static int find_member(Object *p_object, const StringName &p_name); // -1 if there is none.
 	static int get_component_count(Variant::Type p_type);
 	static ECSValueType get_value_type(Variant::Type p_type);
 	static int get_value_size(ECSValueType p_type);

@@ -1,0 +1,4 @@
+extends Node3D;
+class_name CaseSharedAmmo;
+int ammo = 1;
+void consume_one() { if (ammo > 0) { ammo -= 1; } }

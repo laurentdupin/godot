@@ -39,7 +39,9 @@ class Mesh;
 class MeshInstance3D;
 
 // Experimental. Runs `_process()` of many nodes that share one script as a
-// single batch, and draws their meshes together. The scripts do not change.
+// single batch, and draws their meshes together. The scripts do not change, and
+// the result is the same as running them one by one. When the batch meets
+// something it cannot do, it undoes the step and runs that step normally.
 // See modules/ecs/ECS_SCENES_PLAN.md.
 class ECSScriptBatch : public Node3D {
 	GDCLASS(ECSScriptBatch, Node3D);
@@ -75,23 +77,39 @@ class ECSScriptBatch : public Node3D {
 	bool active = false;
 	bool merge = true;
 	String failure;
-	int last_vm_calls = 0;
+	// Objects that go back to normal processing when the batch had to stop. They
+	// wait for the next turn of the batch, so that no step is skipped or doubled.
+	LocalVector<ObjectID> pending;
+	LocalVector<LocalVector<uint8_t>> backup; // Of the columns, to undo a step.
+	bool was_processing = false; // False when only `step()` runs the objects.
+	bool nodes_are_current = false; // The nodes hold the latest values, not the columns.
+	int redone_in_a_row = 0;
+	int redone_steps = 0;
+	String redone_reason;
+	Transform3D parent_transform;
 	uint64_t usec_objects = 0;
 	uint64_t usec_script = 0;
-	uint64_t usec_apply = 0;
-	uint64_t usec_calls = 0;
+	uint64_t usec_redo = 0;
 	uint64_t usec_drawing = 0;
 
 	bool _compile();
 	bool _prepare_drawing();
 	void _free_drawing();
+	bool _check_order();
+	void _watch(bool p_enabled);
+	void _object_changed();
+	void _let_go();
 	void _stop_with(const String &p_reason);
+	void _run_pending(double p_delta);
+	void _enable_pending();
+	void _run_normally(const LocalVector<ObjectID> &p_ids, double p_delta);
+	void _redo(double p_delta);
 	void _pull(int p_row);
 	void _push(int p_row);
 	void _expose(int p_row);
 	void _draw_all();
+	void _before_frame();
 	bool _references_changed(int p_row);
-	Variant _argument(const ECSRecordedCall::Argument &p_argument, int p_row);
 
 protected:
 	static void _bind_methods();
@@ -105,6 +123,7 @@ public:
 	void step(double p_delta);
 
 	bool is_active() const { return active; }
+	bool has_pending() const { return !pending.is_empty(); }
 	int get_count() const { return active ? (int)objects.size() : 0; }
 	String get_failure() const { return failure; }
 	String get_report() const;

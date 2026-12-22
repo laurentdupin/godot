@@ -1,0 +1,10 @@
+extends Node3D;
+class_name CaseObjectCb;
+CaseSharedCb shared;
+bool killed = false;
+int cheers = 0;
+void _process(float delta) {
+    shared.take_damage(10.0);
+    if (killed) { cheers += 1; }
+}
+void on_died() { killed = true; }

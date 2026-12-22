@@ -1,0 +1,4 @@
+extends Node3D;
+class_name CaseShield;
+CaseSharedPlayer shared;
+void _process(float _delta) { shared.shielded = true; }
