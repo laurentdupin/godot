@@ -1284,24 +1284,23 @@ void ProjectExportDialog::_scripts_changed() {
 	_update_steps();
 }
 
-// List everything that an export runs. A profile lists it for each platform.
+// Plugins of add-ons run too, but nothing else in this window shows them.
 void ProjectExportDialog::_update_steps() {
 	const Ref<EditorExportPreset> current = get_current_preset();
-	PackedStringArray lines;
+	PackedStringArray plugins;
 	for (int i = 0; current.is_valid() && i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
 		const Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
 		if (preset != current && preset->get_shared() != current) {
 			continue;
 		}
-		if (current->is_shared()) {
-			lines.push_back(EditorExport::get_singleton()->get_platform_label(preset));
-		}
-		const PackedStringArray steps = ExportSteps::describe(preset);
-		for (int j = 0; j < steps.size(); j++) {
-			lines.push_back(vformat("  %d. %s", j + 1, steps[j]));
+		for (const String &plugin : ExportSteps::get_plugins(preset)) {
+			if (!plugins.has(plugin)) {
+				plugins.push_back(plugin);
+			}
 		}
 	}
-	steps_list->set_text(String("\n").join(lines));
+	steps_plugins->set_text(vformat(TTR("Export plugins that also run: %s"), String(", ").join(plugins)));
+	steps_plugins->set_visible(!plugins.is_empty());
 }
 
 void ProjectExportDialog::_fill_resource_tree() {
@@ -2327,29 +2326,19 @@ ProjectExportDialog::ProjectExportDialog() {
 		edit->set_placeholder("res://tools/script.py {path} --platform {platform}");
 		edit->set_tooltip_text(TTRC("Write one command on each line. The export stops when a command fails.\nPython, PowerShell, shell and batch scripts start with their own program.\n\n{path}: the exported file\n{platform}: Windows, Linux, macOS, Android...\n{mode}: debug or release\n{preset}: the name of the preset\n{editor}: this editor\n\nScripts can also read GODOT_EXPORT_PATH, GODOT_EXPORT_PLATFORM, GODOT_EXPORT_MODE and GODOT_EXPORT_PRESET."));
 		edit->connect(SceneStringName(text_changed), callable_mp(this, &ProjectExportDialog::_scripts_changed));
-		steps_vb->add_margin_child(p_label, edit);
+		steps_vb->add_margin_child(p_label, edit, true);
 		return edit;
 	};
 	scripts_before = add_commands(TTRC("Run before the export (one command per line):"), TTRC("Run Before the Export"));
 	scripts_after = add_commands(TTRC("Run after the export (one command per line):"), TTRC("Run After the Export"));
 
 	Control *steps_tab = _add_shared_tab(steps_vb, EditorExportPreset::SHARED_GROUP_STEPS);
-	steps_vb->set_v_size_flags(0);
 	// Outside of the settings, which are dimmed while they are shared.
-	Label *steps_title = memnew(Label);
-	steps_title->set_text(TTRC("What the export runs, in order:"));
-	steps_title->set_theme_type_variation("HeaderSmall");
-	steps_tab->add_child(steps_title);
-	ScrollContainer *steps_scroll = memnew(ScrollContainer);
-	steps_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	steps_scroll->set_custom_minimum_size(Size2(0, 90 * EDSCALE));
-	steps_tab->add_child(steps_scroll);
-	steps_list = memnew(Label);
-	steps_list->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-	steps_list->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	steps_list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	steps_list->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	steps_scroll->add_child(steps_list);
+	steps_plugins = memnew(Label);
+	steps_plugins->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	steps_plugins->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	steps_plugins->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	steps_tab->add_child(steps_plugins);
 	sections->add_child(steps_tab);
 
 	sections->connect("tab_changed", callable_mp(this, &ProjectExportDialog::_tab_changed));

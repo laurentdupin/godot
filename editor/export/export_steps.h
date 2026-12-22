@@ -50,7 +50,7 @@ class ExportSteps {
 
 public:
 	static Vector<String> get_commands(const String &p_text);
-	static PackedStringArray describe(const Ref<EditorExportPreset> &p_preset);
+	static PackedStringArray get_plugins(const Ref<EditorExportPreset> &p_preset);
 	static Error export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path);
 
 	const String &get_output() const { return output; }

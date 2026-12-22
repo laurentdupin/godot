@@ -121,7 +121,7 @@ bool erase(const String &p_directory) {
 
 // A virus scanner or an indexer can briefly hold new files on Windows.
 void erase_temporary(const String &p_directory) {
-	for (int i = 0; i < 40 && DirAccess::exists(p_directory) && !erase(p_directory); i++) {
+	for (int i = 0; i < 200 && DirAccess::exists(p_directory) && !erase(p_directory); i++) {
 		OS::get_singleton()->delay_usec(50000);
 	}
 }

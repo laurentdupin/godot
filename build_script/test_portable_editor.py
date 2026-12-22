@@ -98,7 +98,7 @@ func check(tree: Tree, item: TreeItem) -> void:
 
 # Press the only export button and answer the question about the location.
 func export_to(answer: String, path: String) -> Dictionary:
-	var buttons := find("Button").filter(func(button): return button.text.begins_with("Export") and not button.text.contains("PCK"))
+	var buttons := find("Button").filter(func(button): return button.text.begins_with("Export") and button.text.ends_with("...") and not button.text.contains("PCK"))
 	var state := {"buttons": buttons.map(func(button): return [button.text, button.disabled])}
 	if buttons.size() != 1 or buttons[0].disabled:
 		return state
@@ -178,7 +178,7 @@ func run() -> void:
 	scripts[-1].text_changed.emit()
 	await get_tree().create_timer(0.3).timeout
 	await select(tree.get_root().get_child(0).get_child(0))
-	result["steps"] = find("Label").filter(func(label): return label.text.contains("Export for ")).map(func(label): return label.text)
+	result["steps"] = find("TextEdit").filter(func(edit): return edit.accessibility_name.begins_with("Run ")).map(func(edit): return edit.text)
 	result["several"] = await export_to("dir_selected", "../out/several")
 	result["log"] = find("RichTextLabel").map(func(label): return label.get_parsed_text())
 	print("WINDOW:", JSON.stringify(result))
@@ -416,8 +416,9 @@ class Tests:
 
         text = (project / "export_presets.cfg").read_text(encoding="utf-8")
         presets = [json.loads(line[len("name="):]) for line in text.splitlines() if line.startswith("name=")]
-        # Deleting the first profile leaves the copy. Its name comes first, then its platforms.
-        expect(presets[:4] == ["Renamed", "Renamed Windows", "Renamed macOS", "Renamed Android"], f"Wrong names: {presets}")
+        # Deleting the first profile leaves the copy, which is duplicated once more. Profiles come first, then their platforms.
+        expect(presets == ["Renamed", "Renamed 2"] + [f"{name} {system}" for name in ("Renamed", "Renamed 2") for system in ("Windows", "macOS", "Android")],
+               f"Wrong names: {presets}")
         for setting in ('application/file_version="3.1.0.0"', 'application/short_version="3.1"', 'version/name="9.9"',
                         'application/copyright="Windows only"', 'application/copyright="Shared"'):
             expect(setting in text, f"{setting} was not saved:\n{text}")
@@ -428,9 +429,8 @@ class Tests:
         expect(folders == sorted(name for name in presets if name.endswith("Windows")) and len(folders) == 2
                and window["several"]["asked"][0] == 2, f"Two platforms were not exported to their own folders: {window}")
 
-        steps = window["steps"][0] if len(window["steps"]) == 1 else ""
-        expect(window["script fields"] == 2 and 0 <= steps.find("step.py before") < steps.find("Export for Windows") < steps.find("step.py after"),
-               f"The window does not list the steps: {window}")
+        expect(window["script fields"] == 2 and window["steps"] == ["res://step.py before {path}", "res://step.py after {path}"],
+               f"The page of the platform does not show the scripts: {window}")
         calls = [json.loads(line)["when"] for line in (project / "calls.txt").read_text(encoding="utf-8").splitlines()]
         expect(calls == ["before", "after"], f"The window did not run the scripts once: {calls}")
 
@@ -705,7 +705,8 @@ def main():
     parser.add_argument("--keep-apk", type=Path, help="Copy the exported APKs here for device tests")
     options = parser.parse_args()
     failed = 0
-    with tempfile.TemporaryDirectory(prefix="godot-portable-", ignore_cleanup_errors=True) as directory:
+    directory = tempfile.mkdtemp(prefix="godot-portable-")
+    try:
         tests = Tests(Path(directory), options.editor.resolve(), options)
         names = [name[len("test_"):] for name in dir(tests) if name.startswith("test_")]
         names = [name for name in names if not options.only or name in options.only]
@@ -727,6 +728,8 @@ def main():
             for status, line in pool.map(run, names):
                 print(line, flush=True)
                 failed += status == "FAIL"
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
     return 1 if failed else 0
 
 

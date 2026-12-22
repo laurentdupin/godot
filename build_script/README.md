@@ -61,8 +61,8 @@ subfolder, such as `Windows` and `Android`.
 
 A project does not need an export plugin to prepare or package its builds. The
 *Export Steps* tab of the export window holds the commands to run before and
-after the export, one on each line. Below them, the tab lists everything that the
-export runs, in order. Scripts of other add-ons that take part appear there too.
+after the export, one on each line. The tab also names the export plugins of add-ons
+that take part.
 Profiles share these commands and a platform can override them.
 
 * `.ps1`, `.py`, `.sh` and `.bat` files start with their own program. `PYTHON` and

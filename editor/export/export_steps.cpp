@@ -113,6 +113,9 @@ void add_interpreter(const String &p_script, List<String> &r_arguments) {
 
 String decode(const Vector<uint8_t> &p_bytes) {
 	String text;
+	if (p_bytes.is_empty()) {
+		return text;
+	}
 	if (text.append_utf8(reinterpret_cast<const char *>(p_bytes.ptr()), p_bytes.size()) != OK) {
 		text = OS::get_singleton()->multibyte_to_string("", p_bytes);
 	}
@@ -274,23 +277,17 @@ Vector<String> ExportSteps::get_commands(const String &p_text) {
 	return commands;
 }
 
-// What an export does, in order, for the export window.
-PackedStringArray ExportSteps::describe(const Ref<EditorExportPreset> &p_preset) {
-	PackedStringArray steps = get_commands(p_preset->get_scripts_before());
+// The plugins of add-ons that take part in an export, for the export window.
+PackedStringArray ExportSteps::get_plugins(const Ref<EditorExportPreset> &p_preset) {
 	PackedStringArray plugins;
 	for (const Ref<EditorExportPlugin> &plugin : EditorExport::get_singleton()->get_export_plugins()) {
 		// The plugins of the engine itself are part of the export.
-		if ((plugin->get_script_instance() || ClassDB::get_api_type(plugin->get_class_name()) == ClassDB::API_EDITOR_EXTENSION || ClassDB::get_api_type(plugin->get_class_name()) == ClassDB::API_EXTENSION) && plugin->supports_platform(p_preset->get_platform())) {
+		const ClassDB::APIType api = ClassDB::get_api_type(plugin->get_class_name());
+		if ((plugin->get_script_instance() || api == ClassDB::API_EXTENSION || api == ClassDB::API_EDITOR_EXTENSION) && plugin->supports_platform(p_preset->get_platform())) {
 			plugins.push_back(plugin->get_name());
 		}
 	}
-	String step = vformat(TTR("Export for %s"), p_preset->get_platform()->get_os_name());
-	if (!plugins.is_empty()) {
-		step += " " + vformat(TTR("(with the plugins: %s)"), String(", ").join(plugins));
-	}
-	steps.push_back(step);
-	steps.append_array(get_commands(p_preset->get_scripts_after()));
-	return steps;
+	return plugins;
 }
 
 int ExportSteps::_count_errors() const {
@@ -316,6 +313,12 @@ Error ExportSteps::_run_scripts(const String &p_commands, const String &p_when) 
 	};
 	for (const KeyValue<String, String> &E : variables) {
 		OS::get_singleton()->set_environment(E.key, E.value);
+	}
+
+	// Python otherwise writes to a pipe in the encoding of the system and fails on other characters.
+	const bool set_encoding = !OS::get_singleton()->has_environment("PYTHONIOENCODING");
+	if (set_encoding) {
+		OS::get_singleton()->set_environment("PYTHONIOENCODING", "utf-8");
 	}
 
 	Error result = OK;
@@ -369,15 +372,18 @@ Error ExportSteps::_run_scripts(const String &p_commands, const String &p_when) 
 				line_end--;
 			}
 			String status = title;
+			bool changed = false;
 			if (line_end > printed) {
 				const String text = decode(log.slice(printed, line_end)).strip_edges(false, true);
 				printed = line_end;
 				if (!text.is_empty()) {
 					print_line(text);
+					changed = true;
 					status += "\n" + text.get_slice("\n", text.get_slice_count("\n") - 1).left(120);
 				}
 			}
-			if (progress.step(status, i, false)) {
+			// The window needs regular updates to react to Cancel. A console would repeat the line.
+			if ((changed || !EditorNode::get_singleton()->is_cmdline_mode()) && progress.step(status, i, false)) {
 				OS::get_singleton()->kill(pid);
 				result = ERR_SKIP;
 				break;
@@ -406,6 +412,9 @@ Error ExportSteps::_run_scripts(const String &p_commands, const String &p_when) 
 	}
 	for (const KeyValue<String, String> &E : variables) {
 		OS::get_singleton()->unset_environment(E.key);
+	}
+	if (set_encoding) {
+		OS::get_singleton()->unset_environment("PYTHONIOENCODING");
 	}
 	return result;
 }

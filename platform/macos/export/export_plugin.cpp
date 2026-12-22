@@ -2068,7 +2068,8 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 		tmp_app_path_name = p_path;
 		scr_path = p_path.get_basename() + ".command";
 	} else {
-		tmp_base_path_name = EditorPaths::get_singleton()->get_temp_dir().path_join(pkg_name);
+		// Another editor may export a project with the same name.
+		tmp_base_path_name = EditorPaths::get_singleton()->get_temp_dir().path_join(pkg_name + "-" + itos(OS::get_singleton()->get_process_id()));
 		tmp_app_path_name = tmp_base_path_name.path_join(tmp_app_dir_name);
 		scr_path = tmp_base_path_name.path_join(pkg_name + ".command");
 	}
@@ -2911,7 +2912,7 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 			if (tmp_app_dir->change_dir(tmp_base_path_name) == OK) {
 				tmp_app_dir->erase_contents_recursive();
 				tmp_app_dir->change_dir("..");
-				tmp_app_dir->remove(pkg_name);
+				tmp_app_dir->remove(tmp_base_path_name.get_file());
 			}
 		} else if (noto_path != p_path) {
 			if (FileAccess::exists(noto_path)) {

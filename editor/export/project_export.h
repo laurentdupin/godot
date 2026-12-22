@@ -117,7 +117,7 @@ class ProjectExportDialog : public ConfirmationDialog {
 	LineEdit *unchanged_filters = nullptr;
 	TextEdit *scripts_before = nullptr;
 	TextEdit *scripts_after = nullptr;
-	Label *steps_list = nullptr;
+	Label *steps_plugins = nullptr;
 	LineEdit *exclude_filters = nullptr;
 	Tree *include_files = nullptr;
 	Label *server_strip_message = nullptr;
