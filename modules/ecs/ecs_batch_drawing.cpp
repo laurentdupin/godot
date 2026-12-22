@@ -29,37 +29,12 @@
 /**************************************************************************/
 #include "ecs_batch_drawing.h"
 
+#include "ecs_batch_rules.h"
+
 #include "core/os/os.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/shader_types.h"
-
-/* What can be in a batch */
-
-String ECSBatchDrawing::check_node(const Node3D *p_node, bool p_is_below) {
-	const StringName type = p_node->get_class_name();
-	const bool plain = type == SNAME("Node3D") || type == SNAME("Marker3D");
-	// Of these, moving only changes the place where the renderer draws them.
-	const bool drawn = type == SNAME("MeshInstance3D") || type == SNAME("OmniLight3D") || type == SNAME("SpotLight3D") || type == SNAME("Sprite3D") || type == SNAME("AnimatedSprite3D") || type == SNAME("Label3D");
-	if (!plain && !drawn) {
-		return vformat("A '%s' must notice every move, which is not supported yet.", type);
-	}
-	if ((plain && p_node->is_transform_notification_enabled()) || p_node->is_local_transform_notification_enabled() || (p_node->get_script_instance() && p_node->get_script_instance()->has_method(SNAME("_notification")))) {
-		return vformat("'%s' has a script with '_notification()', or asked to hear about every move.", String(p_node->get_name()));
-	}
-	// It could be in a batch itself, but a node can only belong to one.
-	if (p_is_below && p_node->is_processing()) {
-		return vformat("'%s', which is below it, has its own '_process()'.", String(p_node->get_name()));
-	}
-	const bool light = type == SNAME("OmniLight3D") || type == SNAME("SpotLight3D");
-	if (p_is_below && p_node->get_process_thread_group() != Node::PROCESS_THREAD_GROUP_INHERIT) {
-		return vformat("'%s' has its own thread group.", String(p_node->get_name()));
-	}
-	if (p_node->is_set_as_top_level() || p_node->is_scale_disabled() != light || p_node->is_physics_interpolated_and_enabled()) {
-		return vformat("'%s' is top level, has scaling disabled, or uses physics interpolation.", String(p_node->get_name()));
-	}
-	return String();
-}
 
 String ECSBatchDrawing::find_nodes(Node3D *p_object, LocalVector<Node3D *> &r_followers, LocalVector<ECSDrawnPart> &r_parts) {
 	struct Open {
@@ -72,7 +47,10 @@ String ECSBatchDrawing::find_nodes(Node3D *p_object, LocalVector<Node3D *> &r_fo
 	while (!open.is_empty()) {
 		const Open current = open[open.size() - 1];
 		open.remove_at(open.size() - 1);
-		const String error = check_node(current.node, current.node != p_object);
+		String error = ECSBatchRules::check_kind(current.node);
+		if (error.is_empty()) {
+			error = ECSBatchRules::check_settings(current.node, current.node != p_object);
+		}
 		if (!error.is_empty()) {
 			return error;
 		}

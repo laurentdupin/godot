@@ -101,8 +101,6 @@ private:
 	static void _free(Drawing &r_drawing);
 
 public:
-	// Returns why a node cannot be below an object of a batch, or be one.
-	static String check_node(const Node3D *p_node, bool p_is_below);
 	// Finds everything to draw. Fails if there is something that must notice each move.
 	static String find_nodes(Node3D *p_object, LocalVector<Node3D *> &r_followers, LocalVector<ECSDrawnPart> &r_parts);
 

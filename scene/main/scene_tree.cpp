@@ -201,6 +201,7 @@ void SceneTree::remove_from_group(const StringName &p_group, Node *p_node) {
 void SceneTree::flush_transform_notifications() {
 	_THREAD_SAFE_METHOD_
 
+	transform_flushes++;
 	SelfList<Node> *n = xform_change_list.first();
 	while (n) {
 		Node *node = n->self();

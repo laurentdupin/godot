@@ -466,6 +466,12 @@ void Node3D::set_global_rotation_degrees(const Vector3 &p_euler_degrees) {
 	set_global_rotation(radians);
 }
 
+void Node3D::drop_transform_change() {
+	if (xform_change.in_list()) {
+		get_tree()->xform_change_list.remove(&xform_change);
+	}
+}
+
 void Node3D::set_external_values(ExternalValues *p_owner, int p_row, bool p_is_parent) {
 	data.external.owner = p_owner;
 	data.external.row = p_row;
@@ -1398,6 +1404,10 @@ Vector3 Node3D::to_global(Vector3 p_local) const {
 
 void Node3D::set_notify_transform(bool p_enabled) {
 	ERR_THREAD_GUARD;
+	if (data.notify_transform == p_enabled) {
+		return;
+	}
+	data.external.changed();
 	data.notify_transform = p_enabled;
 }
 
@@ -1408,6 +1418,10 @@ bool Node3D::is_transform_notification_enabled() const {
 
 void Node3D::set_notify_local_transform(bool p_enabled) {
 	ERR_THREAD_GUARD;
+	if (data.notify_local_transform == p_enabled) {
+		return;
+	}
+	data.external.changed(); // Before it is set, so that nothing hears about earlier moves.
 	data.notify_local_transform = p_enabled;
 }
 

@@ -33,6 +33,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "scene/main/scene_tree.h"
 #include "scene/resources/3d/world_3d.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -83,48 +84,9 @@ static Variant _read_row(LocalVector<ECSColumn> &p_columns, Variant::Type p_type
 
 /* Which objects */
 
-// A batch keeps rotation and scale, which cannot describe a skewed object.
-static bool _is_skewed(const Node3D *p_node) {
-	const Basis made = Basis::from_euler(p_node->get_rotation(), p_node->get_rotation_order()) * Basis::from_scale(p_node->get_scale());
-	return !made.is_equal_approx(p_node->get_basis());
-}
-
-// The settings of the object itself. They can change while the object has its own values.
-static String _check_settings(const Node3D *p_node) {
-	if (p_node->is_processing_internal() || p_node->is_set_as_top_level() || p_node->is_scale_disabled() || p_node->is_physics_interpolated_and_enabled() || p_node->get_process_thread_group() != Node::PROCESS_THREAD_GROUP_INHERIT) {
-		return "An object is top level, has scaling disabled, or uses physics interpolation, internal processing or its own thread group.";
-	}
-	return _is_skewed(p_node) ? "An object is skewed." : "";
-}
-
-String ECSScriptBatch::check_object(const Node3D *p_node) {
-	ScriptInstance *instance = p_node->get_script_instance();
-	if (!instance || instance->is_placeholder() || instance->get_language() != GDScriptLanguage::get_singleton()) {
-		return "Only nodes with a CGD or GDScript script can be in a batch.";
-	}
-	const String settings = _check_settings(p_node);
-	if (!settings.is_empty()) {
-		return settings;
-	}
-	if (p_node->is_moved_by_parent_batch()) {
-		return "It is below an object of another batch.";
-	}
-	LocalVector<const Node3D *> open;
-	open.push_back(p_node);
-	while (!open.is_empty()) {
-		const Node3D *node = open[open.size() - 1];
-		open.remove_at(open.size() - 1);
-		const String error = ECSBatchDrawing::check_node(node, node != p_node);
-		if (!error.is_empty()) {
-			return error;
-		}
-		for (int i = 0; i < node->get_child_count(); i++) {
-			if (const Node3D *child = Object::cast_to<Node3D>(node->get_child(i))) {
-				open.push_back(child);
-			}
-		}
-	}
-	return String();
+// Its settings may have changed while it had its own values.
+static bool _can_go_on(const Node3D *p_node) {
+	return ECSBatchRules::check_settings(p_node, false).is_empty() && ECSBatchRules::check_values(p_node).is_empty();
 }
 
 bool ECSScriptBatch::_is_same_reference(const Node3D *p_node) const {
@@ -315,7 +277,7 @@ void ECSScriptBatch::_arrange(const LocalVector<Node3D *> &p_nodes) {
 String ECSScriptBatch::_attach(int p_row) {
 	Row &row = rows[p_row];
 	row.node->set_process_batch(&turn, row.id);
-	_watch(row, true);
+	ECSBatchRules::watch(row.node, false, _get_listeners(row.id), true);
 	row.handed_over = true; // Until its values are in the columns.
 	handed_over.push_back(row.id);
 	if (!_is_same_reference(row.node)) {
@@ -373,7 +335,7 @@ void ECSScriptBatch::_evict(int p_row, bool p_is_leaving) {
 	Row &row = rows[p_row];
 	_hand_over(row.id);
 	_drop_nodes(row);
-	_watch(row, false);
+	ECSBatchRules::watch(row.node, false, _get_listeners(row.id), false);
 	row.node->set_process_batch(nullptr);
 	row.node = nullptr;
 	objects[p_row] = nullptr;
@@ -399,6 +361,21 @@ void ECSScriptBatch::hand_over_all() {
 	for (const Row &row : rows) {
 		if (row.node) {
 			_hand_over(row.id);
+		}
+	}
+}
+
+// A few in each step, so that all of them have their turn after a while.
+void ECSScriptBatch::check_some() {
+	for (uint32_t i = 0; active && i < MIN(rows.size(), 16u); i++) {
+		const Row &row = rows[next_check++ % rows.size()];
+		if (!row.node || row.changed || row.handed_over) {
+			continue; // These are checked before the step.
+		}
+		const String error = ECSBatchRules::check_member(row.node, false);
+		if (!error.is_empty()) {
+			ERR_PRINT("ECSScene: An object can no longer be in a batch, but nothing told the batch: " + error);
+			_changed(row.id);
 		}
 	}
 }
@@ -449,40 +426,23 @@ void ECSScriptBatch::_stop_with(const String &p_reason) {
 
 /* Noticing changes */
 
-void ECSScriptBatch::_watch(const Row &p_row, bool p_enabled) {
-	const Callable leaves = callable_mp(this, &ECSScriptBatch::_object_leaves).bind(p_row.id);
-	const Callable script = callable_mp(this, &ECSScriptBatch::_object_changed).bind(p_row.id);
-	const Callable changed = callable_mp(this, &ECSScriptBatch::_changed).bind(p_row.id);
-	const Callable child = callable_mp(this, &ECSScriptBatch::_child_entered).bind(p_row.id);
-	if (p_enabled) {
-		p_row.node->connect(SNAME("tree_exiting"), leaves);
-		p_row.node->connect(SNAME("script_changed"), script);
-		p_row.node->connect(SNAME("visibility_changed"), changed);
-		p_row.node->connect(SNAME("child_entered_tree"), child);
-	} else {
-		p_row.node->disconnect(SNAME("tree_exiting"), leaves);
-		p_row.node->disconnect(SNAME("script_changed"), script);
-		p_row.node->disconnect(SNAME("visibility_changed"), changed);
-		p_row.node->disconnect(SNAME("child_entered_tree"), child);
-	}
+ECSBatchRules::Listeners ECSScriptBatch::_get_listeners(int p_id) {
+	ECSBatchRules::Listeners listeners;
+	listeners.leaves = callable_mp(this, &ECSScriptBatch::_object_leaves).bind(p_id);
+	listeners.runs_alone = callable_mp(this, &ECSScriptBatch::_object_changed).bind(p_id);
+	listeners.script_below = callable_mp(this, &ECSScriptBatch::_script_below_changed).bind(p_id);
+	listeners.look = callable_mp(this, &ECSScriptBatch::_changed).bind(p_id);
+	listeners.child = callable_mp(this, &ECSScriptBatch::_child_entered).bind(p_id);
+	return listeners;
 }
 
 void ECSScriptBatch::_watch_followers(const Row &p_row, bool p_enabled) {
 	if (p_row.followers.is_empty()) {
 		return;
 	}
-	const Callable changed = callable_mp(this, &ECSScriptBatch::_changed).bind(p_row.id);
-	const Callable child = callable_mp(this, &ECSScriptBatch::_child_entered).bind(p_row.id);
+	const ECSBatchRules::Listeners listeners = _get_listeners(p_row.id);
 	for (Node3D *node : p_row.followers) {
-		if (p_enabled) {
-			node->connect(SNAME("tree_exiting"), changed);
-			node->connect(SNAME("visibility_changed"), changed);
-			node->connect(SNAME("child_entered_tree"), child);
-		} else {
-			node->disconnect(SNAME("tree_exiting"), changed);
-			node->disconnect(SNAME("visibility_changed"), changed);
-			node->disconnect(SNAME("child_entered_tree"), child);
-		}
+		ECSBatchRules::watch(node, true, listeners, p_enabled);
 	}
 }
 
@@ -491,7 +451,46 @@ void ECSScriptBatch::_object_leaves(int p_id) {
 }
 
 void ECSScriptBatch::_object_changed(int p_id) {
+	LocalVector<Node3D *> hearers;
+	_get_new_hearers(rows[row_of_id[p_id]], hearers);
 	_evict(row_of_id[p_id], false);
+	_drop_old_moves(hearers);
+}
+
+void ECSScriptBatch::_script_below_changed(int p_id) {
+	LocalVector<Node3D *> hearers;
+	_get_new_hearers(rows[row_of_id[p_id]], hearers);
+	_changed(p_id);
+	_drop_old_moves(hearers);
+}
+
+// Nodes with a new script that hears about moves. Giving the object its values back
+// is no move. In a normal scene, it happened in the last frame, before the script came.
+void ECSScriptBatch::_get_new_hearers(const Row &p_row, LocalVector<Node3D *> &r_nodes) const {
+	if (!p_row.node->is_inside_tree() || p_row.node->get_tree()->get_transform_flushes() == flushes) {
+		return; // It moved just now, and nobody heard about it yet.
+	}
+	auto add = [&](Node3D *p_node) {
+		if (ECSBatchRules::hears_moves(p_node) && !p_node->is_transform_change_pending()) {
+			r_nodes.push_back(p_node);
+		}
+	};
+	add(p_row.node);
+	for (Node3D *node : p_row.followers) {
+		add(node);
+	}
+}
+
+void ECSScriptBatch::_drop_old_moves(const LocalVector<Node3D *> &p_nodes) {
+	for (Node3D *node : p_nodes) {
+		if (!node->is_transform_change_pending()) {
+			continue;
+		}
+		node->drop_transform_change();
+		if (const VisualInstance3D *drawn = Object::cast_to<VisualInstance3D>(node)) {
+			RS::get_singleton()->instance_set_transform(drawn->get_instance(), node->get_global_transform());
+		}
+	}
 }
 
 void ECSScriptBatch::_child_entered(Node *p_child, int p_id) {
@@ -544,7 +543,7 @@ void ECSScriptBatch::_arm(int p_row) {
 
 // Nothing in here may run a script, which could change the batch or see an object
 // with only a part of its values. So the setters of the engine are called directly,
-// and `check_object()` refuses objects that hear about moves.
+// and `ECSBatchRules` refuses objects that hear about moves.
 void ECSScriptBatch::_hand_over(int p_id) {
 	const int index = row_of_id[p_id];
 	Row &row = rows[index];
@@ -598,7 +597,7 @@ String ECSScriptBatch::_take_back() {
 		if (!node) {
 			continue;
 		}
-		if (node->get_rotation_order() != rotation_order || !_check_settings(node).is_empty() || !_is_same_reference(node) || (rows[index].changed && !_look(index).is_empty())) {
+		if (node->get_rotation_order() != rotation_order || !_can_go_on(node) || !_is_same_reference(node) || (rows[index].changed && !_look(index).is_empty())) {
 			_evict(index, false);
 		}
 	}
@@ -742,6 +741,7 @@ bool ECSScriptBatch::_step(double p_delta) {
 		return false;
 	}
 	redone_in_a_row = 0;
+	flushes = rows[0].node->get_tree()->get_transform_flushes();
 
 	if (!code.program.end_step(objects, error)) {
 		ERR_PRINT("ECSScene: " + error); // Cannot happen, because no script ran since the step began.
@@ -771,7 +771,7 @@ void ECSScriptBatch::_before_frame() {
 		if (!row.node) {
 			continue;
 		}
-		if (!_check_settings(row.node).is_empty() || (row.changed && !_look(index).is_empty())) {
+		if (!_can_go_on(row.node) || (row.changed && !_look(index).is_empty())) {
 			_evict(index, false); // It draws itself from now on.
 		}
 	}

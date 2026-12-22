@@ -32,6 +32,7 @@
 
 #include "ecs_batch_compiler.h"
 #include "ecs_batch_drawing.h"
+#include "ecs_batch_rules.h"
 
 #include "core/object/ref_counted.h"
 #include "scene/3d/node_3d.h"
@@ -106,6 +107,8 @@ class ECSScriptBatch : public RefCounted {
 	String redone_reason;
 	Transform3D parent_transform;
 	int used_outside = 0;
+	uint64_t flushes = 0; // See `SceneTree::get_transform_flushes()`. From the last step.
+	uint32_t next_check = 0;
 	uint64_t usec_objects = 0;
 	uint64_t usec_script = 0;
 	uint64_t usec_redo = 0;
@@ -119,7 +122,7 @@ class ECSScriptBatch : public RefCounted {
 	void _drop_nodes(Row &r_row);
 	void _evict(int p_row, bool p_is_leaving);
 	void _remove_left();
-	void _watch(const Row &p_row, bool p_enabled);
+	ECSBatchRules::Listeners _get_listeners(int p_id);
 	void _watch_followers(const Row &p_row, bool p_enabled);
 	void _let_go();
 	void _stop_with(const String &p_reason);
@@ -131,6 +134,9 @@ class ECSScriptBatch : public RefCounted {
 	String _take_back();
 	bool _is_same_reference(const Node3D *p_node) const;
 	void _object_changed(int p_id);
+	void _script_below_changed(int p_id);
+	void _get_new_hearers(const Row &p_row, LocalVector<Node3D *> &r_nodes) const;
+	static void _drop_old_moves(const LocalVector<Node3D *> &p_nodes);
 	void _object_leaves(int p_id);
 	void _child_entered(Node *p_child, int p_id);
 
@@ -140,9 +146,6 @@ class ECSScriptBatch : public RefCounted {
 	void _before_frame();
 
 public:
-	// Why this node cannot be in any batch, or nothing.
-	static String check_object(const Node3D *p_node);
-
 	// Starts with these nodes, in the order in which they run. They must share one
 	// parent, one script and the same processing settings.
 	bool start(const LocalVector<Node3D *> &p_nodes);
@@ -152,6 +155,7 @@ public:
 	void leave(Node3D *p_node); // The node still runs, but no longer in this batch.
 	void leave_with(const Node *p_node); // Every object that is this node, above it or below it.
 	void hand_over_all(); // All objects are up to date until the next step.
+	void check_some(); // Reports objects that should have left. For debug builds.
 	bool has(const Node *p_node) const { return p_node->get_process_batch() == &turn; }
 	bool needs_update() const { return !active || mixed || touched || left > 0; }
 	// Whether nothing changed for these nodes, which start with one of its own.

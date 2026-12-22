@@ -30,6 +30,8 @@
 
 #include "ecs_scene.h"
 
+#include "ecs_batch_rules.h"
+
 #include "core/config/engine.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/object/class_db.h"
@@ -103,6 +105,11 @@ void ECSScene::_before_process(const Vector<Node *> &p_nodes) {
 	if (look) {
 		_regroup(p_nodes);
 	}
+#ifdef DEBUG_ENABLED
+	for (const Group &group : groups) {
+		group.batch->check_some();
+	}
+#endif
 	if (EngineDebugger::is_active()) {
 		_send_status();
 	}
@@ -160,7 +167,7 @@ void ECSScene::_split_runs(LocalVector<Run> &r_runs) {
 				if (known) {
 					refusal = *known;
 				} else {
-					refusal.reason = ECSScriptBatch::check_object(node);
+					refusal.reason = ECSBatchRules::check_object(node);
 					refusal.until = frame + FRAMES_BETWEEN_LOOKS;
 				}
 				if (!refusal.reason.is_empty()) {
