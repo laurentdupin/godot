@@ -173,6 +173,7 @@ private:
 	String source;
 	Vector<uint8_t> binary_tokens;
 	uint64_t compile_count = 0; // Tells code that was made from this script that it is old.
+	static inline SafeNumeric<uint64_t> recompile_count;
 	String path;
 	bool path_valid = false; // False if using default path.
 	StringName local_name; // Inner class identifier or `class_name`.
@@ -302,6 +303,8 @@ public:
 	const Vector<uint8_t> &get_binary_tokens_source() const;
 	uint32_t get_source_hash() const; // As GDScriptParserRef::get_source_hash().
 	uint64_t get_compile_count() const { return compile_count; }
+	// Of all scripts together, without the first time of each.
+	static uint64_t get_recompile_count() { return recompile_count.get(); }
 	Vector<uint8_t> get_as_binary_tokens() const;
 
 	bool get_property_default_value(const StringName &p_property, Variant &r_value) const override;

@@ -140,6 +140,7 @@ bool ECSScriptBatch::start(const LocalVector<Node3D *> &p_nodes) {
 	parent_transform = parent ? parent->get_global_transform() : Transform3D();
 	drawing.set_scenario(p_nodes[0]->get_world_3d()->get_scenario());
 	redone_in_a_row = redone_steps = steps = 0;
+	scripts_version = GDScript::get_recompile_count();
 	last_pass = 0;
 	active = true;
 	RS::get_singleton()->connect(SNAME("frame_pre_draw"), callable_mp(this, &ECSScriptBatch::_before_frame));
@@ -373,8 +374,25 @@ void ECSScriptBatch::hand_over_to_threads() {
 	thread_cost.usec += OS::get_singleton()->get_ticks_usec() - start;
 }
 
+// The code of the batch knows its own scripts. Those below the objects may hear about moves now.
+void ECSScriptBatch::_look_at_scripts() {
+	if (scripts_version == GDScript::get_recompile_count()) {
+		return;
+	}
+	scripts_version = GDScript::get_recompile_count();
+	for (uint32_t i = 0; i < rows.size(); i++) {
+		for (const Node3D *node : rows[i].followers) {
+			if (ECSBatchRules::hears_moves(node)) {
+				_script_below_changed(rows[i].id);
+				break;
+			}
+		}
+	}
+}
+
 // A few in each step, so that all of them have their turn after a while.
 void ECSScriptBatch::check_some() {
+	_look_at_scripts();
 	for (uint32_t i = 0; active && i < MIN(rows.size(), 16u); i++) {
 		const Row &row = rows[next_check++ % rows.size()];
 		if (!row.node || row.changed || row.handed_over) {
@@ -679,6 +697,7 @@ bool ECSScriptBatch::_step(double p_delta) {
 			}
 		}
 	}
+	_look_at_scripts();
 	String error = code.has_same_scripts() ? String() : String("A script that the batch was made from has changed.");
 	if (error.is_empty()) {
 		error = _take_back();

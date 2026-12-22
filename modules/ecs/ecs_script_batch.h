@@ -109,6 +109,7 @@ class ECSScriptBatch : public RefCounted {
 	int used_outside = 0;
 	uint64_t flushes = 0; // See `SceneTree::get_transform_flushes()`. From the last step.
 	uint32_t next_check = 0;
+	uint64_t scripts_version = 0; // See `GDScript::get_recompile_count()`.
 	// What thread groups cost since the last step, and between the two steps before.
 	struct ThreadCost {
 		int given = 0;
@@ -140,6 +141,7 @@ class ECSScriptBatch : public RefCounted {
 	bool _is_same_reference(const Node3D *p_node) const;
 	void _object_changed(int p_id);
 	void _script_below_changed(int p_id);
+	void _look_at_scripts();
 	void _get_new_hearers(const Row &p_row, LocalVector<Node3D *> &r_nodes) const;
 	static void _drop_old_moves(const LocalVector<Node3D *> &p_nodes);
 	void _object_leaves(int p_id);

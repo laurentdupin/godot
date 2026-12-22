@@ -42,7 +42,7 @@ class Node3D;
 // Condition                                  Told by
 // -----------------------------------------  ----------------------------------------------------
 // Type and script of the object              `script_changed`; ECSBatchCode::has_same_scripts()
-// Type and script of what is below it        `script_changed`
+// Type and script of what is below it        `script_changed`, GDScript::get_recompile_count()
 // Nothing hears about moves                  Node3D::set_notify_*(), like all of Node3D's setters
 // Not top level, scaling not disabled        Node3D's setters
 // No physics interpolation                   Node3D::_physics_interpolated_changed()

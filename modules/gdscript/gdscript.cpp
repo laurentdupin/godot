@@ -851,7 +851,9 @@ Error GDScript::reload(bool p_keep_state) {
 
 	can_run = ScriptServer::is_scripting_enabled() || parser.is_tool();
 
-	compile_count++;
+	if (compile_count++ > 0) {
+		recompile_count.increment();
+	}
 	GDScriptCompiler compiler;
 	err = compiler.compile(&parser, this, p_keep_state);
 
