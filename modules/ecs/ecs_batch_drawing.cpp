@@ -32,6 +32,7 @@
 #include "core/os/os.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "servers/rendering/rendering_server.h"
+#include "servers/rendering/shader_types.h"
 
 /* What can be in a batch */
 
@@ -162,21 +163,61 @@ static bool _find_body(const String &p_code, const String &p_function, int &r_be
 	return false;
 }
 
+static bool _is_one_of(const String &p_word, const char *const *p_words) {
+	for (int i = 0; p_words[i]; i++) {
+		if (p_word == p_words[i]) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // Many meshes at once look the same as one by one, unless the shader depends on
 // the order in which they are drawn or on what the renderer knows of each one.
+// Only what is known to be safe is accepted. This is the code after the
+// preprocessor, so it has no macros or includes. The compiler of Godot only allows
+// these words in the main functions, but a function can get them as arguments.
 static bool _can_draw_together(const String &p_code) {
-	static const char *not_supported[] = { "ALPHA", "NODE_POSITION_WORLD", "NODE_POSITION_VIEW", "INSTANCE_ID", "INSTANCE_CUSTOM", "MODEL_NORMAL_MATRIX", "depth_test_disabled", "depth_test_inverted", "depth_draw_never", "blend_add", "blend_sub", "blend_mul", "blend_premul_alpha", "stencil_mode", "hint_screen_texture", "hint_depth_texture", "hint_normal_roughness_texture", "world_vertex_coords" };
-	for (const char *word : not_supported) {
+	static const char *const safe_words[] = { "TIME", "EXPOSURE", "IN_SHADOW_PASS", "PI", "TAU", "E", "OUTPUT_IS_SRGB", "CLIP_SPACE_FAR", "IS_MULTIVIEW",
+		"VERTEX", "NORMAL", "TANGENT", "BINORMAL", "POSITION", "UV", "UV2", "COLOR", "POINT_SIZE", "Z_CLIP_SCALE", "VERTEX_ID", "ROUGHNESS", "CUSTOM0", "CUSTOM1", "CUSTOM2", "CUSTOM3",
+		"VIEW_MATRIX", "INV_VIEW_MATRIX", "PROJECTION_MATRIX", "INV_PROJECTION_MATRIX", "MAIN_CAM_INV_VIEW_MATRIX", "VIEWPORT_SIZE", "CAMERA_POSITION_WORLD", "CAMERA_DIRECTION_WORLD", "CAMERA_VISIBLE_LAYERS", "VIEW_INDEX", "VIEW_MONO_LEFT", "VIEW_RIGHT", "EYE_OFFSET",
+		"LIGHT_VERTEX", "FRAGCOORD", "FRONT_FACING", "VIEW", "NORMAL_MAP", "NORMAL_MAP_DEPTH", "BENT_NORMAL_MAP", "ALBEDO", "METALLIC", "SPECULAR", "RIM", "RIM_TINT", "CLEARCOAT", "CLEARCOAT_ROUGHNESS", "ANISOTROPY", "ANISOTROPY_FLOW", "BACKLIGHT", "AO", "AO_LIGHT_AFFECT", "EMISSION", "DEPTH", "SCREEN_UV", "POINT_COORD", "FOG", "RADIANCE", "IRRADIANCE",
+		"SPECULAR_AMOUNT", "LIGHT", "LIGHT_COLOR", "LIGHT_IS_DIRECTIONAL", "LIGHT_IS_AREA", "LIGHT_AREA_DIFFUSE_MULTIPLIER", "LIGHT_AREA_SPECULAR_MULTIPLIER", "ATTENUATION", "DIFFUSE_LIGHT", "SPECULAR_LIGHT", nullptr };
+	// Each object has its own, but only while its vertices are placed.
+	static const char *const vertex_words[] = { "MODEL_MATRIX", "MODELVIEW_MATRIX", nullptr };
+	static const char *const safe_modes[] = { "blend_mix", "depth_draw_opaque", "depth_draw_always", "depth_test_default", "cull_back", "cull_front", "cull_disabled", "unshaded", "wireframe",
+		"diffuse_lambert", "diffuse_lambert_wrap", "diffuse_burley", "diffuse_toon", "specular_schlick_ggx", "specular_toon", "specular_disabled", "skip_vertex_transform", "ensure_correct_normals", "shadows_disabled", "ambient_light_disabled", "vertex_lighting", "fog_disabled", "specular_occlusion_disabled", nullptr };
+	for (const char *word : { "stencil_mode", "hint_screen_texture", "hint_depth_texture", "hint_normal_roughness_texture" }) {
 		if (_find_word(p_code, word) >= 0) {
 			return false;
 		}
 	}
-	for (const char *function : { "fragment", "light" }) {
-		int begin = 0;
-		int end = 0;
-		if (_find_body(p_code, function, begin, end)) {
-			const String body = p_code.substr(begin, end - begin);
-			if (_find_word(body, "MODEL_MATRIX") >= 0) {
+	if (p_code.contains_char('#')) {
+		return false;
+	}
+	int begin = 0;
+	int end = 0;
+	if (!_find_body(p_code, "vertex", begin, end)) {
+		begin = end = 0;
+	}
+	for (const KeyValue<StringName, ShaderLanguage::FunctionInfo> &function : ShaderTypes::get_singleton()->get_functions(RSE::SHADER_SPATIAL)) {
+		for (const KeyValue<StringName, ShaderLanguage::BuiltInInfo> &word : function.value.built_ins) {
+			const String name = word.key;
+			if (_is_one_of(name, safe_words)) {
+				continue;
+			}
+			const bool in_vertex = _is_one_of(name, vertex_words);
+			for (int at = _find_word(p_code, name); at >= 0; at = _find_word(p_code, name, at + 1)) {
+				if (!in_vertex || at < begin || at >= end) {
+					return false;
+				}
+			}
+		}
+	}
+	for (int at = _find_word(p_code, "render_mode"); at >= 0; at = _find_word(p_code, "render_mode", at + 1)) {
+		const int from = at + String("render_mode").length();
+		for (const String &mode : p_code.substr(from, p_code.find_char(';', from) - from).split(",")) {
+			if (!_is_one_of(mode.strip_edges(), safe_modes)) {
 				return false;
 			}
 		}
