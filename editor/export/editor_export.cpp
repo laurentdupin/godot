@@ -37,6 +37,73 @@
 
 EditorExport *EditorExport::singleton = nullptr;
 
+void EditorExport::_save_settings(const Ref<ConfigFile> &p_config, const Ref<ConfigFile> &p_credentials, const String &p_section, const Ref<EditorExportPreset> &p_preset) {
+	p_config->set_value(p_section, "dedicated_server", p_preset->is_dedicated_server());
+	p_config->set_value(p_section, "custom_features", p_preset->get_custom_features());
+
+	bool save_files = false;
+	switch (p_preset->get_export_filter()) {
+		case EditorExportPreset::EXPORT_ALL_RESOURCES: {
+			p_config->set_value(p_section, "export_filter", "all_resources");
+		} break;
+		case EditorExportPreset::EXPORT_SELECTED_SCENES: {
+			p_config->set_value(p_section, "export_filter", "scenes");
+			save_files = true;
+		} break;
+		case EditorExportPreset::EXPORT_SELECTED_RESOURCES: {
+			p_config->set_value(p_section, "export_filter", "resources");
+			save_files = true;
+		} break;
+		case EditorExportPreset::EXCLUDE_SELECTED_RESOURCES: {
+			p_config->set_value(p_section, "export_filter", "exclude");
+			save_files = true;
+		} break;
+		case EditorExportPreset::EXPORT_CUSTOMIZED: {
+			p_config->set_value(p_section, "export_filter", "customized");
+			p_config->set_value(p_section, "customized_files", p_preset->get_customized_files());
+			save_files = false;
+		};
+	}
+
+	if (save_files) {
+		Vector<String> export_files = p_preset->get_files_to_export();
+		p_config->set_value(p_section, "export_files", export_files);
+	}
+	p_config->set_value(p_section, "include_filter", p_preset->get_include_filter());
+	p_config->set_value(p_section, "exclude_filter", p_preset->get_exclude_filter());
+	if (!p_preset->is_shared()) {
+		p_config->set_value(p_section, "export_path", p_preset->get_export_path());
+		p_config->set_value(p_section, "shared_overrides", p_preset->get_shared_overrides());
+	}
+
+	p_config->set_value(p_section, "patches", p_preset->get_patches());
+	p_config->set_value(p_section, "patch_delta_encoding", p_preset->is_patch_delta_encoding_enabled());
+	p_config->set_value(p_section, "patch_delta_compression_level_zstd", p_preset->get_patch_delta_zstd_level());
+	p_config->set_value(p_section, "patch_delta_min_reduction", p_preset->get_patch_delta_min_reduction());
+	p_config->set_value(p_section, "patch_delta_include_filters", p_preset->get_patch_delta_include_filter());
+	p_config->set_value(p_section, "patch_delta_exclude_filters", p_preset->get_patch_delta_exclude_filter());
+
+	p_config->set_value(p_section, "encryption_include_filters", p_preset->get_enc_in_filters_str());
+	p_config->set_value(p_section, "encryption_exclude_filters", p_preset->get_enc_ex_filters_str());
+	p_config->set_value(p_section, "seed", p_preset->get_seed());
+
+	p_config->set_value(p_section, "encrypt_pck", p_preset->get_enc_pck());
+	p_config->set_value(p_section, "encrypt_directory", p_preset->get_enc_directory());
+	p_config->set_value(p_section, "script_export_mode", p_preset->get_script_export_mode());
+	p_credentials->set_value(p_section, "script_encryption_key", p_preset->get_script_encryption_key());
+
+	const String option_section = p_section + ".options";
+
+	for (const KeyValue<StringName, Variant> &E : p_preset->values) {
+		PropertyInfo *prop = p_preset->properties.getptr(E.key);
+		if (prop && prop->usage & PROPERTY_USAGE_SECRET && prop->usage & PROPERTY_USAGE_STORAGE) {
+			p_credentials->set_value(option_section, E.key, E.value);
+		} else if (prop && prop->usage & PROPERTY_USAGE_STORAGE) {
+			p_config->set_value(option_section, E.key, E.value);
+		}
+	}
+}
+
 void EditorExport::_save() {
 	Ref<ConfigFile> config;
 	Ref<ConfigFile> credentials;
@@ -47,83 +114,134 @@ void EditorExport::_save() {
 		config->set_value(RUNNABLE_SECTION_NAME, E.key->get_name(), E.value->get_name());
 	}
 
+	for (int i = 0; i < profiles.size(); i++) {
+		const String section = PROFILE_SECTION_NAME + itos(i);
+		config->set_value(section, "name", profiles[i]->get_name());
+		_save_settings(config, credentials, section, profiles[i]);
+	}
+
 	for (int i = 0; i < export_presets.size(); i++) {
 		Ref<EditorExportPreset> preset = export_presets[i];
 		String section = "preset." + itos(i);
 
 		config->set_value(section, "name", preset->get_name());
 		config->set_value(section, "platform", preset->get_platform()->get_name());
-		config->set_value(section, "dedicated_server", preset->is_dedicated_server());
-		config->set_value(section, "custom_features", preset->get_custom_features());
-
-		bool save_files = false;
-		switch (preset->get_export_filter()) {
-			case EditorExportPreset::EXPORT_ALL_RESOURCES: {
-				config->set_value(section, "export_filter", "all_resources");
-			} break;
-			case EditorExportPreset::EXPORT_SELECTED_SCENES: {
-				config->set_value(section, "export_filter", "scenes");
-				save_files = true;
-			} break;
-			case EditorExportPreset::EXPORT_SELECTED_RESOURCES: {
-				config->set_value(section, "export_filter", "resources");
-				save_files = true;
-			} break;
-			case EditorExportPreset::EXCLUDE_SELECTED_RESOURCES: {
-				config->set_value(section, "export_filter", "exclude");
-				save_files = true;
-			} break;
-			case EditorExportPreset::EXPORT_CUSTOMIZED: {
-				config->set_value(section, "export_filter", "customized");
-				config->set_value(section, "customized_files", preset->get_customized_files());
-				save_files = false;
-			};
-		}
-
-		if (save_files) {
-			Vector<String> export_files = preset->get_files_to_export();
-			config->set_value(section, "export_files", export_files);
-		}
-		config->set_value(section, "include_filter", preset->get_include_filter());
-		config->set_value(section, "exclude_filter", preset->get_exclude_filter());
-		config->set_value(section, "export_path", preset->get_export_path());
-
-		config->set_value(section, "patches", preset->get_patches());
-		config->set_value(section, "patch_delta_encoding", preset->is_patch_delta_encoding_enabled());
-		config->set_value(section, "patch_delta_compression_level_zstd", preset->get_patch_delta_zstd_level());
-		config->set_value(section, "patch_delta_min_reduction", preset->get_patch_delta_min_reduction());
-		config->set_value(section, "patch_delta_include_filters", preset->get_patch_delta_include_filter());
-		config->set_value(section, "patch_delta_exclude_filters", preset->get_patch_delta_exclude_filter());
-
-		config->set_value(section, "encryption_include_filters", preset->get_enc_in_filters_str());
-		config->set_value(section, "encryption_exclude_filters", preset->get_enc_ex_filters_str());
-		config->set_value(section, "seed", preset->get_seed());
-
-		config->set_value(section, "encrypt_pck", preset->get_enc_pck());
-		config->set_value(section, "encrypt_directory", preset->get_enc_directory());
-		config->set_value(section, "script_export_mode", preset->get_script_export_mode());
-		credentials->set_value(section, "script_encryption_key", preset->get_script_encryption_key());
-
-		String option_section = "preset." + itos(i) + ".options";
-
-		for (const KeyValue<StringName, Variant> &E : preset->values) {
-			PropertyInfo *prop = preset->properties.getptr(E.key);
-			if (prop && prop->usage & PROPERTY_USAGE_SECRET && prop->usage & PROPERTY_USAGE_STORAGE) {
-				credentials->set_value(option_section, E.key, E.value);
-			} else if (prop && prop->usage & PROPERTY_USAGE_STORAGE) {
-				config->set_value(option_section, E.key, E.value);
-			}
-		}
+		config->set_value(section, "profile", profiles.find(preset->get_shared()));
+		_save_settings(config, credentials, section, preset);
 	}
 
 	config->save("res://export_presets.cfg");
 	credentials->save("res://.godot/export_credentials.cfg");
 }
 
+void EditorExport::_inherit_shared_settings() {
+	for (Ref<EditorExportPreset> &preset : export_presets) {
+		if (preset->get_shared().is_valid()) {
+			preset->inherit_shared_settings();
+		}
+	}
+}
+
+static String get_default_preset_name(const String &p_shared_name, const Ref<EditorExportPlatform> &p_platform) {
+	return p_shared_name.is_empty() ? p_platform->get_name() : p_shared_name + " " + p_platform->get_os_name();
+}
+
+String EditorExport::generate_preset_name(const Ref<EditorExportPreset> &p_preset) const {
+	const String base = get_default_preset_name(p_preset->get_shared()->get_name(), p_preset->get_platform());
+	String preset_name = base;
+	for (int attempt = 2; has_preset_with_name(preset_name, export_presets.find(p_preset)); attempt++) {
+		preset_name = base + " " + itos(attempt);
+	}
+	return preset_name;
+}
+
+void EditorExport::set_profile_name(const Ref<EditorExportPreset> &p_profile, const String &p_name) {
+	Vector<Ref<EditorExportPreset>> generated;
+	for (const Ref<EditorExportPreset> &preset : export_presets) {
+		if (preset->get_shared() != p_profile) {
+			continue;
+		}
+		// Keep names that were chosen before profiles existed, since scripts can refer to them.
+		const String base = get_default_preset_name(p_profile->get_name(), preset->get_platform());
+		const String suffix = preset->get_name().trim_prefix(base);
+		if (preset->get_name() == base || (suffix.begins_with(" ") && suffix.substr(1).is_valid_int())) {
+			generated.push_back(preset);
+		}
+	}
+	p_profile->set_name(p_name);
+	for (const Ref<EditorExportPreset> &preset : generated) {
+		preset->set_name(generate_preset_name(preset));
+	}
+}
+
+Ref<EditorExportPreset> EditorExport::add_profile(const String &p_name) {
+	String profile_name = p_name;
+	for (int attempt = 2;; attempt++) {
+		bool exists = false;
+		for (const Ref<EditorExportPreset> &profile : profiles) {
+			exists = exists || profile->get_name() == profile_name;
+		}
+		if (!exists) {
+			break;
+		}
+		profile_name = (p_name + " " + itos(attempt)).strip_edges();
+	}
+	Ref<EditorExportPreset> profile = EditorExportPreset::create_shared();
+	profile->set_name(profile_name);
+	profiles.push_back(profile);
+	save_presets();
+	return profile;
+}
+
+Ref<EditorExportPreset> EditorExport::duplicate_preset(const Ref<EditorExportPreset> &p_preset, const Ref<EditorExportPreset> &p_profile) {
+	Ref<EditorExportPreset> preset = p_preset->get_platform()->create_preset();
+	preset->set_shared(p_profile);
+	preset->set_name(generate_preset_name(preset));
+	preset->copy_settings(p_preset);
+	if (get_runnable_preset_for_platform(preset->get_platform()).is_null()) {
+		set_runnable_preset(preset);
+	}
+	add_export_preset(preset);
+	return preset;
+}
+
+Ref<EditorExportPreset> EditorExport::duplicate_profile(const Ref<EditorExportPreset> &p_profile) {
+	Ref<EditorExportPreset> profile = add_profile(p_profile->get_name());
+	profile->copy_settings(p_profile);
+	const Vector<Ref<EditorExportPreset>> presets = export_presets;
+	for (const Ref<EditorExportPreset> &preset : presets) {
+		if (preset->get_shared() == p_profile) {
+			duplicate_preset(preset, profile);
+		}
+	}
+	return profile;
+}
+
+void EditorExport::remove_profile(const Ref<EditorExportPreset> &p_profile) {
+	for (int i = export_presets.size() - 1; i >= 0; i--) {
+		if (export_presets[i]->get_shared() == p_profile) {
+			unset_runnable_preset(export_presets[i]);
+			remove_export_preset(i);
+		}
+	}
+	profiles.erase(p_profile);
+	save_presets();
+}
+
+String EditorExport::get_platform_label(const Ref<EditorExportPreset> &p_preset) const {
+	for (const Ref<EditorExportPreset> &preset : export_presets) {
+		if (preset != p_preset && preset->get_shared() == p_preset->get_shared() && preset->get_platform() == p_preset->get_platform()) {
+			return p_preset->get_name(); // The platform alone would be ambiguous.
+		}
+	}
+	return p_preset->get_platform()->get_os_name();
+}
+
 void EditorExport::save_presets() {
 	if (block_save) {
 		return;
 	}
+	_inherit_shared_settings();
 	save_timer->start();
 }
 
@@ -186,6 +304,9 @@ Ref<EditorExportPlatform> EditorExport::get_export_platform(int p_idx) {
 }
 
 void EditorExport::add_export_preset(const Ref<EditorExportPreset> &p_preset, int p_at_pos) {
+	if (!block_save && p_preset->get_shared().is_valid()) {
+		p_preset->inherit_shared_settings();
+	}
 	if (p_at_pos < 0) {
 		export_presets.push_back(p_preset);
 	} else {
@@ -269,6 +390,113 @@ void EditorExport::_notification(int p_what) {
 	}
 }
 
+void EditorExport::_load_settings(const Ref<ConfigFile> &p_config, const Ref<ConfigFile> &p_credentials, const String &p_section, const Ref<EditorExportPreset> &p_preset, Vector<StringName> *r_options) {
+	p_preset->set_dedicated_server(p_config->get_value(p_section, "dedicated_server", false));
+
+	if (p_config->has_section_key(p_section, "custom_features")) {
+		p_preset->set_custom_features(p_config->get_value(p_section, "custom_features"));
+	}
+
+	String export_filter = p_config->get_value(p_section, "export_filter");
+
+	bool get_files = false;
+
+	if (export_filter == "all_resources") {
+		p_preset->set_export_filter(EditorExportPreset::EXPORT_ALL_RESOURCES);
+	} else if (export_filter == "scenes") {
+		p_preset->set_export_filter(EditorExportPreset::EXPORT_SELECTED_SCENES);
+		get_files = true;
+	} else if (export_filter == "resources") {
+		p_preset->set_export_filter(EditorExportPreset::EXPORT_SELECTED_RESOURCES);
+		get_files = true;
+	} else if (export_filter == "exclude") {
+		p_preset->set_export_filter(EditorExportPreset::EXCLUDE_SELECTED_RESOURCES);
+		get_files = true;
+	} else if (export_filter == "customized") {
+		p_preset->set_export_filter(EditorExportPreset::EXPORT_CUSTOMIZED);
+		p_preset->set_customized_files(p_config->get_value(p_section, "customized_files", Dictionary()));
+		get_files = false;
+	}
+
+	if (get_files) {
+		Vector<String> files = p_config->get_value(p_section, "export_files");
+
+		for (int i = 0; i < files.size(); i++) {
+			if (!FileAccess::exists(files[i])) {
+				p_preset->remove_export_file(files[i]);
+			} else {
+				p_preset->add_export_file(files[i]);
+			}
+		}
+	}
+
+	p_preset->set_include_filter(p_config->get_value(p_section, "include_filter"));
+	p_preset->set_exclude_filter(p_config->get_value(p_section, "exclude_filter"));
+	p_preset->set_export_path(p_config->get_value(p_section, "export_path", ""));
+	p_preset->set_shared_overrides(p_config->get_value(p_section, "shared_overrides", PackedStringArray()));
+	p_preset->set_script_export_mode(p_config->get_value(p_section, "script_export_mode", EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED));
+	p_preset->set_patches(p_config->get_value(p_section, "patches", Vector<String>()));
+
+	if (p_config->has_section_key(p_section, "patch_delta_encoding")) {
+		p_preset->set_patch_delta_encoding_enabled(p_config->get_value(p_section, "patch_delta_encoding"));
+	}
+	if (p_config->has_section_key(p_section, "patch_delta_compression_level_zstd")) {
+		p_preset->set_patch_delta_zstd_level(p_config->get_value(p_section, "patch_delta_compression_level_zstd"));
+	}
+	if (p_config->has_section_key(p_section, "patch_delta_min_reduction")) {
+		p_preset->set_patch_delta_min_reduction(p_config->get_value(p_section, "patch_delta_min_reduction"));
+	}
+	if (p_config->has_section_key(p_section, "patch_delta_include_filters")) {
+		p_preset->set_patch_delta_include_filter(p_config->get_value(p_section, "patch_delta_include_filters"));
+	}
+	if (p_config->has_section_key(p_section, "patch_delta_exclude_filters")) {
+		p_preset->set_patch_delta_exclude_filter(p_config->get_value(p_section, "patch_delta_exclude_filters"));
+	}
+
+	if (p_config->has_section_key(p_section, "seed")) {
+		p_preset->set_seed(p_config->get_value(p_section, "seed"));
+	}
+	if (p_config->has_section_key(p_section, "encrypt_pck")) {
+		p_preset->set_enc_pck(p_config->get_value(p_section, "encrypt_pck"));
+	}
+	if (p_config->has_section_key(p_section, "encrypt_directory")) {
+		p_preset->set_enc_directory(p_config->get_value(p_section, "encrypt_directory"));
+	}
+	if (p_config->has_section_key(p_section, "encryption_include_filters")) {
+		p_preset->set_enc_in_filters_str(p_config->get_value(p_section, "encryption_include_filters"));
+	}
+	if (p_config->has_section_key(p_section, "encryption_exclude_filters")) {
+		p_preset->set_enc_ex_filters_str(p_config->get_value(p_section, "encryption_exclude_filters"));
+	}
+	if (p_credentials->has_section_key(p_section, "script_encryption_key")) {
+		p_preset->set_script_encryption_key(p_credentials->get_value(p_section, "script_encryption_key"));
+	}
+
+	const String option_section = p_section + ".options";
+
+	Vector<String> options = p_config->get_section_keys(option_section);
+
+	for (const String &E : options) {
+		Variant value = p_config->get_value(option_section, E);
+		p_preset->set(E, value);
+		if (r_options) {
+			r_options->push_back(E);
+		}
+	}
+
+	if (p_credentials->has_section(option_section)) {
+		options = p_credentials->get_section_keys(option_section);
+
+		for (const String &E : options) {
+			// Drop values for secret properties that no longer exist, or during the next save they would end up in the regular config file.
+			if (p_preset->get_properties().has(E)) {
+				Variant value = p_credentials->get_value(option_section, E);
+				p_preset->set(E, value);
+			}
+		}
+	}
+}
+
 void EditorExport::load_config() {
 	Ref<ConfigFile> config;
 	config.instantiate();
@@ -293,6 +521,18 @@ void EditorExport::load_config() {
 
 	block_save = true;
 
+	profiles.clear();
+	while (config->has_section(PROFILE_SECTION_NAME + itos(profiles.size()))) {
+		const String section = PROFILE_SECTION_NAME + itos(profiles.size());
+		Ref<EditorExportPreset> profile = EditorExportPreset::create_shared();
+		profile->set_name(config->get_value(section, "name", ""));
+		_load_settings(config, credentials, section, profile, nullptr);
+		profiles.push_back(profile);
+	}
+	const bool has_profiles = !profiles.is_empty();
+
+	Vector<Vector<StringName>> loaded_options;
+	Vector<int> loaded_profiles;
 	int index = 0;
 	while (true) {
 		String section = "preset." + itos(index);
@@ -336,109 +576,23 @@ void EditorExport::load_config() {
 			preset->set_runnable(true);
 		}
 #endif
-		preset->set_dedicated_server(config->get_value(section, "dedicated_server", false));
-
-		if (config->has_section_key(section, "custom_features")) {
-			preset->set_custom_features(config->get_value(section, "custom_features"));
-		}
-
-		String export_filter = config->get_value(section, "export_filter");
-
-		bool get_files = false;
-
-		if (export_filter == "all_resources") {
-			preset->set_export_filter(EditorExportPreset::EXPORT_ALL_RESOURCES);
-		} else if (export_filter == "scenes") {
-			preset->set_export_filter(EditorExportPreset::EXPORT_SELECTED_SCENES);
-			get_files = true;
-		} else if (export_filter == "resources") {
-			preset->set_export_filter(EditorExportPreset::EXPORT_SELECTED_RESOURCES);
-			get_files = true;
-		} else if (export_filter == "exclude") {
-			preset->set_export_filter(EditorExportPreset::EXCLUDE_SELECTED_RESOURCES);
-			get_files = true;
-		} else if (export_filter == "customized") {
-			preset->set_export_filter(EditorExportPreset::EXPORT_CUSTOMIZED);
-			preset->set_customized_files(config->get_value(section, "customized_files", Dictionary()));
-			get_files = false;
-		}
-
-		if (get_files) {
-			Vector<String> files = config->get_value(section, "export_files");
-
-			for (int i = 0; i < files.size(); i++) {
-				if (!FileAccess::exists(files[i])) {
-					preset->remove_export_file(files[i]);
-				} else {
-					preset->add_export_file(files[i]);
-				}
-			}
-		}
-
-		preset->set_include_filter(config->get_value(section, "include_filter"));
-		preset->set_exclude_filter(config->get_value(section, "exclude_filter"));
-		preset->set_export_path(config->get_value(section, "export_path", ""));
-		preset->set_script_export_mode(config->get_value(section, "script_export_mode", EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED));
-		preset->set_patches(config->get_value(section, "patches", Vector<String>()));
-
-		if (config->has_section_key(section, "patch_delta_encoding")) {
-			preset->set_patch_delta_encoding_enabled(config->get_value(section, "patch_delta_encoding"));
-		}
-		if (config->has_section_key(section, "patch_delta_compression_level_zstd")) {
-			preset->set_patch_delta_zstd_level(config->get_value(section, "patch_delta_compression_level_zstd"));
-		}
-		if (config->has_section_key(section, "patch_delta_min_reduction")) {
-			preset->set_patch_delta_min_reduction(config->get_value(section, "patch_delta_min_reduction"));
-		}
-		if (config->has_section_key(section, "patch_delta_include_filters")) {
-			preset->set_patch_delta_include_filter(config->get_value(section, "patch_delta_include_filters"));
-		}
-		if (config->has_section_key(section, "patch_delta_exclude_filters")) {
-			preset->set_patch_delta_exclude_filter(config->get_value(section, "patch_delta_exclude_filters"));
-		}
-
-		if (config->has_section_key(section, "seed")) {
-			preset->set_seed(config->get_value(section, "seed"));
-		}
-		if (config->has_section_key(section, "encrypt_pck")) {
-			preset->set_enc_pck(config->get_value(section, "encrypt_pck"));
-		}
-		if (config->has_section_key(section, "encrypt_directory")) {
-			preset->set_enc_directory(config->get_value(section, "encrypt_directory"));
-		}
-		if (config->has_section_key(section, "encryption_include_filters")) {
-			preset->set_enc_in_filters_str(config->get_value(section, "encryption_include_filters"));
-		}
-		if (config->has_section_key(section, "encryption_exclude_filters")) {
-			preset->set_enc_ex_filters_str(config->get_value(section, "encryption_exclude_filters"));
-		}
-		if (credentials->has_section_key(section, "script_encryption_key")) {
-			preset->set_script_encryption_key(credentials->get_value(section, "script_encryption_key"));
-		}
-
-		String option_section = "preset." + itos(index) + ".options";
-
-		Vector<String> options = config->get_section_keys(option_section);
-
-		for (const String &E : options) {
-			Variant value = config->get_value(option_section, E);
-			preset->set(E, value);
-		}
-
-		if (credentials->has_section(option_section)) {
-			options = credentials->get_section_keys(option_section);
-
-			for (const String &E : options) {
-				// Drop values for secret properties that no longer exist, or during the next save they would end up in the regular config file.
-				if (preset->get_properties().has(E)) {
-					Variant value = credentials->get_value(option_section, E);
-					preset->set(E, value);
-				}
-			}
-		}
+		Vector<StringName> options;
+		_load_settings(config, credentials, section, preset, &options);
+		loaded_options.push_back(options);
+		loaded_profiles.push_back(config->get_value(section, "profile", 0));
 
 		add_export_preset(preset);
 		index++;
+	}
+
+	// Projects from before profiles existed start with a single one.
+	if (!has_profiles && !export_presets.is_empty()) {
+		profiles.push_back(EditorExportPreset::create_shared());
+		profiles.write[0]->derive_from(export_presets);
+	}
+	for (int i = 0; i < export_presets.size(); i++) {
+		export_presets.write[i]->set_shared(profiles[CLAMP(loaded_profiles[i], 0, profiles.size() - 1)]);
+		export_presets.write[i]->override_differences(has_profiles ? &loaded_options[i] : nullptr);
 	}
 
 	block_save = false;
@@ -491,6 +645,7 @@ void EditorExport::update_export_presets() {
 			for (const EditorExportPlatform::ExportOption &E : options) {
 				StringName option_name = E.option.name;
 				preset->properties[option_name] = E.option;
+				preset->defaults[option_name] = E.default_value;
 				if (!preset->has(option_name)) {
 					preset->values[option_name] = E.default_value;
 				}
@@ -507,6 +662,7 @@ void EditorExport::update_export_presets() {
 	}
 
 	if (export_presets_updated) {
+		_inherit_shared_settings();
 		emit_signal(_export_presets_updated);
 	}
 }

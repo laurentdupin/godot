@@ -39,6 +39,10 @@
 #include "editor/settings/editor_settings.h"
 
 bool EditorExportPreset::_set(const StringName &p_name, const Variant &p_value) {
+	const Variant *previous = values.getptr(p_name);
+	if (!EditorExport::singleton->block_save && is_option_shared(p_name) && (!previous || *previous != p_value)) {
+		overridden_options.insert(p_name);
+	}
 	values[p_name] = p_value;
 	EditorExport::singleton->save_presets();
 	if (update_visibility.has(p_name)) {
@@ -67,6 +71,7 @@ bool EditorExportPreset::_get(const StringName &p_name, Variant &r_ret) const {
 }
 
 Variant EditorExportPreset::get_project_setting(const StringName &p_name) {
+	ERR_FAIL_COND_V(is_shared(), Variant());
 	List<String> ftr_list;
 	platform->get_platform_features(&ftr_list);
 	platform->get_preset_features(this, &ftr_list);
@@ -139,7 +144,7 @@ void EditorExportPreset::_bind_methods() {
 }
 
 String EditorExportPreset::_get_property_warning(const StringName &p_name) const {
-	if (value_overrides.has(p_name)) {
+	if (is_shared() || value_overrides.has(p_name)) {
 		return String();
 	}
 
@@ -165,8 +170,31 @@ String EditorExportPreset::_get_property_warning(const StringName &p_name) const
 	return warning;
 }
 
+// Shared options are reset by no longer overriding them.
+bool EditorExportPreset::_property_can_revert(const StringName &p_name) const {
+	const Variant *default_value = defaults.getptr(p_name);
+	const Variant *value = values.getptr(p_name);
+	return default_value && value && !is_option_shared(p_name) && *value != *default_value;
+}
+
+bool EditorExportPreset::_property_get_revert(const StringName &p_name, Variant &r_property) const {
+	const Variant *default_value = defaults.getptr(p_name);
+	if (!default_value) {
+		return false;
+	}
+	r_property = *default_value;
+	return true;
+}
+
 void EditorExportPreset::_get_property_list(List<PropertyInfo> *p_list) const {
 	for (const KeyValue<StringName, PropertyInfo> &E : properties) {
+		if (is_shared()) {
+			p_list->push_back(E.value);
+			continue;
+		}
+		if (only_differences && !options_search_active && !(is_option_shared(E.key) ? is_option_overridden(E.key) : _property_can_revert(E.key))) {
+			continue;
+		}
 		if (!value_overrides.has(E.key)) {
 			bool property_visible = platform->get_export_option_visibility(this, E.key);
 			if (!property_visible) {
@@ -188,7 +216,11 @@ void EditorExportPreset::_get_property_list(List<PropertyInfo> *p_list) const {
 			}
 
 			if (property_visible) {
-				p_list->push_back(E.value);
+				PropertyInfo info = E.value;
+				if (is_option_shared(E.key)) {
+					info.usage |= PROPERTY_USAGE_CHECKABLE | (is_option_overridden(E.key) ? PROPERTY_USAGE_CHECKED : PROPERTY_USAGE_READ_ONLY);
+				}
+				p_list->push_back(info);
 			}
 		}
 	}
@@ -225,6 +257,9 @@ void EditorExportPreset::update_files() {
 }
 
 void EditorExportPreset::update_value_overrides() {
+	if (is_shared()) {
+		return;
+	}
 	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
 	HashMap<StringName, Variant> new_value_overrides;
 
@@ -334,7 +369,7 @@ bool EditorExportPreset::is_runnable() const {
 }
 
 bool EditorExportPreset::are_advanced_options_enabled() const {
-	return options_search_active || EDITOR_GET("_export_preset_advanced_mode");
+	return options_search_active || only_differences || EDITOR_GET("_export_preset_advanced_mode");
 }
 
 void EditorExportPreset::set_options_search_active(bool p_active) {
@@ -344,6 +379,13 @@ void EditorExportPreset::set_options_search_active(bool p_active) {
 
 	options_search_active = p_active;
 	notify_property_list_changed();
+}
+
+void EditorExportPreset::set_only_differences(bool p_enable) {
+	if (only_differences != p_enable) {
+		only_differences = p_enable;
+		notify_property_list_changed();
+	}
 }
 
 void EditorExportPreset::set_dedicated_server(bool p_enable) {

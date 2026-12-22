@@ -60,8 +60,30 @@ public:
 		MODE_SCRIPT_BINARY_TOKENS_COMPRESSED,
 	};
 
+	// Settings of the other tabs of the export dialog are shared or overridden together.
+	enum SharedGroup {
+		SHARED_GROUP_RESOURCES,
+		SHARED_GROUP_PATCHING,
+		SHARED_GROUP_FEATURES,
+		SHARED_GROUP_ENCRYPTION,
+		SHARED_GROUP_SCRIPTS,
+		SHARED_GROUP_MAX,
+	};
+
 private:
+	// Null for the shared settings of a profile.
 	Ref<EditorExportPlatform> platform;
+	// The shared settings of the profile that this platform belongs to.
+	Ref<EditorExportPreset> shared;
+	bool overridden_groups[SHARED_GROUP_MAX] = {};
+	HashSet<StringName> overridden_options;
+
+	static Variant _shared_to_option(const StringName &p_option, const Variant &p_value);
+	static Variant _option_to_shared(const StringName &p_option, const Variant &p_value);
+	bool _group_matches(SharedGroup p_group, const Ref<EditorExportPreset> &p_other) const;
+	void _copy_group(SharedGroup p_group, const Ref<EditorExportPreset> &p_other);
+	void _inherit_option(const StringName &p_option);
+
 	ExportFilter export_filter = EXPORT_ALL_RESOURCES;
 	String include_filter;
 	String exclude_filter;
@@ -86,9 +108,11 @@ private:
 	HashMap<StringName, Variant> values;
 	HashMap<StringName, Variant> value_overrides;
 	HashMap<StringName, bool> update_visibility;
+	HashMap<StringName, Variant> defaults;
 
 	String name;
 	bool options_search_active = false;
+	bool only_differences = false;
 
 	String custom_features;
 
@@ -109,6 +133,8 @@ protected:
 	bool _set(const StringName &p_name, const Variant &p_value);
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	void _get_property_list(List<PropertyInfo> *p_list) const;
+	bool _property_can_revert(const StringName &p_name) const;
+	bool _property_get_revert(const StringName &p_name, Variant &r_property) const;
 
 	String _get_property_warning(const StringName &p_name) const;
 
@@ -121,6 +147,27 @@ protected:
 
 public:
 	Ref<EditorExportPlatform> get_platform() const;
+
+	static Ref<EditorExportPreset> create_shared();
+	static StringName get_shared_option(const StringName &p_option);
+	bool is_shared() const { return platform.is_null(); }
+	const Ref<EditorExportPreset> &get_shared() const { return shared; }
+	void set_shared(const Ref<EditorExportPreset> &p_shared) { shared = p_shared; }
+	void copy_settings(const Ref<EditorExportPreset> &p_other);
+	void inherit_shared_settings();
+	void override_differences(const Vector<StringName> *p_options = nullptr);
+	void derive_from(const Vector<Ref<EditorExportPreset>> &p_presets);
+
+	bool is_option_shared(const StringName &p_option) const;
+	bool is_option_overridden(const StringName &p_option) const;
+	void set_option_overridden(const StringName &p_option, bool p_overridden);
+	// Whether this platform has another value than the shared settings.
+	bool is_shared_option_different(const StringName &p_shared_option) const;
+	bool is_group_different(SharedGroup p_group) const;
+	bool is_group_overridden(SharedGroup p_group) const;
+	void set_group_overridden(SharedGroup p_group, bool p_overridden);
+	PackedStringArray get_shared_overrides() const;
+	void set_shared_overrides(const PackedStringArray &p_overrides);
 
 	bool has(const StringName &p_property) const { return values.has(p_property); }
 
@@ -151,6 +198,8 @@ public:
 
 	bool are_advanced_options_enabled() const;
 	void set_options_search_active(bool p_active);
+	// List only the options that differ from the shared settings, or from their default if they are not shared.
+	void set_only_differences(bool p_enable);
 
 	void set_dedicated_server(bool p_enable);
 	bool is_dedicated_server() const;

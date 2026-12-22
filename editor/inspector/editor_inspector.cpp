@@ -1024,7 +1024,7 @@ void EditorProperty::update_editor_property_status() {
 	bool new_can_revert = EditorPropertyRevert::can_property_revert(object, property, &current) && !is_read_only();
 
 	bool new_checked = checked;
-	if (checkable) { // for properties like theme overrides.
+	if (checkable && !is_read_only()) { // For properties like theme overrides. A read-only value is inherited, for example in export presets.
 		bool valid = false;
 		Variant value = object->get(property, &valid);
 		if (valid) {

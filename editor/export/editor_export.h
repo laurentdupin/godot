@@ -33,6 +33,7 @@
 #include "editor/export/editor_export_platform.h"
 #include "editor/export/editor_export_plugin.h"
 
+class ConfigFile;
 class Timer;
 
 class EditorExport : public Node {
@@ -43,7 +44,10 @@ class EditorExport : public Node {
 	Vector<Ref<EditorExportPlugin>> export_plugins;
 	HashMap<Ref<EditorExportPlatform>, Ref<EditorExportPreset>> runnable_presets;
 
+	Vector<Ref<EditorExportPreset>> profiles;
+
 	static inline const String RUNNABLE_SECTION_NAME = "runnable_presets";
+	static inline const String PROFILE_SECTION_NAME = "profile.";
 
 	static inline StringName _export_presets_updated;
 	static inline StringName _export_presets_runnable_updated;
@@ -56,6 +60,9 @@ class EditorExport : public Node {
 	static EditorExport *singleton;
 
 	void _save();
+	void _save_settings(const Ref<ConfigFile> &p_config, const Ref<ConfigFile> &p_credentials, const String &p_section, const Ref<EditorExportPreset> &p_preset);
+	void _load_settings(const Ref<ConfigFile> &p_config, const Ref<ConfigFile> &p_credentials, const String &p_section, const Ref<EditorExportPreset> &p_preset, Vector<StringName> *r_options);
+	void _inherit_shared_settings();
 
 protected:
 	friend class EditorExportPreset;
@@ -79,8 +86,21 @@ public:
 	Ref<EditorExportPlatform> get_export_platform(int p_idx);
 	void remove_export_platform(const Ref<EditorExportPlatform> &p_platform);
 
+	// A profile holds the settings that several platforms share. It is a preset without a platform.
+	const Vector<Ref<EditorExportPreset>> &get_profiles() const { return profiles; }
+	Ref<EditorExportPreset> add_profile(const String &p_name);
+	Ref<EditorExportPreset> duplicate_profile(const Ref<EditorExportPreset> &p_profile);
+	void remove_profile(const Ref<EditorExportPreset> &p_profile);
+	// One name covers all platforms. Each preset adds its platform to it.
+	void set_profile_name(const Ref<EditorExportPreset> &p_profile, const String &p_name);
+	Ref<EditorExportPreset> duplicate_preset(const Ref<EditorExportPreset> &p_preset, const Ref<EditorExportPreset> &p_profile);
+	String generate_preset_name(const Ref<EditorExportPreset> &p_preset) const;
+	// Short text that identifies a preset in lists.
+	String get_platform_label(const Ref<EditorExportPreset> &p_preset) const;
+
 	void add_export_preset(const Ref<EditorExportPreset> &p_preset, int p_at_pos = -1);
 	int get_export_preset_count() const;
+	int find_export_preset(const Ref<EditorExportPreset> &p_preset) const { return export_presets.find(p_preset); }
 	Ref<EditorExportPreset> get_export_preset(int p_idx);
 	void remove_export_preset(int p_idx);
 

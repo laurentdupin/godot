@@ -44,6 +44,101 @@ SCENE = '''[gd_scene load_steps=2 format=3]
 script = ExtResource("1")
 '''
 
+PLUGIN = '''[plugin]
+name="Export Window"
+description=""
+author=""
+version="1"
+script="plugin.gd"
+'''
+# Uses the export window like a person would.
+WINDOW_SCRIPT = '''@tool
+extends EditorPlugin
+
+var dialog: Window
+
+func _enter_tree() -> void:
+	run.call_deferred()
+
+func find(type: String) -> Array:
+	return dialog.find_children("*", type, true, false)
+
+func inspector() -> EditorInspector:
+	return find("EditorInspector")[0]
+
+func select(item: TreeItem) -> void:
+	item.select(0)
+	await get_tree().create_timer(0.3).timeout
+
+func rows() -> Array:
+	return find("EditorProperty").map(func(row): return str(row.get_edited_property())).filter(func(row): return row.contains("/"))
+
+func edit(property: String, value: Variant) -> void:
+	for row in find("EditorProperty"):
+		if row.get_edited_property() == property:
+			row.emit_changed(property, value)
+			await get_tree().create_timer(0.3).timeout
+			return
+	print("MISSING:", property)
+
+func run() -> void:
+	while EditorInterface.get_resource_filesystem().is_scanning():
+		await get_tree().process_frame
+	await get_tree().create_timer(2.0).timeout
+	for menu in get_tree().root.find_children("*", "PopupMenu", true, false):
+		for i in menu.item_count:
+			if menu.get_item_text(i).begins_with("Export") and menu.get_item_text(i).length() < 12:
+				menu.id_pressed.emit(menu.get_item_id(i))
+	dialog = get_tree().root.find_children("*", "ProjectExportDialog", true, false)[0]
+	await get_tree().create_timer(0.5).timeout
+	var tree: Tree = find("Tree")[0]
+	var result := {}
+
+	await select(tree.get_root().get_child(0))
+	await edit("application/version", "3.1")
+	await select(tree.get_root().get_child(0).get_child(0))
+	result["differences"] = rows()
+	inspector().property_toggled.emit("application/copyright", true)
+	await get_tree().create_timer(0.3).timeout
+	await edit("application/copyright", "Windows only")
+
+	for title in ["Duplicate", "Delete"]:
+		await select(tree.get_root().get_child(0))
+		for button in find("Button"):
+			if button.tooltip_text == title:
+				button.pressed.emit()
+		await get_tree().create_timer(0.3).timeout
+		if title == "Delete":
+			for confirm in find("ConfirmationDialog"):
+				if confirm.dialog_text.contains("all of its platforms"):
+					confirm.confirmed.emit()
+		else:
+			result["profiles"] = tree.get_root().get_child_count()
+	await get_tree().create_timer(0.3).timeout
+
+	await select(tree.get_root().get_child(0))
+	for line in find("LineEdit"):
+		if line.placeholder_text == "Optional":
+			line.text_submitted.emit("Renamed")
+	await get_tree().create_timer(0.3).timeout
+	var windows := tree.get_root().get_child(0).get_child(0)
+	await select(windows)
+	find("EditorPropertyPath")[0].emit_changed("export_path", "../out/from window/App.exe")
+	await get_tree().create_timer(0.3).timeout
+	result["checked"] = windows.is_checked(0)
+	windows.set_checked(0, true)
+	tree.item_edited.emit()
+	for button in find("Button"):
+		if button.text.begins_with("Build Selected"):
+			result["button"] = [button.text, button.disabled]
+			if not button.disabled:
+				button.pressed.emit()
+	await get_tree().create_timer(2.0).timeout
+	result["log"] = find("RichTextLabel").map(func(label): return label.get_parsed_text())
+	print("WINDOW:", JSON.stringify(result))
+	get_tree().quit()
+'''
+
 
 def engine_version():
     values = {}
@@ -180,6 +275,49 @@ class Tests:
                 path = "/mnt/" + output.drive[0].lower() + output.as_posix()[2:]
                 command = ["wsl", "-d", self.options.wsl, "--cd", "/", "--", path, *command[1:]]
             check_probe(probe(command, directory), self.index, mode, info["modules"])
+
+    def test_export_window(self):
+        """Share settings between platforms, then build from the window and by name"""
+        if "windows_debug_x86_64.exe" not in self.index["bundles"] or "windows_release_x86_64.exe" not in self.index["bundles"]:
+            self.skip("no Windows runtime")
+        workspace = Workspace(self.root / "window", self.source)
+        common = {"application/copyright": "Shared", "application/version": "2.0"}
+        project = workspace.project("project", [
+            ("App Windows", "Windows Desktop", {"application/file_version": "2.0.0.0", "application/product_version": "2.0.0.0",
+                                                "application/copyright": "Shared", "application/file_description": "Only here"}),
+            ("App macOS", "macOS", {**common, "application/short_version": "2.0"}),
+            ("Custom", "Android", {"version/name": "9.9"})])
+        folder = project / "addons/export_window"
+        folder.mkdir(parents=True)
+        (folder / "plugin.cfg").write_text(PLUGIN, encoding="utf-8")
+        (folder / "plugin.gd").write_text(WINDOW_SCRIPT, encoding="utf-8")
+        with (project / "project.godot").open("a", encoding="utf-8") as stream:
+            stream.write('[editor_plugins]\nenabled=PackedStringArray("res://addons/export_window/plugin.cfg")\n')
+        result = subprocess.run([str(workspace.editor), "--headless", "--editor", "--path", str(project)], capture_output=True, timeout=180)
+        log = (result.stdout + result.stderr).decode("utf-8", "replace")
+        line = next((line for line in log.splitlines() if line.startswith("WINDOW:")), None)
+        expect(line, f"The window test did not finish:\n{log[-3000:]}")
+        window = json.loads(line[len("WINDOW:"):])
+        expect("MISSING:" not in log and "SCRIPT ERROR" not in log, f"The window test failed:\n{log[-3000:]}")
+        expect(window["differences"] == ["application/file_description"], f"Wrong differences: {window['differences']}")
+        expect(window["profiles"] == 2, "The profile was not duplicated")
+
+        text = (project / "export_presets.cfg").read_text(encoding="utf-8")
+        presets = [json.loads(line[len("name="):]) for line in text.splitlines() if line.startswith("name=")]
+        # Deleting the first profile leaves the copy. Its name comes first, then its platforms.
+        expect(presets == ["Renamed", "Renamed Windows", "Renamed macOS", "Renamed Android"], f"Wrong names: {presets}")
+        for setting in ('application/file_version="3.1.0.0"', 'application/short_version="3.1"', 'version/name="9.9"',
+                        'application/copyright="Windows only"', 'application/copyright="Shared"'):
+            expect(setting in text, f"{setting} was not saved:\n{text}")
+        output = workspace.root / "out/from window/App.exe"
+        expect(output.is_file(), f"Build Selected did not export: {window}")
+
+        output = workspace.root / "out/by name/App.exe"
+        code, log = workspace.export(project, "Renamed Windows", output)
+        expect(code == 0 and output.is_file(), f"The export by name failed:\n{log[-3000:]}")
+        if sys.platform == "win32":
+            check_probe(probe([str(output), "--headless", "--", "ünïcode"], self.elsewhere), self.index, "release",
+                        self.index["bundles"]["windows_release_x86_64.exe"]["modules"])
 
     def small(self):
         """One quick export for tests of the packaging itself."""

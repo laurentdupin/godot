@@ -32,6 +32,26 @@ that consume `godot_runtime.json`. Sign the editor after packing.
   `EditorExportPlatform.get_embedded_runtime("windows_release_x86_64.exe")`.
   See the [project plan and test status](EMBEDDED_EXPORTS.md).
 
+### Export profiles
+
+The export window groups platforms into profiles. A profile has one name and
+holds the settings that its platforms share, such as the product name, version,
+identifier, icon, files and scripts. Check platforms in any profile and press
+*Build Selected* to export them all.
+
+* Select a profile to edit its shared settings. Below each one, the window names
+  the platforms that use another value.
+* Select a platform to see only what differs there. *Show All Settings* lists
+  the rest: check the box beside a shared setting to change it for that platform.
+* The name used by `--export-release` is the profile name followed by the
+  platform, for example `Viewer Windows`. Names from before profiles existed are
+  kept until the preset is recreated. Hover over a platform to see its name.
+* A project from before profiles existed starts with one profile. Values that most
+  platforms use become shared and the others stay as differences, so its exports
+  do not change.
+* `export_presets.cfg` still stores every value for each platform. If a tool edits
+  a platform's value there, the editor keeps it as a difference.
+
 ### Configuration
 
 Run `python3 build_script/build.py` for interactive configuration. The helper

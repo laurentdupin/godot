@@ -29,6 +29,7 @@
 /**************************************************************************/
 
 #include "project_export.h"
+
 #include "embedded_export.h"
 
 #include "core/config/project_settings.h"
@@ -47,7 +48,6 @@
 #include "editor/settings/project_settings_editor.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/check_button.h"
-#include "scene/gui/item_list.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
 #include "scene/gui/margin_container.h"
@@ -67,6 +67,47 @@
 #endif
 
 #include <zstd.h>
+
+static String get_differences_text(const PackedStringArray &p_platforms) {
+	return p_platforms.is_empty() ? String() : vformat(TTR("Different on: %s"), String(", ").join(p_platforms));
+}
+
+// Lists the platforms that use another value below each shared setting.
+class SharedSettingsInspectorPlugin : public EditorInspectorPlugin {
+	GDCLASS(SharedSettingsInspectorPlugin, EditorInspectorPlugin);
+
+public:
+	virtual bool can_handle(Object *p_object) override {
+		const EditorExportPreset *preset = Object::cast_to<EditorExportPreset>(p_object);
+		return preset && preset->is_shared();
+	}
+
+	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) override {
+		PackedStringArray platforms;
+		for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
+			const Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
+			if (preset->get_shared().ptr() == p_object && preset->is_shared_option_different(p_path)) {
+				platforms.push_back(EditorExport::get_singleton()->get_platform_label(preset));
+			}
+		}
+		if (platforms.is_empty()) {
+			return false;
+		}
+		EditorProperty *editor = EditorInspectorDefaultPlugin::get_editor_for_property(p_object, p_type, p_path, p_hint, p_hint_text, p_usage, p_wide);
+		ERR_FAIL_NULL_V(editor, false);
+		Label *differences = memnew(Label);
+		differences->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
+		differences->set_text(get_differences_text(platforms));
+		differences->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		differences->set_tooltip_text(differences->get_text());
+		differences->set_mouse_filter(Control::MOUSE_FILTER_PASS);
+		differences->set_modulate(Color(1, 1, 1, 0.6));
+		editor->add_child(differences);
+		editor->set_bottom_editor(differences);
+		add_property_editor(p_path, editor);
+		return true;
+	}
+};
 
 void ProjectExportTextureFormatError::_on_fix_texture_format_pressed() {
 	export_dialog->hide();
@@ -145,7 +186,7 @@ void ProjectExportDialog::_notification(int p_what) {
 			delete_preset->set_button_icon(presets->get_editor_theme_icon(SNAME("Remove")));
 			patch_add_btn->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 			connect(SceneStringName(confirmed), callable_mp(this, &ProjectExportDialog::_export_pck_zip));
-			_update_export_all();
+			_update_build_status();
 		} break;
 	}
 }
@@ -169,11 +210,26 @@ void ProjectExportDialog::popup_export() {
 
 		add_preset->get_popup()->add_icon_item(plat->get_logo(), plat->get_name());
 	}
+	add_preset->get_popup()->add_icon_item(get_editor_theme_icon(SNAME("Tools")), TTR("New Profile"));
+
+	const Variant saved_builds = EditorSettings::get_singleton()->get_project_metadata("export_options", "build_presets", false);
+	build_presets.clear();
+	if (saved_builds.get_type() == Variant::PACKED_STRING_ARRAY) {
+		for (const String &preset_name : PackedStringArray(saved_builds)) {
+			build_presets.insert(preset_name);
+		}
+	} else {
+		// Start with the platform that the editor runs on.
+		for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
+			const Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
+			if (preset->is_runnable() && preset->get_platform()->get_os_name() == OS::get_singleton()->get_name()) {
+				build_presets.insert(preset->get_name());
+			}
+		}
+	}
 
 	_update_presets();
-	if (presets->get_current() >= 0) {
-		_update_current_preset(); // triggers rescan for templates if newly installed
-	}
+	_update_current_preset(); // Triggers a rescan for templates if newly installed.
 
 	// Restore valid window bounds or pop up at default size.
 	Rect2 saved_size = EditorSettings::get_singleton()->get_project_metadata("dialog_bounds", "export", Rect2());
@@ -185,37 +241,31 @@ void ProjectExportDialog::popup_export() {
 }
 
 void ProjectExportDialog::_add_preset(int p_platform) {
+	if (p_platform == EditorExport::get_singleton()->get_export_platform_count()) {
+		edited_preset = EditorExport::get_singleton()->add_profile(TTR("Profile"));
+		_update_presets();
+		_update_current_preset();
+		return;
+	}
+
 	Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_platform(p_platform)->create_preset();
 	ERR_FAIL_COND(preset.is_null());
 
-	String preset_name = EditorExport::get_singleton()->get_export_platform(p_platform)->get_name();
-	int attempt = 1;
-	while (true) {
-		bool valid = true;
-
-		for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
-			Ref<EditorExportPreset> p = EditorExport::get_singleton()->get_export_preset(i);
-			if (p->get_name() == preset_name) {
-				valid = false;
-				break;
-			}
-		}
-
-		if (valid) {
-			break;
-		}
-
-		attempt++;
-		preset_name = EditorExport::get_singleton()->get_export_platform(p_platform)->get_name() + " " + itos(attempt);
+	Ref<EditorExportPreset> profile = edited_preset;
+	if (profile.is_null()) {
+		profile = EditorExport::get_singleton()->add_profile(String());
+	} else if (!profile->is_shared()) {
+		profile = profile->get_shared();
 	}
+	preset->set_shared(profile);
 
-	preset->set_name(preset_name);
+	preset->set_name(EditorExport::get_singleton()->generate_preset_name(preset));
 	if (EditorExport::get_singleton()->get_runnable_preset_for_platform(preset->get_platform()).is_null()) {
 		EditorExport::get_singleton()->set_runnable_preset(preset);
 	}
 	EditorExport::get_singleton()->add_export_preset(preset);
 	_update_presets();
-	_edit_preset(EditorExport::get_singleton()->get_export_preset_count() - 1);
+	_edit_preset(preset);
 }
 
 void ProjectExportDialog::_force_update_current_preset_parameters() {
@@ -225,67 +275,201 @@ void ProjectExportDialog::_force_update_current_preset_parameters() {
 }
 
 void ProjectExportDialog::_update_current_preset() {
-	_edit_preset(presets->get_current());
+	_edit_preset(edited_preset);
+}
+
+TreeItem *ProjectExportDialog::_add_profile_item(const Ref<EditorExportPreset> &p_profile) {
+	TreeItem *item = presets->create_item(presets->get_root());
+	item->set_text(0, p_profile->get_name().is_empty() ? TTR("Shared Settings") : p_profile->get_name());
+	item->set_icon(0, get_editor_theme_icon(SNAME("Tools")));
+	item->set_tooltip_text(0, TTR("Settings shared by the platforms below."));
+	item->set_metadata(0, p_profile);
+	return item;
 }
 
 void ProjectExportDialog::_update_presets() {
 	updating = true;
 
-	Ref<EditorExportPreset> current;
-	if (presets->get_current() >= 0 && presets->get_current() < presets->get_item_count()) {
-		current = get_current_preset();
-	}
+	const Vector<Ref<EditorExportPreset>> &profiles = EditorExport::get_singleton()->get_profiles();
+	bool found = false;
 
-	int current_idx = -1;
-	int preset_count = EditorExport::get_singleton()->get_export_preset_count();
 	presets->clear();
-	for (int i = 0; i < preset_count; i++) {
-		Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
-		if (preset == current) {
-			current_idx = i;
-		} else if (current.is_null()) {
-			current_idx = i;
-			_edit_preset(i);
-		}
+	presets->create_item();
+	for (const Ref<EditorExportPreset> &profile : profiles) {
+		TreeItem *profile_item = _add_profile_item(profile);
+		found = found || profile == edited_preset;
 
-		String preset_name = preset->get_name();
-		if (preset->is_runnable()) {
-			preset_name += " (" + TTR("Runnable") + ")";
+		for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
+			Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
+			if (preset->get_shared() != profile) {
+				continue;
+			}
+			found = found || preset == edited_preset;
+			preset->update_files();
+
+			TreeItem *item = presets->create_item(profile_item);
+			item->set_cell_mode(0, TreeItem::CELL_MODE_CHECK);
+			item->set_editable(0, true);
+			item->set_checked(0, build_presets.has(preset->get_name()));
+			item->set_text(0, EditorExport::get_singleton()->get_platform_label(preset));
+			item->set_icon(0, preset->get_platform()->get_logo());
+			item->set_metadata(0, preset);
 		}
-		preset->update_files();
-		presets->add_item(preset_name, preset->get_platform()->get_logo());
 	}
 
-	settings_vb->set_visible(current_idx != -1);
-	empty_label->set_visible(current_idx == -1);
-
-	if (current_idx != -1) {
-		presets->select(current_idx);
-	}
+	settings_vb->set_visible(!profiles.is_empty());
+	empty_label->set_visible(profiles.is_empty());
 
 	updating = false;
+
+	if (!found) {
+		_edit_preset(profiles.is_empty() ? Ref<EditorExportPreset>() : profiles[0]);
+	} else {
+		_select_edited_preset();
+		_update_build_status();
+	}
 }
 
-void ProjectExportDialog::_update_export_all() {
-	bool can_export = EditorExport::get_singleton()->get_export_preset_count() > 0;
-
-	for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
-		Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
-		bool needs_templates;
-		String error;
-		if (preset->get_export_path().is_empty() || !preset->get_platform()->can_export(preset, error, needs_templates)) {
-			can_export = false;
-			break;
+void ProjectExportDialog::_select_edited_preset() {
+	if (!presets->get_root()) {
+		return;
+	}
+	for (TreeItem *item = presets->get_root()->get_first_child(); item; item = item->get_next_in_tree()) {
+		if (Ref<EditorExportPreset>(item->get_metadata(0)) == edited_preset && !item->is_selected(0)) {
+			item->select(0);
 		}
 	}
+}
 
-	export_all_button->set_disabled(!can_export);
-
-	if (can_export) {
-		export_all_button->set_tooltip_text(TTRC("Export the project for all the presets defined."));
-	} else {
-		export_all_button->set_tooltip_text(TTRC("All presets must have an export path defined for Export All to work."));
+void ProjectExportDialog::_preset_selected() {
+	TreeItem *item = presets->get_selected();
+	if (updating || !item) {
+		return;
 	}
+	const Ref<EditorExportPreset> preset = item->get_metadata(0);
+	if (preset != edited_preset) {
+		_edit_preset(preset);
+	}
+}
+
+void ProjectExportDialog::_preset_checked() {
+	TreeItem *item = presets->get_edited();
+	const Ref<EditorExportPreset> preset = item ? Ref<EditorExportPreset>(item->get_metadata(0)) : Ref<EditorExportPreset>();
+	if (updating || preset.is_null()) {
+		return;
+	}
+	if (item->is_checked(0)) {
+		build_presets.insert(preset->get_name());
+	} else {
+		build_presets.erase(preset->get_name());
+	}
+	_save_build_presets();
+	_update_build_status();
+}
+
+void ProjectExportDialog::_save_build_presets() {
+	PackedStringArray names;
+	for (const String &preset_name : build_presets) {
+		names.push_back(preset_name);
+	}
+	EditorSettings::get_singleton()->set_project_metadata("export_options", "build_presets", names);
+}
+
+void ProjectExportDialog::_build_mode_selected(int p_index) {
+	EditorSettings::get_singleton()->set_project_metadata("export_options", "build_debug", p_index == 0);
+}
+
+void ProjectExportDialog::_show_all_settings_toggled(bool p_enabled) {
+	_update_current_preset();
+}
+
+// The page of a platform lists what differs there, unless all settings are requested.
+void ProjectExportDialog::_update_visible_settings() {
+	const bool is_platform = edited_preset.is_valid() && !edited_preset->is_shared();
+	const bool show_all = !is_platform || show_all_settings->is_pressed();
+	show_all_settings->set_visible(is_platform);
+	advanced_options->set_visible(is_platform && show_all);
+	if (is_platform) {
+		edited_preset->set_only_differences(!show_all);
+	}
+
+	if (!is_platform) {
+		shared_info->set_text(TTRC("The platforms of this profile share these settings. Select a platform to see or change what differs there."));
+	} else if (show_all) {
+		shared_info->set_text(TTRC("Check the box beside a shared setting to change it for this platform only."));
+	} else {
+		shared_info->set_text(TTRC("Only the settings that differ on this platform are listed. Show all settings to change another one."));
+	}
+
+	for (int i = 0; i < EditorExportPreset::SHARED_GROUP_MAX; i++) {
+		const int tab = sections->get_tab_idx_from_control(Object::cast_to<Control>(group_contents[i]->get_parent()));
+		const bool tab_visible = show_all || edited_preset->is_group_overridden(EditorExportPreset::SharedGroup(i));
+		if (!tab_visible && sections->get_current_tab() == tab) {
+			sections->set_current_tab(0);
+		}
+		sections->set_tab_hidden(tab, !tab_visible);
+	}
+}
+
+void ProjectExportDialog::_group_override_toggled(bool p_overridden, int p_group) {
+	if (updating || edited_preset.is_null()) {
+		return;
+	}
+	edited_preset->set_group_overridden(EditorExportPreset::SharedGroup(p_group), p_overridden);
+	_update_current_preset();
+}
+
+void ProjectExportDialog::_option_override_toggled(const String &p_option, bool p_overridden) {
+	ERR_FAIL_COND(edited_preset.is_null());
+	edited_preset->set_option_overridden(p_option, p_overridden);
+	_update_current_preset();
+}
+
+// Tell which platforms cannot be built and why, before the user starts a build.
+void ProjectExportDialog::_update_build_status() {
+	if (!presets->get_root()) {
+		return;
+	}
+	int selected = 0;
+	PackedStringArray problems;
+	for (TreeItem *item = presets->get_root()->get_first_child(); item; item = item->get_next_in_tree()) {
+		const Ref<EditorExportPreset> preset = item->get_metadata(0);
+		if (preset.is_null() || preset->is_shared()) {
+			continue;
+		}
+		bool needs_templates = false;
+		String error;
+		if (preset->get_export_path().is_empty()) {
+			error = TTR("Choose an export path.");
+		} else if (preset->get_platform()->can_export(preset, error, needs_templates)) {
+			error = String();
+		} else if (error.strip_edges().is_empty()) {
+			error = needs_templates ? TTR("The export templates are missing.") : TTR("The platform is not set up.");
+		}
+		error = error.strip_edges();
+		item->set_icon(1, error.is_empty() ? Ref<Texture2D>() : get_editor_theme_icon(SNAME("StatusWarning")));
+		item->set_tooltip_text(1, error);
+		String tooltip = preset->get_name();
+		if (preset->is_runnable()) {
+			tooltip += " (" + TTR("Runnable") + ")";
+		}
+		item->set_tooltip_text(0, tooltip + "\n" + (error.is_empty() ? preset->get_export_path() : error));
+		if (item->is_checked(0)) {
+			selected++;
+			if (!error.is_empty()) {
+				problems.push_back(vformat("%s: %s", preset->get_name(), error.get_slice("\n", 0)));
+			}
+		}
+	}
+	build_button->set_text(vformat(TTR("Build Selected (%d)"), selected));
+	build_button->set_disabled(selected == 0 || !problems.is_empty());
+	if (selected == 0) {
+		build_status->set_text(TTR("Check the platforms to build."));
+	} else {
+		build_status->set_text(String("\n").join(problems));
+	}
+	build_status->set_visible(!build_status->get_text().is_empty());
+	build_status->add_theme_color_override(SceneStringName(font_color), get_theme_color(selected == 0 ? SNAME("font_disabled_color") : SNAME("error_color"), EditorStringName(Editor)));
 }
 
 void ProjectExportDialog::_update_runtime_info(const Ref<EditorExportPreset> &p_preset) {
@@ -313,10 +497,20 @@ void ProjectExportDialog::_update_runtime_info(const Ref<EditorExportPreset> &p_
 	runtime_info->set_text(text);
 }
 
-void ProjectExportDialog::_edit_preset(int p_index) {
-	if (p_index < 0 || p_index >= presets->get_item_count()) {
+void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) {
+	edited_preset = p_preset;
+	const bool is_shared = p_preset.is_valid() && p_preset->is_shared();
+	_update_visible_settings();
+	name_hbox->set_visible(is_shared);
+	export_path->set_visible(!is_shared);
+	runnable->set_visible(!is_shared);
+
+	if (p_preset.is_null()) {
 		parameters->edit(nullptr);
 		presets->deselect_all();
+		get_ok_button()->set_disabled(true);
+		export_button->set_disabled(true);
+		_update_build_status();
 		duplicate_preset->set_disabled(true);
 		delete_preset->set_disabled(true);
 		patches->clear();
@@ -328,33 +522,54 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 		return;
 	}
 
-	Ref<EditorExportPreset> current = EditorExport::get_singleton()->get_export_preset(p_index);
-	ERR_FAIL_COND(current.is_null());
+	Ref<EditorExportPreset> current = p_preset;
 
 	updating = true;
 
-	presets->select(p_index);
+	_select_edited_preset();
 	_options_filter_changed(options_filter->get_text());
 	duplicate_preset->set_disabled(false);
 	delete_preset->set_disabled(false);
-	get_ok_button()->set_disabled(false);
-	name->set_text(current->get_name());
+	get_ok_button()->set_disabled(is_shared);
 
-	List<String> extension_list = current->get_platform()->get_binary_extensions(current);
-	Vector<String> extension_vector;
-	for (const String &extension : extension_list) {
-		extension_vector.push_back("*." + extension);
+	if (is_shared) {
+		name->set_text(current->get_name());
+	} else {
+		List<String> extension_list = current->get_platform()->get_binary_extensions(current);
+		Vector<String> extension_vector;
+		for (const String &extension : extension_list) {
+			extension_vector.push_back("*." + extension);
+		}
+
+		export_path->get_path_edit()->clear();
+		export_path->setup(extension_vector, false, true, false);
+		export_path->update_property();
+		runnable->set_pressed(current->is_runnable());
 	}
-
-	export_path->get_path_edit()->clear();
-	export_path->setup(extension_vector, false, true, false);
-	export_path->update_property();
-	runnable->set_pressed(current->is_runnable());
 	if (parameters->get_edited_object() != current.ptr()) {
 		current->update_value_overrides();
 	}
-	parameters->set_object_class(current->get_platform()->get_class_name());
+	parameters->set_object_class(is_shared ? StringName() : current->get_platform()->get_class_name());
 	parameters->edit(current.ptr());
+
+	for (int i = 0; i < EditorExportPreset::SHARED_GROUP_MAX; i++) {
+		const bool editable = is_shared || current->is_group_overridden(EditorExportPreset::SharedGroup(i));
+		group_overrides[i]->set_visible(!is_shared);
+
+		PackedStringArray platforms;
+		for (int j = 0; is_shared && j < EditorExport::get_singleton()->get_export_preset_count(); j++) {
+			const Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(j);
+			if (preset->get_shared() == current && preset->is_group_different(EditorExportPreset::SharedGroup(i))) {
+				platforms.push_back(EditorExport::get_singleton()->get_platform_label(preset));
+			}
+		}
+		group_differences[i]->set_text(get_differences_text(platforms));
+		group_differences[i]->set_visible(!platforms.is_empty());
+		group_overrides[i]->set_pressed(editable);
+		group_contents[i]->set_modulate(editable ? Color(1, 1, 1) : Color(1, 1, 1, 0.5));
+		group_contents[i]->set_mouse_behavior_recursive(editable ? Control::MOUSE_BEHAVIOR_INHERITED : Control::MOUSE_BEHAVIOR_DISABLED);
+		group_contents[i]->set_focus_behavior_recursive(editable ? Control::FOCUS_BEHAVIOR_INHERITED : Control::FOCUS_BEHAVIOR_DISABLED);
+	}
 
 	export_filter->select(current->get_export_filter());
 	include_filters->set_text(current->get_include_filter());
@@ -394,7 +609,15 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 
 	bool needs_templates;
 	String error;
-	if (!current->get_platform()->can_export(current, error, needs_templates)) {
+	if (is_shared) {
+		export_error->hide();
+		export_warning->hide();
+		export_templates_error->hide();
+#ifndef ANDROID_ENABLED
+		android_sdk_error_container->hide();
+#endif
+		export_button->set_disabled(true);
+	} else if (!current->get_platform()->can_export(current, error, needs_templates)) {
 		if (!error.is_empty()) {
 			Vector<String> items = error.split("\n", false);
 			error = "";
@@ -457,11 +680,15 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 		export_button->set_disabled(false);
 	}
 
-	_update_runtime_info(current);
+	if (is_shared) {
+		runtime_info->hide();
+	} else {
+		_update_runtime_info(current);
+	}
 
 	custom_features->set_text(current->get_custom_features());
 	_update_feature_list();
-	_update_export_all();
+	_update_build_status();
 	child_controls_changed();
 
 	if ((feature_set.has("s3tc") || feature_set.has("bptc")) && !ResourceImporterTextureSettings::should_import_s3tc_bptc()) {
@@ -527,8 +754,10 @@ void ProjectExportDialog::_update_feature_list() {
 
 	List<String> features_list;
 
-	current->get_platform()->get_platform_features(&features_list);
-	current->get_platform()->get_preset_features(current, &features_list);
+	if (!current->is_shared()) {
+		current->get_platform()->get_platform_features(&features_list);
+		current->get_platform()->get_preset_features(current, &features_list);
+	}
 
 	String custom = current->get_custom_features();
 	Vector<String> custom_list = custom.split(",");
@@ -617,12 +846,8 @@ void ProjectExportDialog::_options_filter_changed(const String &p_filter) {
 		advanced_options->set_tooltip_text("");
 	}
 
-	const int current_preset = presets->get_current();
-	if (current_preset >= 0 && current_preset < EditorExport::get_singleton()->get_export_preset_count()) {
-		Ref<EditorExportPreset> current = EditorExport::get_singleton()->get_export_preset(current_preset);
-		if (current.is_valid()) {
-			current->set_options_search_active(search_active);
-		}
+	if (edited_preset.is_valid()) {
+		edited_preset->set_options_search_active(search_active);
 	}
 }
 
@@ -644,29 +869,24 @@ void ProjectExportDialog::_runnable_pressed() {
 }
 
 void ProjectExportDialog::_name_changed(const String &p_string) {
-	if (updating) {
+	if (updating || edited_preset.is_null() || !edited_preset->is_shared() || p_string.strip_edges() == edited_preset->get_name()) {
 		return;
 	}
 
-	Ref<EditorExportPreset> current = get_current_preset();
-	ERR_FAIL_COND(current.is_null());
-
-	int current_index = presets->get_current();
-
-	String trimmed_name = p_string.strip_edges();
-	if (trimmed_name.is_empty()) {
-		ERR_PRINT_ED("Invalid preset name: preset name cannot be empty!");
-		name->set_text(current->get_name());
-		return;
+	// The checked platforms are remembered by name.
+	Vector<Ref<EditorExportPreset>> selected;
+	for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
+		const Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
+		if (build_presets.has(preset->get_name())) {
+			selected.push_back(preset);
+		}
 	}
-
-	if (EditorExport::get_singleton()->has_preset_with_name(trimmed_name, current_index)) {
-		ERR_PRINT_ED(vformat("Invalid preset name: a preset with the name '%s' already exists!", trimmed_name));
-		name->set_text(current->get_name());
-		return;
+	EditorExport::get_singleton()->set_profile_name(edited_preset, p_string.strip_edges());
+	build_presets.clear();
+	for (const Ref<EditorExportPreset> &preset : selected) {
+		build_presets.insert(preset->get_name());
 	}
-
-	current->set_name(trimmed_name);
+	_save_build_presets();
 	_update_presets();
 }
 
@@ -693,7 +913,7 @@ String ProjectExportDialog::get_export_path() {
 }
 
 Ref<EditorExportPreset> ProjectExportDialog::get_current_preset() const {
-	return EditorExport::get_singleton()->get_export_preset(presets->get_current());
+	return edited_preset;
 }
 
 void ProjectExportDialog::_export_path_changed(const StringName &p_property, const Variant &p_value, const String &p_field, bool p_changing) {
@@ -706,7 +926,6 @@ void ProjectExportDialog::_export_path_changed(const StringName &p_property, con
 
 	current->set_export_path(p_value);
 	_update_presets();
-	_update_export_all();
 }
 
 void ProjectExportDialog::_enc_filters_changed(const String &p_filters) {
@@ -827,59 +1046,14 @@ void ProjectExportDialog::_duplicate_preset() {
 		return;
 	}
 
-	Ref<EditorExportPreset> preset = current->get_platform()->create_preset();
-	ERR_FAIL_COND(preset.is_null());
-
-	String preset_name = current->get_name() + " (copy)";
-	while (true) {
-		bool valid = true;
-
-		for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
-			Ref<EditorExportPreset> p = EditorExport::get_singleton()->get_export_preset(i);
-			if (p->get_name() == preset_name) {
-				valid = false;
-				break;
-			}
-		}
-
-		if (valid) {
-			break;
-		}
-
-		preset_name += " (copy)";
+	if (current->is_shared()) {
+		current = EditorExport::get_singleton()->duplicate_profile(current);
+	} else {
+		current = EditorExport::get_singleton()->duplicate_preset(current, current->get_shared());
 	}
-
-	preset->set_name(preset_name);
-	if (EditorExport::get_singleton()->get_runnable_preset_for_platform(preset->get_platform()).is_null()) {
-		EditorExport::get_singleton()->set_runnable_preset(preset);
-	}
-	preset->set_dedicated_server(current->is_dedicated_server());
-	preset->set_export_filter(current->get_export_filter());
-	preset->set_include_filter(current->get_include_filter());
-	preset->set_exclude_filter(current->get_exclude_filter());
-	preset->set_customized_files(current->get_customized_files());
-	preset->set_selected_files(current->get_selected_files());
-	preset->set_patches(current->get_patches());
-	preset->set_patch_delta_encoding_enabled(current->is_patch_delta_encoding_enabled());
-	preset->set_patch_delta_zstd_level(current->get_patch_delta_zstd_level());
-	preset->set_patch_delta_min_reduction(current->get_patch_delta_min_reduction());
-	preset->set_patch_delta_include_filter(current->get_patch_delta_include_filter());
-	preset->set_patch_delta_exclude_filter(current->get_patch_delta_exclude_filter());
-	preset->set_custom_features(current->get_custom_features());
-	preset->set_enc_in_filters_str(current->get_enc_in_filters_str());
-	preset->set_enc_ex_filters_str(current->get_enc_ex_filters_str());
-	preset->set_enc_pck(current->get_enc_pck());
-	preset->set_enc_directory(current->get_enc_directory());
-	preset->set_script_encryption_key(current->get_script_encryption_key());
-	preset->set_script_export_mode(current->get_script_export_mode());
-
-	for (const KeyValue<StringName, Variant> &E : current->get_values()) {
-		preset->set(E.key, E.value);
-	}
-
-	EditorExport::get_singleton()->add_export_preset(preset);
+	edited_preset = current;
 	_update_presets();
-	_edit_preset(EditorExport::get_singleton()->get_export_preset_count() - 1);
+	_update_current_preset();
 }
 
 void ProjectExportDialog::_delete_preset() {
@@ -888,49 +1062,68 @@ void ProjectExportDialog::_delete_preset() {
 		return;
 	}
 
-	delete_confirm->set_text(vformat(TTR("Delete preset '%s'?"), current->get_name()));
+	if (current->is_shared()) {
+		delete_confirm->set_text(vformat(TTR("Delete '%s' and all of its platforms?"), presets->get_selected() ? presets->get_selected()->get_text(0) : current->get_name()));
+	} else {
+		delete_confirm->set_text(vformat(TTR("Delete preset '%s'?"), current->get_name()));
+	}
 	delete_confirm->popup_centered();
 }
 
 void ProjectExportDialog::_delete_preset_confirm() {
-	int idx = presets->get_current();
-	EditorExport::get_singleton()->remove_export_preset(idx);
-	_edit_preset(idx > 0 || presets->get_item_count() == 1 ? idx - 1 : 0);
-	_update_presets();
-
-	if (presets->get_item_count() == 0) {
-		export_button->set_disabled(true);
-		get_ok_button()->set_disabled(true);
+	const Ref<EditorExportPreset> removed = edited_preset;
+	ERR_FAIL_COND(removed.is_null());
+	if (removed->is_shared()) {
+		EditorExport::get_singleton()->remove_profile(removed);
+		edited_preset.unref();
+	} else {
+		EditorExport::get_singleton()->remove_export_preset(EditorExport::get_singleton()->find_export_preset(removed));
+		edited_preset = removed->get_shared();
 	}
 
-	// The Export All button might become enabled (if all other presets have an export path defined),
-	// or it could be disabled (if there are no presets anymore).
-	_update_export_all();
+	const HashSet<String> selected(build_presets);
+	build_presets.clear();
+	for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
+		const String preset_name = EditorExport::get_singleton()->get_export_preset(i)->get_name();
+		if (selected.has(preset_name)) {
+			build_presets.insert(preset_name);
+		}
+	}
+	_save_build_presets();
+	_update_presets();
+	_update_current_preset();
+}
+
+// Returns where to insert a dragged preset, or -1. Platforms stay in their profile.
+int ProjectExportDialog::_get_drop_position(const Point2 &p_point, int p_from) const {
+	const bool by_keyboard = p_point == Vector2(Math::INF, Math::INF);
+	const TreeItem *item = by_keyboard ? presets->get_selected() : presets->get_item_at_position(p_point);
+	const Ref<EditorExportPreset> target = item ? Ref<EditorExportPreset>(item->get_metadata(0)) : Ref<EditorExportPreset>();
+	const Ref<EditorExportPreset> dragged = EditorExport::get_singleton()->get_export_preset(p_from);
+	if (target.is_null() || dragged.is_null() || target->is_shared() || target->get_shared() != dragged->get_shared()) {
+		return -1;
+	}
+	const bool below = by_keyboard || presets->get_drop_section_at_position(p_point) > 0;
+	return EditorExport::get_singleton()->find_export_preset(target) + (below ? 1 : 0);
 }
 
 Variant ProjectExportDialog::get_drag_data_fw(const Point2 &p_point, Control *p_from) {
 	if (p_from == presets) {
-		int pos = -1;
-		if (p_point == Vector2(Math::INF, Math::INF)) {
-			if (presets->is_anything_selected()) {
-				pos = presets->get_selected_items()[0];
-			}
-		} else {
-			pos = presets->get_item_at_position(p_point, true);
-		}
+		TreeItem *item = (p_point == Vector2(Math::INF, Math::INF)) ? presets->get_selected() : presets->get_item_at_position(p_point);
+		const Ref<EditorExportPreset> preset = item ? Ref<EditorExportPreset>(item->get_metadata(0)) : Ref<EditorExportPreset>();
 
-		if (pos >= 0) {
+		if (preset.is_valid() && !preset->is_shared()) {
 			Dictionary d;
 			d["type"] = "export_preset";
-			d["preset"] = pos;
+			d["preset"] = EditorExport::get_singleton()->find_export_preset(preset);
 
 			HBoxContainer *drag = memnew(HBoxContainer);
 			TextureRect *tr = memnew(TextureRect);
-			tr->set_texture(presets->get_item_icon(pos));
+			tr->set_texture(item->get_icon(0));
 			drag->add_child(tr);
 			Label *label = memnew(Label);
 			label->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-			label->set_text(presets->get_item_text(pos));
+			label->set_text(item->get_text(0));
 			label->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED); // Don't translate user input.
 			drag->add_child(label);
 
@@ -965,18 +1158,8 @@ bool ProjectExportDialog::can_drop_data_fw(const Point2 &p_point, const Variant 
 			return false;
 		}
 
-		int pos = -1;
-		bool end = true;
-		if (p_point == Vector2(Math::INF, Math::INF)) {
-			if (presets->is_anything_selected()) {
-				pos = presets->get_selected_items()[0];
-			}
-		} else {
-			pos = presets->get_item_at_position(p_point, true);
-			end = presets->is_pos_at_end_of_items(p_point);
-		}
-
-		if (pos < 0 && !end) {
+		presets->set_drop_mode_flags(Tree::DROP_MODE_INBETWEEN);
+		if (_get_drop_position(p_point, d["preset"]) < 0) {
 			return false;
 		}
 	} else if (p_from == patches) {
@@ -1001,31 +1184,15 @@ void ProjectExportDialog::drop_data_fw(const Point2 &p_point, const Variant &p_d
 		Dictionary d = p_data;
 		int from_pos = d["preset"];
 
-		int to_pos = -1;
-
-		int pos = -1;
-		bool end = true;
-		if (p_point == Vector2(Math::INF, Math::INF)) {
-			if (presets->is_anything_selected()) {
-				pos = presets->get_selected_items()[0];
-			}
-		} else {
-			pos = presets->get_item_at_position(p_point, true);
-			end = presets->is_pos_at_end_of_items(p_point);
-		}
-
-		if (pos >= 0) {
-			to_pos = pos;
-		}
-
-		if (to_pos == -1 && !end) {
+		int to_pos = _get_drop_position(p_point, from_pos);
+		if (to_pos < 0) {
 			return;
 		}
-
+		if (to_pos > from_pos) {
+			to_pos--;
+		}
 		if (to_pos == from_pos) {
 			return;
-		} else if (to_pos > from_pos) {
-			to_pos--;
 		}
 
 		Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(from_pos);
@@ -1033,11 +1200,7 @@ void ProjectExportDialog::drop_data_fw(const Point2 &p_point, const Variant &p_d
 		EditorExport::get_singleton()->add_export_preset(preset, to_pos);
 
 		_update_presets();
-		if (to_pos >= 0) {
-			_edit_preset(to_pos);
-		} else {
-			_edit_preset(presets->get_item_count() - 1);
-		}
+		_edit_preset(preset);
 	} else if (p_from == patches) {
 		Dictionary d = p_data;
 		int from_pos = d["patch"];
@@ -1577,58 +1740,76 @@ void ProjectExportDialog::_export_project_to_path(const String &p_path) {
 	exporting = false;
 }
 
-void ProjectExportDialog::_export_all_dialog() {
-	export_all_dialog->show();
-	export_all_dialog->popup_centered(Size2(300, 80));
-}
+void ProjectExportDialog::_build_selected() {
+	Vector<Ref<EditorExportPreset>> selected;
+	for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
+		const Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
+		if (build_presets.has(preset->get_name())) {
+			selected.push_back(preset);
+		}
+	}
+	const bool debug = build_mode->get_selected() == 0;
 
-void ProjectExportDialog::_export_all_dialog_action(const String &p_str) {
-	export_all_dialog->hide();
-
-	_export_all(p_str != "release");
-}
-
-void ProjectExportDialog::_export_all(bool p_debug) {
 	exporting = true;
-	bool show_dialog = false;
-
+	result_dialog_log->clear();
 	{ // Scope for the editor progress, we must free it before showing the dialog at the end.
-		String export_target = p_debug ? TTR("Debug") : TTR("Release");
-		EditorProgress ep("exportall", TTR("Exporting All") + " " + export_target, EditorExport::get_singleton()->get_export_preset_count(), true);
+		EditorProgress ep("build_selected", debug ? TTR("Building (Debug)") : TTR("Building (Release)"), selected.size(), true);
 
-		result_dialog_log->clear();
-		for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
-			Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
-			if (preset.is_null()) {
-				exporting = false;
-				ERR_FAIL_MSG("Failed to start the export: one of the presets is invalid.");
+		for (int i = 0; i < selected.size(); i++) {
+			const Ref<EditorExportPreset> &preset = selected[i];
+			const Ref<EditorExportPlatform> platform = preset->get_platform();
+			if (ep.step(preset->get_name(), i)) {
+				result_dialog_log->add_text(TTR("Canceled.") + "\n");
+				break;
 			}
 
-			Ref<EditorExportPlatform> platform = preset->get_platform();
-			if (platform.is_null()) {
-				exporting = false;
-				ERR_FAIL_MSG("Failed to start the export: one of the presets has no valid platform.");
-			}
-
-			ep.step(preset->get_name(), i);
+			const String path = preset->get_export_path();
+			const String directory = ProjectSettings::get_singleton()->globalize_path("res://").path_join(path).simplify_path().get_base_dir();
+			DirAccess::make_dir_recursive_absolute(path.is_absolute_path() ? path.get_base_dir() : directory);
 
 			platform->clear_messages();
 			preset->update_value_overrides();
-			Error err = platform->export_project(preset, p_debug, preset->get_export_path(), 0);
+			const Error err = platform->export_project(preset, debug, path, 0);
 			if (err == ERR_SKIP) {
-				exporting = false;
-				return;
+				result_dialog_log->add_text(TTR("Canceled.") + "\n");
+				break;
 			}
-			bool has_messages = platform->fill_log_messages(result_dialog_log, err);
-			show_dialog = show_dialog || has_messages;
+			const bool failed = err != OK || platform->get_worst_message_type() >= EditorExportPlatform::EXPORT_MESSAGE_ERROR;
+			result_dialog_log->push_color(get_theme_color(failed ? SNAME("error_color") : SNAME("success_color"), EditorStringName(Editor)));
+			result_dialog_log->add_text(failed ? vformat(TTR("%s: failed."), preset->get_name()) : vformat(TTR("%s: exported to %s."), preset->get_name(), path));
+			result_dialog_log->pop();
+			result_dialog_log->add_newline();
+			platform->fill_log_messages(result_dialog_log, err);
 		}
 	}
-
-	if (show_dialog) {
-		result_dialog->popup_centered_ratio(0.5);
-	}
+	result_dialog->popup_centered_ratio(0.5);
 
 	exporting = false;
+}
+
+// Put a switch above the settings of a tab, which are shared unless overridden.
+Control *ProjectExportDialog::_add_shared_tab(Control *p_content, EditorExportPreset::SharedGroup p_group) {
+	VBoxContainer *tab = memnew(VBoxContainer);
+	tab->set_name(p_content->get_name());
+
+	CheckButton *override_button = memnew(CheckButton);
+	override_button->set_text(TTRC("Override Shared Settings"));
+	override_button->set_tooltip_text(TTRC("If checked, this platform uses its own settings from this tab instead of the shared ones."));
+	override_button->connect(SceneStringName(toggled), callable_mp(this, &ProjectExportDialog::_group_override_toggled).bind(p_group));
+	tab->add_child(override_button);
+	group_overrides[p_group] = override_button;
+
+	Label *differences = memnew(Label);
+	differences->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	differences->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	differences->set_modulate(Color(1, 1, 1, 0.6));
+	tab->add_child(differences);
+	group_differences[p_group] = differences;
+
+	p_content->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	tab->add_child(p_content);
+	group_contents[p_group] = p_content;
+	return tab;
 }
 
 void ProjectExportDialog::_bind_methods() {
@@ -1660,7 +1841,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	preset_vb->set_stretch_ratio(0.35);
 	main_split->add_child(preset_vb);
 
-	Label *l = memnew(Label(TTRC("Presets")));
+	Label *l = memnew(Label(TTRC("Platforms")));
 	l->set_theme_type_variation("HeaderSmall");
 
 	HBoxContainer *preset_hb = memnew(HBoxContainer);
@@ -1675,13 +1856,42 @@ ProjectExportDialog::ProjectExportDialog() {
 	MarginContainer *mc = memnew(MarginContainer);
 	preset_vb->add_child(mc);
 	mc->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	presets = memnew(ItemList);
-	presets->set_theme_type_variation("ItemListSecondary");
+	presets = memnew(Tree);
+	presets->set_theme_type_variation("TreeSecondary");
+	presets->set_hide_root(true);
+	presets->set_hide_folding(true);
+	presets->set_columns(2);
+	presets->set_column_expand(1, false);
+	presets->set_column_custom_minimum_width(1, 24 * EDSCALE);
+	presets->set_edit_checkbox_cell_only_when_checkbox_is_pressed(true);
 	presets->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	presets->set_custom_minimum_size(Size2(0, 200 * EDSCALE));
 	SET_DRAG_FORWARDING_GCD(presets, ProjectExportDialog);
 	mc->add_child(presets);
-	presets->connect(SceneStringName(item_selected), callable_mp(this, &ProjectExportDialog::_edit_preset));
+	presets->connect(SceneStringName(item_selected), callable_mp(this, &ProjectExportDialog::_preset_selected));
+	presets->connect("item_edited", callable_mp(this, &ProjectExportDialog::_preset_checked));
+
+	build_status = memnew(Label);
+	build_status->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	build_status->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	build_status->set_custom_minimum_size(Size2(240 * EDSCALE, 0)); // Wrapped text needs a width, or it makes the window very tall.
+	build_status->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	preset_vb->add_child(build_status);
+	HBoxContainer *build_hb = memnew(HBoxContainer);
+	preset_vb->add_child(build_hb);
+	build_mode = memnew(OptionButton);
+	build_mode->set_accessibility_name(TTRC("Build Mode"));
+	build_mode->add_item(TTRC("Debug"));
+	build_mode->add_item(TTRC("Release"));
+	build_mode->select(EditorSettings::get_singleton()->get_project_metadata("export_options", "build_debug", true) ? 0 : 1);
+	build_mode->connect(SceneStringName(item_selected), callable_mp(this, &ProjectExportDialog::_build_mode_selected));
+	build_hb->add_child(build_mode);
+	build_button = memnew(Button);
+	build_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	build_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	build_button->set_tooltip_text(TTRC("Export the project for every checked platform, each to its own export path."));
+	build_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_build_selected));
+	build_hb->add_child(build_button);
 	duplicate_preset = memnew(Button);
 	duplicate_preset->set_tooltip_text(TTRC("Duplicate"));
 	duplicate_preset->set_flat(true);
@@ -1708,7 +1918,12 @@ ProjectExportDialog::ProjectExportDialog() {
 	top_settings->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	panel->add_child(top_settings);
 
-	HBoxContainer *name_hbox = memnew(HBoxContainer);
+	shared_info = memnew(Label);
+	shared_info->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	shared_info->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	shared_info->set_custom_minimum_size(Size2(300 * EDSCALE, 0));
+
+	name_hbox = memnew(HBoxContainer);
 	Label *name_label = memnew(Label);
 	name_label->set_theme_type_variation("HeaderSmall");
 	name_label->set_text(TTRC("Name:"));
@@ -1717,9 +1932,12 @@ ProjectExportDialog::ProjectExportDialog() {
 	name->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	name->connect(SceneStringName(text_submitted), callable_mp(this, &ProjectExportDialog::_name_changed));
 	name->connect(SceneStringName(focus_exited), callable_mp(this, &ProjectExportDialog::_name_editing_finished));
+	name->set_placeholder(TTRC("Optional"));
+	name->set_tooltip_text(TTRC("Name of this profile. Command line exports use this name followed by the platform, such as \"Demo Windows\"."));
 	name_hbox->add_child(name);
 
 	top_settings->add_child(name_hbox);
+	top_settings->add_child(shared_info);
 
 	runnable = memnew(CheckButton);
 	runnable->set_text(TTRC("Runnable"));
@@ -1734,6 +1952,12 @@ ProjectExportDialog::ProjectExportDialog() {
 
 	HBoxContainer *preset_configs_container = memnew(HBoxContainer);
 	preset_configs_container->add_spacer(true);
+	show_all_settings = memnew(CheckButton);
+	show_all_settings->set_text(TTRC("Show All Settings"));
+	show_all_settings->set_tooltip_text(TTRC("If checked, settings that do not differ on this platform are listed too."));
+	show_all_settings->connect(SceneStringName(toggled), callable_mp(this, &ProjectExportDialog::_show_all_settings_toggled));
+	preset_configs_container->add_child(show_all_settings);
+
 	preset_configs_container->add_child(advanced_options);
 	preset_configs_container->add_child(runnable);
 	top_settings->add_child(preset_configs_container);
@@ -1777,6 +2001,10 @@ ProjectExportDialog::ProjectExportDialog() {
 	parameters->set_use_filter(true);
 	parameters_vb->add_child(parameters);
 	parameters->connect("property_edited", callable_mp(this, &ProjectExportDialog::_update_parameters));
+	Ref<SharedSettingsInspectorPlugin> shared_plugin;
+	shared_plugin.instantiate();
+	EditorInspector::add_inspector_plugin(shared_plugin);
+	parameters->connect("property_toggled", callable_mp(this, &ProjectExportDialog::_option_override_toggled));
 	EditorExport::get_singleton()->connect("export_presets_updated", callable_mp(this, &ProjectExportDialog::_force_update_current_preset_parameters));
 
 	// Resources export parameters.
@@ -1784,7 +2012,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	ScrollContainer *resources_scroll_container = memnew(ScrollContainer);
 	resources_scroll_container->set_name(TTRC("Resources"));
 	resources_scroll_container->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
-	sections->add_child(resources_scroll_container);
+	sections->add_child(_add_shared_tab(resources_scroll_container, EditorExportPreset::SHARED_GROUP_RESOURCES));
 
 	VBoxContainer *resources_vb = memnew(VBoxContainer);
 	resources_vb->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1867,7 +2095,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	ScrollContainer *patch_scroll_container = memnew(ScrollContainer);
 	patch_scroll_container->set_name(TTRC("Patching"));
 	patch_scroll_container->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
-	sections->add_child(patch_scroll_container);
+	sections->add_child(_add_shared_tab(patch_scroll_container, EditorExportPreset::SHARED_GROUP_PATCHING));
 
 	VBoxContainer *patch_vb = memnew(VBoxContainer);
 	patch_vb->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -1959,7 +2187,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	custom_feature_display->set_custom_minimum_size(Size2(1, 75 * EDSCALE));
 	custom_feature_display->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	feature_vb->add_margin_child(TTRC("Feature List:"), custom_feature_display, true);
-	sections->add_child(feature_vb);
+	sections->add_child(_add_shared_tab(feature_vb, EditorExportPreset::SHARED_GROUP_FEATURES));
 
 	// Encryption export parameters.
 
@@ -2013,7 +2241,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	script_key_error->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	sec_vb->add_margin_child(TTRC("Encryption Key (256-bits as hexadecimal):"), encryption_hb);
 	sec_vb->add_child(script_key_error);
-	sections->add_child(sec_scroll_container);
+	sections->add_child(_add_shared_tab(sec_scroll_container, EditorExportPreset::SHARED_GROUP_ENCRYPTION));
 
 	seed_input = memnew(LineEdit);
 	seed_input->set_accessibility_name(TTRC("Initialization vector seed"));
@@ -2043,7 +2271,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	script_mode->add_item(TTRC("Compressed binary tokens (smaller files)"), (int)EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED);
 	script_mode->connect(SceneStringName(item_selected), callable_mp(this, &ProjectExportDialog::_script_export_mode_changed));
 
-	sections->add_child(script_vb);
+	sections->add_child(_add_shared_tab(script_vb, EditorExportPreset::SHARED_GROUP_SCRIPTS));
 
 	sections->connect("tab_changed", callable_mp(this, &ProjectExportDialog::_tab_changed));
 
@@ -2084,20 +2312,6 @@ ProjectExportDialog::ProjectExportDialog() {
 	export_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_export_project));
 	// Disable initially before we select a valid preset.
 	export_button->set_disabled(true);
-
-	export_all_dialog = memnew(ConfirmationDialog);
-	export_all_dialog->set_flag(Window::FLAG_RESIZE_DISABLED, true);
-	add_child(export_all_dialog);
-	export_all_dialog->set_title(TTRC("Export All"));
-	export_all_dialog->set_text(TTRC("Choose an export mode:"));
-	export_all_dialog->get_ok_button()->hide();
-	export_all_dialog->add_button(TTRC("Debug"), true, "debug");
-	export_all_dialog->add_button(TTRC("Release"), true, "release");
-	export_all_dialog->connect("custom_action", callable_mp(this, &ProjectExportDialog::_export_all_dialog_action));
-
-	export_all_button = add_button(TTRC("Export All..."), !DisplayServer::get_singleton()->get_swap_cancel_ok(), "export");
-	export_all_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_export_all_dialog));
-	export_all_button->set_disabled(true);
 
 	export_pck_zip = memnew(EditorFileDialog);
 	export_pck_zip->add_filter("*.zip", TTRC("ZIP File"));

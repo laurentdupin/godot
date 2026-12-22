@@ -80,7 +80,20 @@ class ProjectExportDialog : public ConfirmationDialog {
 	MenuButton *add_preset = nullptr;
 	Button *duplicate_preset = nullptr;
 	Button *delete_preset = nullptr;
-	ItemList *presets = nullptr;
+	Tree *presets = nullptr;
+	// Null when there is nothing to edit. Can be the settings that all platforms share.
+	Ref<EditorExportPreset> edited_preset;
+	Label *shared_info = nullptr;
+	CheckButton *show_all_settings = nullptr;
+	HBoxContainer *name_hbox = nullptr;
+	CheckButton *group_overrides[EditorExportPreset::SHARED_GROUP_MAX] = {};
+	Label *group_differences[EditorExportPreset::SHARED_GROUP_MAX] = {};
+	Control *group_contents[EditorExportPreset::SHARED_GROUP_MAX] = {};
+
+	OptionButton *build_mode = nullptr;
+	Button *build_button = nullptr;
+	Label *build_status = nullptr;
+	HashSet<String> build_presets;
 
 	VBoxContainer *settings_vb = nullptr;
 	LineEdit *name = nullptr;
@@ -109,8 +122,6 @@ class ProjectExportDialog : public ConfirmationDialog {
 	MarginContainer *include_margin = nullptr;
 
 	Button *export_button = nullptr;
-	Button *export_all_button = nullptr;
-	AcceptDialog *export_all_dialog = nullptr;
 
 	RBSet<String> feature_set;
 
@@ -157,12 +168,26 @@ class ProjectExportDialog : public ConfirmationDialog {
 	void _name_editing_finished();
 	void _export_path_changed(const StringName &p_property, const Variant &p_value, const String &p_field, bool p_changing);
 	void _add_preset(int p_platform);
-	void _edit_preset(int p_index);
+	void _edit_preset(const Ref<EditorExportPreset> &p_preset);
 	void _update_runtime_info(const Ref<EditorExportPreset> &p_preset);
 	void _duplicate_preset();
 	void _delete_preset();
 	void _delete_preset_confirm();
-	void _update_export_all();
+	TreeItem *_add_profile_item(const Ref<EditorExportPreset> &p_profile);
+	void _select_edited_preset();
+	void _preset_selected();
+	void _preset_checked();
+	int _get_drop_position(const Point2 &p_point, int p_from) const;
+
+	Control *_add_shared_tab(Control *p_content, EditorExportPreset::SharedGroup p_group);
+	void _show_all_settings_toggled(bool p_enabled);
+	void _update_visible_settings();
+	void _group_override_toggled(bool p_overridden, int p_group);
+	void _option_override_toggled(const String &p_option, bool p_overridden);
+
+	void _save_build_presets();
+	void _build_mode_selected(int p_index);
+	void _update_build_status();
 
 	void _force_update_current_preset_parameters();
 	void _update_current_preset();
@@ -214,9 +239,7 @@ class ProjectExportDialog : public ConfirmationDialog {
 
 	void _export_project();
 	void _export_project_to_path(const String &p_path);
-	void _export_all_dialog();
-	void _export_all_dialog_action(const String &p_str);
-	void _export_all(bool p_debug);
+	void _build_selected();
 
 	void _update_feature_list();
 	void _custom_features_changed(const String &p_text);

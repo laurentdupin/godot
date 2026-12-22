@@ -657,6 +657,7 @@ Ref<EditorExportPreset> EditorExportPlatform::create_preset() {
 		StringName option_name = E.option.name;
 		preset->properties[option_name] = E.option;
 		preset->values[option_name] = E.default_value;
+		preset->defaults[option_name] = E.default_value;
 		preset->update_visibility[option_name] = E.update_visibility;
 	}
 

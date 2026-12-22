@@ -101,10 +101,17 @@ String cache_directory(const String &p_name) {
 	return cache_root().path_join(archive().digest).path_join(p_name);
 }
 
-void erase(const String &p_directory) {
+bool erase(const String &p_directory) {
 	Ref<DirAccess> dir = DirAccess::open(p_directory);
-	if (dir.is_valid() && dir->erase_contents_recursive() == OK) {
-		DirAccess::remove_absolute(p_directory);
+	const bool empty = dir.is_valid() && dir->erase_contents_recursive() == OK;
+	dir.unref(); // Windows cannot remove a directory that is still open.
+	return empty && DirAccess::remove_absolute(p_directory) == OK;
+}
+
+// A virus scanner or an indexer can briefly hold new files on Windows.
+void erase_temporary(const String &p_directory) {
+	for (int i = 0; i < 40 && DirAccess::exists(p_directory) && !erase(p_directory); i++) {
+		OS::get_singleton()->delay_usec(50000);
 	}
 }
 
@@ -184,7 +191,7 @@ bool publish(const Dictionary &p_files, const String &p_directory) {
 		} else if (DirAccess::exists(p_directory)) {
 			const String damaged = staging + ".damaged";
 			if (DirAccess::rename_absolute(p_directory, damaged) == OK) {
-				erase(damaged);
+				erase_temporary(damaged);
 				continue;
 			}
 		}
@@ -192,9 +199,7 @@ bool publish(const Dictionary &p_files, const String &p_directory) {
 			OS::get_singleton()->delay_usec(50000);
 		}
 	}
-	if (DirAccess::exists(staging)) {
-		erase(staging);
-	}
+	erase_temporary(staging);
 	return published && verify(p_files, p_directory);
 }
 } // namespace
