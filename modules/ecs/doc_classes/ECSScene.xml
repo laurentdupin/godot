@@ -8,7 +8,7 @@
 		A script that cannot run in a batch runs normally. The [b]ECS[/b] tab of the debugger, or [method get_status], tells which scripts that are and why.
 		To convert a scene, change the type of its root from [Node3D] to [ECSScene].
 		[b]Note:[/b] Other scripts always see the current values of a node in a batch. A node gets its values back when something uses it, until its next step, so using very many nodes in every frame costs time.
-		[b]Note:[/b] Nodes in other thread groups, see [member Node.process_thread_group], can read nodes of a batch. The whole batch then gives its values back in every frame, before those groups run.
+		[b]Note:[/b] Nodes in other thread groups, see [member Node.process_thread_group], can read nodes of a batch. The whole batch then gives its values back in every frame, before those groups run. With many nodes, this costs more than the batch gains.
 		[b]Note:[/b] With the Mobile and Compatibility renderers, scripts run in batches too, but each mesh is drawn on its own.
 	</description>
 	<tutorials>

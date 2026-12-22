@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 17)
+# ECS scenes in Godot: draft plan (revision 18)
 
 Status: draft for review. A first version of the scene type exists (2.8). It runs on one thread: workers are not implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 17 follows a third review, which looked at threads, scripts that change, and what the tests prove (14.2). Revision 16 followed a second review, which looked for damage to ordinary projects (14.1). Revision 15 added the scene type, `ECSScene` (2.8). It is an ordinary `.tscn` file with that node as its root, so the separate `.ecscn` format is gone (6.1). Revision 14 added loops (2.7). Revision 13 added references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 18 follows a fourth review, about transforms in threads, objects that are recycled, and what tells a batch about changes (14.3). Revision 17 followed a third review, which looked at threads, scripts that change, and what the tests prove (14.2). Revision 16 followed a second review, which looked for damage to ordinary projects (14.1). Revision 15 added the scene type, `ECSScene` (2.8). It is an ordinary `.tscn` file with that node as its root, so the separate `.ecscn` format is gone (6.1). Revision 14 added loops (2.7). Revision 13 added references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -259,6 +259,7 @@ At 5,000 zombies, normal scripts took 12 to 18 ms from run to run. With 5,000 sm
 - Handing results to the engine then becomes the bottleneck: about 0.12 µs per separate render instance, on one thread.
 - HCSR costs follow the size of a document that changed, not the number of changes.
 - Splitting work costs in the order of 16 µs, so short work stays on one thread.
+- **Nodes in other threads cost a batch all that it gains** (14.3). They should read the columns directly, before batches themselves use several threads.
 
 ---
 
@@ -847,6 +848,59 @@ Known limit: a constant that a script takes from another script is read again wh
 The zombie game in batches takes 1.8 ms per frame for 5,000 and 10,000 zombies, 2.8 ms for 20,000 and 7.5 ms for 50,000. The last was 5.9 ms in 2.8. The new checks of debug builds may be the reason, but that was not measured.
 
 The last fix, for internal processing, came after the comparison of pages, tests and projects. It only changes code of `ECSScene`. The random scenes, the times and all ECS tests ran with it.
+
+### 14.3 Fourth review: transforms in threads, recycled objects and listeners
+
+It read the commits up to `0a9644ae7a`. All three defects were reproduced before anything was changed.
+
+| Finding | Outcome |
+|---|---|
+| The fix for the matrix that was rotated twice is still a data race | Correct, and fixed for all scenes. ThreadSanitizer found 36 races with the old code, although every value in the test was right. While thread groups run, each thread now computes a dirty transform for itself. At most one stores it, and nobody waits. A change that comes in the meantime is no longer lost. Outside of thread groups the code is as before this work. With the new code, no race in `Node3D` is left. One or two reports in the script VM of Godot remain, in code that this work does not touch |
+| An object that is removed and added again in an earlier process group gets an extra turn | Correct, fixed. Such an object now joins its batch in the next pass, as in a normal scene |
+| A script or setting below an object that listens for moves is not noticed | Correct, fixed: `script_changed` below an object, `set_notify_transform()`, `set_notify_local_transform()`, and a mesh that is told not to hear about moves. A script that comes later also does not hear about moves from before it came |
+| The concurrent matrix test only looks at the end result | Each thread now keeps all four values that it saw, with turns, uneven scales and parents. They must be right, and equal to the bit in every thread. Another thread changes its own nodes at the same time |
+| The rules for batches are spread over many functions | They are in `ecs_batch_rules.h` now, with a table of what tells a batch about each of them. In debug builds, a batch checks 16 of its objects in each step, and reports an error when something changed that nothing told about |
+
+That check found one more gap: a script below an object that is reloaded, and listens from then on. Fixed. The tests also missed errors that Godot reports in another way. They count them now.
+
+**What thread groups cost.** Before nodes in other threads run, a batch gives all values back, because they may read them. `vm_tests/thread_cost.gd` measures this. Milliseconds per frame in a debug build, script and transforms only, without drawing. With 50,000 objects the times vary much, so both runs are given:
+
+| Other thread groups | 10,000 normal | 10,000 batch | 50,000 normal | 50,000 batch |
+|---|---|---|---|---|
+| none | 3.2 | **0.13** | 43, 52 | **0.6** |
+| one worker, reads nothing | 3.4 | 3.3 | 33, 54 | 63, 36 |
+| one worker, reads 1 object | 4.2 | 3.4 | 38, 41 | 70, 34 |
+| one worker, reads all | 6.4 | 5.6 | 52, 60 | 118, 52 |
+| two workers, orders 1 and 2 | 3.5 | 3.5 | 39, 35 | 66, 45 |
+| two workers, orders -1 and 1 | 3.6 | 3.6 | 35, 38 | 63, 40 |
+| one worker in the physics step | 3.5 | 3.3 | 41, 39 | 55, 38 |
+| physics and ordinary, read nothing | 3.4 | 3.3 | 38, 34 | 62, 39 |
+
+In every row but the first, all objects are given back and taken again once per frame. Of the time, 1.1 ms (10,000) or 16 to 31 ms (50,000) is giving, and 2.0 ms or 16 to 37 ms is taking.
+
+A single worker that reads nothing is enough. All objects get their values back in each frame (`given_to_threads`), and the batch takes them all again (`used_outside`). More workers, or another order, change little, because the values are only given back once per step. So an `ECSScene` with many objects and any other thread group is no faster than a normal scene, and can be slower. The results are right, so this can stay until threads can read the columns directly.
+
+**50,000 zombies, 5.9 or 7.5 ms.** Measured with the version that gave 5.9 ms (`ff077f0ffa`) and the current one, in turn, ten runs each. The current debug build has eight. Medians in ms per frame:
+
+| | `ff077f0ffa` | now |
+|---|---|---|
+| Debug build | 6.27 | 7.33 |
+| Release build | 5.89 | 6.23 |
+| Release, script only | 3.04 | 3.22 |
+| Release, the C version, as a control | 2.27 | 2.25 |
+
+- The slowdown is mostly in debug builds. It comes from the check that looks at each node a batch skips (14.2). A build without that check takes 6.0 ms. The check stays, because it found real defects. Release builds do not have it.
+- Release builds are about 0.3 ms (6%) slower, of which 0.2 ms is in the script part. The runs overlap (5.4 to 6.9 and 5.6 to 6.6 ms). The cause was not looked for.
+- With 10,000 zombies there is no difference in either build.
+- **Not new, and not fixed:** starting 50,000 zombies freezes the game once, for about 4 seconds. A normal scene does that too (3.4 s), and the batch adds about 0.7 s. The C version, without nodes, takes 0.1 s. With 10,000 it is 0.4 s, and 0.6 s in a batch.
+
+**Ordinary projects, before and after.** Compared with the engine from before this work (`258e83e743`):
+
+- 36 random scenes: every call is the same, with and without an `ECSScene`.
+- 137 HCSR pages: identical, byte for byte.
+- 148 tests of DeepDesktop and 99 unit tests of ExtractAndTranslate: the same results, except for one test of audio capture. Alone, it fails now and then in both engines (2 of 6 runs in the old one, 1 of 6 in the new).
+- 116 HCSR tests on each of three drivers, and 84 tests with a window of both projects: the same results, but many fail in both engines, so those prove little. The same-frame test passes on OpenGL, Vulkan and D3D12. Three tests differed at first, and were repeated alone. `hcsr_hidden_output_low_processor_smoke` on D3D12 failed in 2 of 20 more runs of the old engine and in none of 20 of the new, after 2 of 5 of the new before that. `gpu_html_overlay_smoke` failed once in each engine. `rendering_screen_composition_smoke` on Vulkan failed once in the old engine and never in the new.
+- Time: nine runs of the new engine and eighteen of the old, in turn. The new engine is between 0.2% faster and 3.3% slower. The two halves of the old runs differ by up to 2.3%, but in several rows by less than 1%. So a cost of about 2% is likely real. The 14.2 measurement did not show it. A `Node3D` takes 24 bytes more (2%).
 
 ## 15. Decision for the owner
 
