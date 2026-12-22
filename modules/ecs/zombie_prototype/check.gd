@@ -6,6 +6,7 @@ const NORMAL := 0
 const BATCH := 1
 const PACKED := 2
 const LOOPS := {
+	"the sign of zero": "position.x = 0.0 * -1.0; for (int i : range(2)) { position.z *= -1.0; }",
 	"for": "for (int i = 0; i < number; i++) { a += i * 2; }",
 	"for, declared outside": "int i = 2; for (i = 5; i > number - 4; i--) { a += i; } a += i * 100;",
 	"for without a condition": "for (int i = 0; ; i += 3) { if (i > number * 2) { break; } a += i; }",
@@ -327,9 +328,10 @@ func semantics() -> void:
 	print("semantics: %d failed" % failed)
 
 func result(title: String, a: Array, b: Array) -> void:
-	if str(a[0]) != str(b[0]): failed += 1
-	print("%s  %s%s" % ["same " if str(a[0]) == str(b[0]) else "WRONG", title, b[1]])
-	if str(a[0]) != str(b[0]): print("   normal %s\n   batch  %s" % [a[0], b[0]])
+	var same := str(a[0]) == str(b[0]) and var_to_bytes(a[0]) == var_to_bytes(b[0])
+	if not same: failed += 1
+	print("%s  %s%s" % ["same " if same else "WRONG", title, b[1]])
+	if not same: print("   normal %s\n   batch  %s" % [a[0], b[0]])
 
 var other: Node
 var sizes := [3, 300]
@@ -468,6 +470,7 @@ func outside() -> void:
 		"a stored function": func(o): return o.stored.call(),
 		"a signal": func(o): o.pinged.emit(4.0); return o.value,
 		"a native binding": func(o): return Callable(o, "get_position").call(),
+		"the sign of zero": func(o): o.position.x = 0.0; o.speed = -0.0; o.shared.unused = 0,
 		"the shared object keeps it": func(o): o.shared.unused = int(o.position.x); return o.shared.unused,
 	}
 	# These end the batch, but not the right result.

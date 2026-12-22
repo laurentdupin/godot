@@ -531,7 +531,10 @@ void ECSScriptBatch::_hand_over(int p_row) {
 		}
 		const Variant value = _read_row(code.columns, variable.type, variable.columns, p_row);
 		if (variable.member < 0) {
-			if (node->get(variable.name) != value) {
+			// Compares the bits, because 0.0 and -0.0 are equal but not the same.
+			const Vector3 current = node->get(variable.name);
+			const Vector3 next = value;
+			if (memcmp(&current, &next, sizeof(Vector3)) != 0) {
 				node->set(variable.name, value);
 			}
 		} else if (same_script) {
