@@ -52,17 +52,18 @@ of the original eight-point review.
 | Windows x86_64 player, debug and release | Yes | Export, start from another directory, D3D12 and Vulkan first frame, 137 reference images. The images predate the export checks, which did not change the player's code. |
 | Packed editor, cache, signing layout | Yes | Eight exports at once, repair of a damaged cache, removal of old caches. Synthetic certificate table only. A real certificate has not been tried. |
 | Precision, ABI and configuration checks | Yes | A missing architecture and a missing ABI. Double precision was not built. |
-| Runtime list in the export dialog | Yes | Built in, missing and overridden runtimes |
+| Runtime list in the export dialog | Yes | Built in and missing runtimes |
+| No custom or installed templates | Yes | Old template settings are ignored, a platform that is not built in reports what the editor contains, and a plugin can cancel an export before anything is written (`--only errors`). |
 | Export profiles: shared settings, differences per platform, Build Selected | Yes | The export window of a development build, with a copy of the DeepDesktop presets: values unchanged after migration, differences, one version in each platform's format, several profiles. In the finished editor, `test_portable_editor.py --only export_window` shares and overrides settings, duplicates, deletes and renames profiles, builds a checked Windows preset from the window and exports it by name. DeepDesktop's Windows export has the same files and an identical PCK as before. Windows and Linux were also built together with one click. |
 | Android ARM64 engine | Yes | NDK 29, 16 KB pages, no HCSR symbols exposed. ARMv7 was not rebuilt. |
 | Android APK, Gradle and OpenXR exports | Yes | Signatures and contents. Debug and release APKs ran in an x86_64 emulator that translates ARM64. An HCSR page rendered and changed there. |
 | Quest hardware | Yes | Debug and release Gradle exports of a generic OpenXR project with the Meta vendor extension ran on a Quest 3S. The session reached focus at 72 Hz, and 90 of 90 HCSR changes were drawn in the same frame. Passthrough, controllers and hands were not exercised. |
 | Linux x86_64, static and dynamic HCSR | Yes | Exported from Linux and Windows, ran in WSL. Both linkages rendered identical images with Vulkan and with OpenGL. |
 | macOS universal bundle | Yes | Merge logic only, with synthetic files. Needs a Mac. |
-| ExtractAndTranslate on Windows | Yes | Exported and packaged. Its Windows template scripts are gone. macOS keeps its own profile. |
+| ExtractAndTranslate on Windows | Yes | Exported and packaged. Its Windows template scripts are gone. macOS exports need a built-in runtime, which has to be built on a Mac. |
 | DeepDesktop on Windows | Yes | Exported and packaged. Its Windows template scripts are gone. |
 | DeepDesktop on Quest | Yes | The full application, with its rebuilt InferBridge components, exported as a debug APK and ran in VR on a Quest 3S for an hour at 72 fps with no stale frames, idle in its menu. Its HCSR menu loaded and InferBridge found its bundled model. In a short session the right controller was detected as a Touch controller and used to operate the menu, and ZipDepth computed one frame on the GPU. Continuous depth is not verified: the model installation reported an error because its warm-up looks for the library outside the APK, and the app never recorded that frame as finished, so it sent no other. The first is an older InferBridge bug; the cause of the second was not found. Both are left alone at the owner's request. A release-signed export is not verified. |
-| DeepDesktop on Linux and macOS | No | Still uses its own templates. Linux releases need the Steam Runtime container. |
+| DeepDesktop on Linux and macOS | No | Its own template scripts no longer have any effect on exports. Linux releases need a runtime built for the Steam Runtime (Sniper, glibc 2.31). The one built on Ubuntu 22.04 needs glibc 2.35. |
 | Steam | Wrapping | Not launched through the Steam client. |
 
 ### Platform decisions
