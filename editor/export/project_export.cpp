@@ -234,6 +234,12 @@ void ProjectExportDialog::popup_export() {
 
 	// Restore valid window bounds or pop up at default size.
 	Rect2 saved_size = EditorSettings::get_singleton()->get_project_metadata("dialog_bounds", "export", Rect2());
+	if (!is_embedded() && saved_size != Rect2()) {
+		const Size2 screen = DisplayServer::get_singleton()->screen_get_usable_rect(DisplayServer::get_singleton()->get_screen_from_rect(saved_size)).size;
+		if (saved_size.size.width > screen.width || saved_size.size.height > screen.height) {
+			saved_size = Rect2(); // It would not fit on the screen.
+		}
+	}
 	if (saved_size != Rect2()) {
 		popup(saved_size);
 	} else {
@@ -2338,6 +2344,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	steps_plugins->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	steps_plugins->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	steps_plugins->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	steps_plugins->set_custom_minimum_size(Size2(300 * EDSCALE, 0));
 	steps_tab->add_child(steps_plugins);
 	sections->add_child(steps_tab);
 
@@ -2404,6 +2411,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	runtime_info = memnew(Label);
 	runtime_info->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	runtime_info->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	runtime_info->set_custom_minimum_size(Size2(600 * EDSCALE, 0)); // It is first shown before it has a width, see `build_status`.
 	main_vb->add_child(runtime_info);
 	runtime_info->hide();
 
