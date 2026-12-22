@@ -39,7 +39,12 @@
 static constexpr int FRAMES_BETWEEN_LOOKS = 120;
 
 String ECSScene::_get_failure_key(const Key &p_key) {
-	return itos(p_key.script->get_instance_id()) + ":" + itos(p_key.parent->get_instance_id());
+	return itos(p_key.script->get_instance_id()) + ":" + itos(p_key.parent);
+}
+
+String ECSScene::_get_parent_path(const Key &p_key) const {
+	const Node *parent = ObjectDB::get_instance<Node>(p_key.parent);
+	return parent && parent->is_inside_tree() ? String(get_path_to(parent)) : String();
 }
 
 // A scene inside of this one takes care of its own nodes.
@@ -73,7 +78,7 @@ void ECSScene::_add_failure(const Key &p_key, const String &p_reason, bool p_ran
 
 void ECSScene::_add_normal(const Key &p_key, int p_count, const String &p_reason) {
 	const String script = p_key.script.is_valid() ? p_key.script->get_path() : String();
-	const String parent = String(get_path_to(p_key.parent));
+	const String parent = _get_parent_path(p_key);
 	for (Normal &other : normal) {
 		if (other.script == script && other.parent == parent && other.reason == p_reason) {
 			other.count += p_count;
@@ -220,7 +225,7 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 			}
 		}
 		Key key;
-		key.parent = node->get_parent();
+		key.parent = last_parent->get_instance_id();
 		key.script = node->get_script();
 		key.priority = node->get_process_priority();
 		key.process_mode = node->get_process_mode();
@@ -333,7 +338,6 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 		}
 		Group group;
 		group.key = run.key;
-		group.parent_id = run.key.parent->get_instance_id();
 		group.claimed = true;
 		group.batch.instantiate();
 		group.batch->set_merge_smallest(merge);
@@ -440,10 +444,9 @@ void ECSScene::_notification(int p_what) {
 TypedArray<Dictionary> ECSScene::get_status() const {
 	TypedArray<Dictionary> result;
 	for (const Group &group : groups) {
-		const Node *parent = ObjectDB::get_instance<Node>(group.parent_id);
 		Dictionary entry;
 		entry["script"] = group.key.script->get_path();
-		entry["parent"] = parent && parent->is_inside_tree() ? String(get_path_to(parent)) : String();
+		entry["parent"] = _get_parent_path(group.key);
 		entry["count"] = group.batch->get_count();
 		entry["batch"] = group.batch->is_active();
 		entry["reason"] = group.batch->get_failure();
@@ -482,11 +485,12 @@ void ECSScene::_send_status() {
 				continue;
 			}
 			const Ref<Script> script = node->get_script();
-			if (count > 0 && (key.parent != node->get_parent() || key.script != script)) {
+			const ObjectID parent = node->get_parent()->get_instance_id();
+			if (count > 0 && (key.parent != parent || key.script != script)) {
 				_add_normal(key, count, "Batching is switched off for this scene.");
 				count = 0;
 			}
-			key.parent = node->get_parent();
+			key.parent = parent;
 			key.script = script;
 			count++;
 		}

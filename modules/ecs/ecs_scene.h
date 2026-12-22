@@ -50,7 +50,7 @@ class ECSScene : public Node3D {
 
 	// Neighbours in the order of processing with the same key can share a batch.
 	struct Key {
-		Node *parent = nullptr;
+		ObjectID parent; // A batch can end after its parent did.
 		Ref<Script> script;
 		int priority = 0;
 		int process_mode = 0;
@@ -61,7 +61,6 @@ class ECSScene : public Node3D {
 	};
 	struct Group {
 		Key key;
-		ObjectID parent_id; // The pointer in the key may be old.
 		Ref<ECSScriptBatch> batch;
 		bool claimed = false;
 	};
@@ -105,6 +104,7 @@ class ECSScene : public Node3D {
 	bool in_tree = false;
 
 	static String _get_failure_key(const Key &p_key);
+	String _get_parent_path(const Key &p_key) const;
 	bool _is_mine(const Node *p_node) const;
 	bool _owns(const Node *p_node) const;
 	void _before_process(const Vector<Node *> &p_nodes);
