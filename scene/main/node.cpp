@@ -563,7 +563,6 @@ void Node::_move_child(Node *p_child, int p_index, bool p_ignore_end) {
 
 	if (data.tree) {
 		data.tree->tree_changed();
-		data.tree->_child_moved();
 	}
 
 	data.blocked++;
@@ -576,6 +575,10 @@ void Node::_move_child(Node *p_child, int p_index, bool p_ignore_end) {
 		} else {
 			data.children_cache[i]->data.index = i;
 		}
+	}
+	// Scripts that heard about the change may have taken this node out of the tree.
+	if (data.tree) {
+		data.tree->_child_moved();
 	}
 	// notification second
 	move_child_notify(p_child);
@@ -712,13 +715,14 @@ void Node::set_process_mode(ProcessMode p_mode) {
 		enabled_notification = NOTIFICATION_ENABLED;
 	}
 
-	_propagate_process_owner(data.process_owner, pause_notification, enabled_notification);
+	// Before the notifications, because scripts may take this node out of the tree.
 	data.tree->_process_node_changed(this);
+	_propagate_process_owner(data.process_owner, pause_notification, enabled_notification);
 
 #ifdef TOOLS_ENABLED
 	// This is required for the editor to update the visibility of disabled nodes
 	// It's very expensive during runtime to change, so editor-only
-	if (Engine::get_singleton()->is_editor_hint()) {
+	if (data.tree && Engine::get_singleton()->is_editor_hint()) {
 		data.tree->emit_signal(SNAME("tree_process_mode_changed"));
 	}
 
