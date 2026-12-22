@@ -31,6 +31,7 @@
 #include "scene_create_dialog.h"
 
 #include "core/io/dir_access.h"
+#include "core/object/class_db.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
 #include "editor/editor_node.h"
@@ -54,6 +55,9 @@ void SceneCreateDialog::_notification(int p_what) {
 			select_node_button->set_button_icon(get_editor_theme_icon(SNAME("ClassList")));
 			node_type_2d->set_button_icon(get_editor_theme_icon(SNAME("Node2D")));
 			node_type_3d->set_button_icon(get_editor_theme_icon(SNAME("Node3D")));
+			if (node_type_ecs) {
+				node_type_ecs->set_button_icon(get_editor_theme_icon(SNAME("ECSScene")));
+			}
 			node_type_gui->set_button_icon(get_editor_theme_icon(SNAME("Control")));
 			node_type_other->add_theme_icon_override(SNAME("icon"), get_editor_theme_icon(SNAME("Node")));
 		} break;
@@ -175,6 +179,9 @@ Node *SceneCreateDialog::create_scene_root() {
 		case ROOT_3D_SCENE:
 			root = memnew(Node3D);
 			break;
+		case ROOT_ECS_SCENE:
+			root = Object::cast_to<Node>(ClassDB::instantiate(SNAME("ECSScene")));
+			break;
 		case ROOT_USER_INTERFACE: {
 			Control *gui_ctl = memnew(Control);
 			// Making the root control full rect by default is more useful for resizable UIs.
@@ -229,6 +236,16 @@ SceneCreateDialog::SceneCreateDialog() {
 		node_type_3d->set_theme_type_variation("CheckBoxNoIconTint");
 		node_type_3d->set_button_group(node_type_group);
 		node_type_3d->set_meta(type_meta, ROOT_3D_SCENE);
+
+		// From an optional module.
+		if (ClassDB::class_exists(SNAME("ECSScene"))) {
+			node_type_ecs = memnew(CheckBox);
+			vb->add_child(node_type_ecs);
+			node_type_ecs->set_text(TTR("ECS Scene"));
+			node_type_ecs->set_theme_type_variation("CheckBoxNoIconTint");
+			node_type_ecs->set_button_group(node_type_group);
+			node_type_ecs->set_meta(type_meta, ROOT_ECS_SCENE);
+		}
 
 		node_type_gui = memnew(CheckBox);
 		vb->add_child(node_type_gui);

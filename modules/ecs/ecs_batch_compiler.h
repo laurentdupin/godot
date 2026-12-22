@@ -58,9 +58,12 @@ struct ECSBatchCode {
 	LocalVector<ECSBatchVariable> variables;
 	LocalVector<int> self_references; // Script variables that hold the same object in the whole batch.
 	LocalVector<ECSReference> references;
+	int free_column = -1; // Set for the objects that called `queue_free()` in this step.
 	ECSProgram program;
 
 	int find_variable(const StringName &p_name) const;
+	// Everything outside of the batch that the code uses.
+	void get_shared_objects(HashSet<ObjectID> &r_ids) const;
 };
 
 // Compiles one function of a script for all objects of a batch. It uses the

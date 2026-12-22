@@ -1587,6 +1587,7 @@ void SceneTreeDock::_tool_selected(int p_tool, bool p_confirm_override) {
 		} break;
 		case TOOL_CREATE_2D_SCENE:
 		case TOOL_CREATE_3D_SCENE:
+		case TOOL_CREATE_ECS_SCENE:
 		case TOOL_CREATE_USER_INTERFACE:
 		case TOOL_CREATE_FAVORITE: {
 			Node *new_node = nullptr;
@@ -1617,6 +1618,9 @@ void SceneTreeDock::_tool_selected(int p_tool, bool p_confirm_override) {
 						break;
 					case TOOL_CREATE_3D_SCENE:
 						new_node = memnew(Node3D);
+						break;
+					case TOOL_CREATE_ECS_SCENE:
+						new_node = Object::cast_to<Node>(ClassDB::instantiate(SNAME("ECSScene")));
 						break;
 					case TOOL_CREATE_USER_INTERFACE: {
 						Control *node = memnew(Control);
@@ -1756,6 +1760,16 @@ void SceneTreeDock::_notification(int p_what) {
 			button_3d->set_button_icon(get_editor_theme_icon(SNAME("Node3D")));
 			button_3d->connect(SceneStringName(pressed), callable_mp(this, &SceneTreeDock::_tool_selected).bind(TOOL_CREATE_3D_SCENE, false));
 
+			// From an optional module.
+			if (ClassDB::class_exists(SNAME("ECSScene"))) {
+				button_ecs = memnew(Button);
+				beginner_node_shortcuts->add_child(button_ecs);
+				button_ecs->set_text(TTRC("ECS Scene"));
+				button_ecs->set_tooltip_text(TTRC("Works like a 3D scene, but runs the scripts of many equal nodes at once."));
+				button_ecs->set_button_icon(get_editor_theme_icon(SNAME("ECSScene")));
+				button_ecs->connect(SceneStringName(pressed), callable_mp(this, &SceneTreeDock::_tool_selected).bind(TOOL_CREATE_ECS_SCENE, false));
+			}
+
 			button_ui = memnew(Button);
 			beginner_node_shortcuts->add_child(button_ui);
 			button_ui->set_text(TTRC("User Interface"));
@@ -1820,6 +1834,9 @@ void SceneTreeDock::_notification(int p_what) {
 			}
 			if (button_3d) {
 				button_3d->set_button_icon(get_editor_theme_icon(SNAME("Node3D")));
+			}
+			if (button_ecs) {
+				button_ecs->set_button_icon(get_editor_theme_icon(SNAME("ECSScene")));
 			}
 			if (button_ui) {
 				button_ui->set_button_icon(get_editor_theme_icon(SNAME("Control")));
@@ -5030,12 +5047,18 @@ void SceneTreeDock::_feature_profile_changed() {
 		bool profile_allow_3d = !profile->is_feature_disabled(EditorFeatureProfile::FEATURE_3D);
 
 		button_3d->set_visible(profile_allow_3d);
+		if (button_ecs) {
+			button_ecs->set_visible(profile_allow_3d);
+		}
 		button_add->set_visible(profile_allow_editing);
 		button_instance->set_visible(profile_allow_editing);
 		scene_tree->set_can_rename(profile_allow_editing);
 
 	} else {
 		button_3d->set_visible(true);
+		if (button_ecs) {
+			button_ecs->set_visible(true);
+		}
 		button_add->set_visible(true);
 		button_instance->set_visible(true);
 		scene_tree->set_can_rename(true);

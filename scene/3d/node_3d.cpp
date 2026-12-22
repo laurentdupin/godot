@@ -765,7 +765,7 @@ Node3D::RotationEditMode Node3D::get_rotation_edit_mode() const {
 
 void Node3D::set_rotation_order(EulerOrder p_order) {
 	ERR_THREAD_GUARD;
-	data.external.stop();
+	data.external.changed();
 	if (data.euler_rotation_order == p_order) {
 		return;
 	}
@@ -1052,7 +1052,7 @@ void Node3D::reparent(RequiredParam<Node> p_parent, bool p_keep_global_transform
 
 void Node3D::set_disable_scale(bool p_enabled) {
 	ERR_THREAD_GUARD;
-	data.external.stop();
+	data.external.changed();
 	data.disable_scale = p_enabled;
 }
 
@@ -1063,7 +1063,7 @@ bool Node3D::is_scale_disabled() const {
 
 void Node3D::set_as_top_level(bool p_enabled) {
 	ERR_THREAD_GUARD;
-	data.external.stop();
+	data.external.changed();
 	if (data.top_level == p_enabled) {
 		return;
 	}
@@ -1080,7 +1080,7 @@ void Node3D::set_as_top_level(bool p_enabled) {
 
 void Node3D::set_as_top_level_keep_local(bool p_enabled) {
 	ERR_THREAD_GUARD;
-	data.external.stop();
+	data.external.changed();
 	if (data.top_level == p_enabled) {
 		return;
 	}

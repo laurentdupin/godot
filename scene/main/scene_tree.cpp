@@ -1190,6 +1190,14 @@ bool SceneTree::is_suspended() const {
 	return suspended;
 }
 
+const Vector<Node *> &SceneTree::get_process_nodes() {
+	if (default_process_group.node_order_dirty) {
+		default_process_group.nodes.sort_custom<Node::ComparatorWithPriority>();
+		default_process_group.node_order_dirty = false;
+	}
+	return default_process_group.nodes;
+}
+
 void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 	// When reading this function, keep in mind that this code must work in a way where
 	// if any node is removed, this needs to continue working.
@@ -1210,6 +1218,11 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 		if (p_group->node_order_dirty) {
 			nodes.sort_custom<Node::ComparatorWithPriority>();
 			p_group->node_order_dirty = false;
+		}
+		if (p_group == &default_process_group) {
+			for (NodeProcessBatcher *batcher : process_batchers) {
+				batcher->before_process(nodes);
+			}
 		}
 	}
 
@@ -1243,7 +1256,14 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 				n->notification(Node::NOTIFICATION_INTERNAL_PROCESS);
 			}
 			if (n->is_processing()) {
-				n->notification(Node::NOTIFICATION_PROCESS);
+				NodeProcessBatch *batch = n->get_process_batch();
+				uint32_t count = 0;
+				Node *last = nullptr;
+				if (likely(!batch) || !batch->process_node(n, process_last_pass, count, last)) {
+					n->notification(Node::NOTIFICATION_PROCESS);
+				} else if (count > 1 && i + count <= node_count && nodes_ptr[i + count - 1] == last) {
+					i += count - 1;
+				}
 			}
 		}
 	}
@@ -1418,6 +1438,7 @@ void SceneTree::_remove_node_from_process_group(Node *p_node, Node *p_owner) {
 	ProcessGroup *pg = p_owner ? (ProcessGroup *)p_owner->data.process_group : &default_process_group;
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
+		process_nodes_version++;
 		bool found = pg->nodes.erase(p_node);
 		ERR_FAIL_COND(!found);
 	}
@@ -1433,6 +1454,7 @@ void SceneTree::_add_node_to_process_group(Node *p_node, Node *p_owner) {
 	ProcessGroup *pg = p_owner ? (ProcessGroup *)p_owner->data.process_group : &default_process_group;
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
+		process_nodes_version++;
 		pg->nodes.push_back(p_node);
 		pg->node_order_dirty = true;
 	}

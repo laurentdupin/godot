@@ -30,14 +30,24 @@
 
 #include "register_types.h"
 
-#include "ecs_script_batch.h"
+#include "ecs_scene.h"
+
+#ifdef TOOLS_ENABLED
+#include "editor/ecs_debugger_plugin.h"
+#endif
 
 #include "core/object/class_db.h"
 
 void initialize_ecs_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		GDREGISTER_CLASS(ECSScriptBatch);
+		GDREGISTER_INTERNAL_CLASS(ECSScriptBatch);
+		GDREGISTER_CLASS(ECSScene);
 	}
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		EditorPlugins::add_by_type<ECSEditorPlugin>();
+	}
+#endif
 }
 
 void uninitialize_ecs_module(ModuleInitializationLevel p_level) {

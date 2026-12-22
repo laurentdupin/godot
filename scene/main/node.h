@@ -51,6 +51,18 @@ struct SceneTreeGroup;
 SAFE_FLAG_TYPE_PUN_GUARANTEES
 SAFE_NUMERIC_TYPE_PUN_GUARANTEES(uint32_t)
 
+// Runs `_process()` of many nodes at once, when the first of them has its turn.
+class NodeProcessBatch {
+public:
+	// Returns false if this node must be processed normally. `p_pass` tells one
+	// round of processing from the next. After running the whole batch, it may set
+	// how many nodes that were, and the last one, so that they can be skipped.
+	virtual bool process_node(Node *p_node, uint64_t p_pass, uint32_t &r_count, Node *&r_last) = 0;
+
+protected:
+	~NodeProcessBatch() {}
+};
+
 class Node : public Object {
 	GDCLASS(Node, Object);
 
@@ -234,6 +246,8 @@ private:
 		int process_thread_group_order = 0;
 		BitField<ProcessThreadMessages> process_thread_messages = {};
 		void *process_group = nullptr; // to avoid cyclic dependency
+		NodeProcessBatch *process_batch = nullptr;
+		int process_batch_id = -1; // Only has a meaning for the batch.
 
 		int multiplayer_authority = 1; // Server by default.
 		Variant rpc_config;
@@ -658,6 +672,12 @@ public:
 	bool is_physics_processing() const;
 
 	void set_process(bool p_process);
+	void set_process_batch(NodeProcessBatch *p_batch, int p_id = -1) {
+		data.process_batch = p_batch;
+		data.process_batch_id = p_id;
+	}
+	NodeProcessBatch *get_process_batch() const { return data.process_batch; }
+	int get_process_batch_id() const { return data.process_batch_id; }
 	double get_process_delta_time() const;
 	bool is_processing() const;
 

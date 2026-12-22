@@ -89,6 +89,15 @@ struct SceneTreeGroup {
 	bool changed = false;
 };
 
+// Sees the nodes of the main group in their order, just before they are processed.
+class NodeProcessBatcher {
+public:
+	virtual void before_process(const Vector<Node *> &p_nodes) = 0;
+
+protected:
+	~NodeProcessBatcher() {}
+};
+
 class SceneTree : public MainLoop {
 	_THREAD_SAFE_CLASS_
 
@@ -121,6 +130,8 @@ private:
 	bool process_groups_dirty = true;
 	LocalVector<ProcessGroup *> local_process_group_cache; // Used when processing to group what needs to
 	uint64_t process_last_pass = 1;
+	uint64_t process_nodes_version = 0; // Changes with the nodes that are processed, or their order.
+	LocalVector<NodeProcessBatcher *> process_batchers;
 
 	ProcessGroup default_process_group;
 
@@ -338,6 +349,11 @@ public:
 	}
 
 	void flush_transform_notifications();
+
+	void add_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.push_back(p_batcher); }
+	void remove_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.erase(p_batcher); }
+	const Vector<Node *> &get_process_nodes(); // The main group, in the order of `_process()`.
+	uint64_t get_process_nodes_version() const { return process_nodes_version; }
 
 	bool is_accessibility_enabled() const;
 	bool is_accessibility_supported() const;

@@ -1,0 +1,378 @@
+/**************************************************************************/
+/*  ecs_scene.cpp                                                         */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "ecs_scene.h"
+
+#include "core/config/engine.h"
+#include "core/debugger/engine_debugger.h"
+#include "core/object/class_db.h"
+#include "core/os/os.h"
+
+// Looks for nodes that can now be in a batch, although nothing told so.
+static constexpr int FRAMES_BETWEEN_LOOKS = 120;
+
+String ECSScene::_get_failure_key(const Key &p_key) {
+	return itos(p_key.script->get_instance_id()) + ":" + itos(p_key.parent->get_instance_id());
+}
+
+// A scene inside of this one takes care of its own nodes.
+bool ECSScene::_is_mine(const Node *p_node) const {
+	for (const Node *node = p_node->get_parent(); node; node = node->get_parent()) {
+		if (const ECSScene *scene = Object::cast_to<ECSScene>(node)) {
+			return scene == this;
+		}
+	}
+	return false;
+}
+
+bool ECSScene::_owns(const Node *p_node) const {
+	if (!p_node->get_process_batch()) {
+		return false;
+	}
+	for (const Group &group : groups) {
+		if (group.batch->has(p_node)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void ECSScene::_add_failure(const Key &p_key, const String &p_reason, bool p_ran_well) {
+	Failure &failure = failures[_get_failure_key(p_key)];
+	failure.wait = p_ran_well ? 1 : failure.wait * 2;
+	failure.next_try = frame + failure.wait;
+	failure.reason = p_reason;
+}
+
+void ECSScene::_add_normal(const Key &p_key, int p_count, const String &p_reason) {
+	const String script = p_key.script.is_valid() ? p_key.script->get_path() : String();
+	const String parent = String(get_path_to(p_key.parent));
+	for (Normal &other : normal) {
+		if (other.script == script && other.parent == parent && other.reason == p_reason) {
+			other.count += p_count;
+			return;
+		}
+	}
+	normal.push_back({ script, parent, p_reason, p_count });
+}
+
+void ECSScene::_before_process(const Vector<Node *> &p_nodes) {
+	if (!batching) {
+		return;
+	}
+	frame++;
+	bool look = nodes_version != get_tree()->get_process_nodes_version() || frame >= next_look;
+	for (const Group &group : groups) {
+		look = look || group.batch->needs_update();
+	}
+	if (look) {
+		_regroup(p_nodes);
+	}
+	if (EngineDebugger::is_active()) {
+		_send_status();
+	}
+}
+
+void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
+	nodes_version = get_tree()->get_process_nodes_version();
+	next_look = UINT64_MAX;
+	normal.clear();
+
+	for (Group &group : groups) {
+		group.claimed = false;
+		if (!group.batch->is_active()) {
+			_add_failure(group.key, group.batch->get_failure(), group.batch->get_steps() > 600);
+		}
+	}
+
+	// Find the neighbours that can share a batch.
+	LocalVector<Run> runs;
+	bool open = false; // Whether the next node can still join the last run.
+	const Node *last_parent = nullptr;
+	bool last_is_mine = false;
+	for (Node *node : p_nodes) {
+		if (node->get_parent() != last_parent) {
+			last_parent = node->get_parent();
+			last_is_mine = _is_mine(node);
+		}
+		if (!last_is_mine) {
+			open = false;
+			continue;
+		}
+		Key key;
+		key.parent = node->get_parent();
+		key.script = node->get_script();
+		key.priority = node->get_process_priority();
+		key.process_mode = node->get_process_mode();
+		Node3D *object = Object::cast_to<Node3D>(node);
+		if (object) {
+			key.rotation_order = (int)object->get_rotation_order();
+		}
+		if (!node->is_processing() || !node->can_process()) {
+			open = open && !node->is_processing_internal();
+			continue;
+		}
+		if (!_owns(node)) {
+			const String reason = !object ? String("Only Node3D and what builds on it can be in a batch.") : ECSScriptBatch::check_object(object);
+			if (!reason.is_empty()) {
+				_add_normal(key, 1, reason);
+				open = false;
+				next_look = frame + FRAMES_BETWEEN_LOOKS;
+				continue;
+			}
+		}
+		if (!open || !(runs[runs.size() - 1].key == key)) {
+			Run run;
+			run.key = key;
+			runs.push_back(run);
+			open = true;
+		}
+		runs[runs.size() - 1].nodes.push_back(object);
+	}
+
+	// Which batch goes on with which nodes.
+	for (Run &run : runs) {
+		for (uint32_t i = 0; i < groups.size() && run.group < 0; i++) {
+			Group &group = groups[i];
+			// Half of the minimum, so that a batch does not start and stop all the time.
+			if (group.claimed || !group.batch->is_active() || !(group.key == run.key) || (int)run.nodes.size() < MAX(1, minimum / 2)) {
+				continue;
+			}
+			for (const Node3D *node : run.nodes) {
+				if (group.batch->has(node)) {
+					run.group = i;
+					group.claimed = true;
+					break;
+				}
+			}
+		}
+	}
+	for (Group &group : groups) {
+		if (!group.claimed) {
+			group.batch->release();
+		}
+	}
+	for (const Run &run : runs) {
+		for (Node3D *node : run.nodes) {
+			if (node->get_process_batch() && (run.group < 0 || !groups[run.group].batch->has(node))) {
+				for (Group &group : groups) {
+					if (group.batch->has(node)) {
+						group.batch->leave(node);
+					}
+				}
+			}
+		}
+	}
+
+	HashMap<String, int> amounts; // Of nodes with the same script, in all runs.
+	for (const Run &run : runs) {
+		amounts[_get_failure_key(run.key)] += run.nodes.size();
+	}
+	for (Run &run : runs) {
+		const String failure_key = _get_failure_key(run.key);
+		if (run.group >= 0) {
+			ECSScriptBatch &batch = **groups[run.group].batch;
+			if (!batch.update(run.nodes)) {
+				_add_failure(run.key, batch.get_failure(), batch.get_steps() > 600);
+				groups[run.group].claimed = false;
+				_add_normal(run.key, run.nodes.size(), batch.get_failure());
+				next_look = MIN(next_look, failures[failure_key].next_try);
+			}
+			continue;
+		}
+		if ((int)run.nodes.size() < minimum) {
+			const bool split = amounts[failure_key] >= minimum;
+			_add_normal(run.key, run.nodes.size(), split ? String("Other nodes run in between them.") : vformat("Fewer than %d neighbours with this script.", minimum));
+			continue;
+		}
+		const Failure *failure = failures.getptr(failure_key);
+		if (failure && frame < failure->next_try) {
+			_add_normal(run.key, run.nodes.size(), failure->reason);
+			next_look = MIN(next_look, failure->next_try);
+			continue;
+		}
+		Group group;
+		group.key = run.key;
+		group.claimed = true;
+		group.batch.instantiate();
+		group.batch->set_merge_smallest(merge);
+		if (group.batch->start(run.nodes)) {
+			groups.push_back(group);
+		} else {
+			_add_failure(run.key, group.batch->get_failure(), false);
+			_add_normal(run.key, run.nodes.size(), group.batch->get_failure());
+			next_look = MIN(next_look, failures[failure_key].next_try);
+		}
+	}
+	for (int i = (int)groups.size() - 1; i >= 0; i--) {
+		if (!groups[i].claimed) {
+			groups.remove_at(i);
+		}
+	}
+}
+
+void ECSScene::_release_all() {
+	for (Group &group : groups) {
+		group.batch->release();
+	}
+	groups.clear();
+	normal.clear();
+	failures.clear();
+	nodes_version = UINT64_MAX;
+}
+
+void ECSScene::set_batching(bool p_enabled) {
+	batching = p_enabled;
+	if (!batching) {
+		_release_all();
+	}
+}
+
+void ECSScene::set_minimum_batch_size(int p_size) {
+	minimum = MAX(1, p_size);
+	nodes_version = UINT64_MAX;
+}
+
+void ECSScene::set_merge_smallest(bool p_enabled) {
+	merge = p_enabled;
+	_release_all();
+}
+
+void ECSScene::step(double p_delta) {
+	ERR_FAIL_COND(!is_inside_tree());
+	const Vector<Node *> &nodes = get_tree()->get_process_nodes();
+	if (batching) {
+		_before_process(nodes);
+	}
+	LocalVector<ObjectID> ids;
+	for (const Node *node : nodes) {
+		if (_is_mine(node)) {
+			ids.push_back(node->get_instance_id());
+		}
+	}
+	for (Group &group : groups) {
+		group.batch->set_test_delta(p_delta);
+	}
+	static uint64_t pass = UINT64_MAX / 2; // Never one of the real ones.
+	pass++;
+	const Variant delta = p_delta;
+	const Variant *arguments[1] = { &delta };
+	for (const ObjectID &id : ids) {
+		Node *node = ObjectDB::get_instance<Node>(id);
+		if (!node || !node->is_inside_tree() || !node->is_processing() || !node->can_process()) {
+			continue;
+		}
+		uint32_t count = 0;
+		Node *last = nullptr;
+		if (!node->get_process_batch() || !node->get_process_batch()->process_node(node, pass, count, last)) {
+			Callable::CallError call_error;
+			node->callp(SNAME("_process"), arguments, 1, call_error);
+		}
+	}
+	for (Group &group : groups) {
+		group.batch->set_test_delta(-1.0);
+	}
+}
+
+void ECSScene::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE:
+			if (!Engine::get_singleton()->is_editor_hint()) {
+				get_tree()->add_process_batcher(&batcher);
+				in_tree = true;
+			}
+			break;
+		case NOTIFICATION_EXIT_TREE:
+			_release_all();
+			if (in_tree) {
+				get_tree()->remove_process_batcher(&batcher);
+				in_tree = false;
+			}
+			break;
+	}
+}
+
+/* Reporting */
+
+TypedArray<Dictionary> ECSScene::get_status() const {
+	TypedArray<Dictionary> result;
+	for (const Group &group : groups) {
+		if (!group.batch->is_active()) {
+			continue;
+		}
+		Dictionary entry;
+		entry["script"] = group.key.script->get_path();
+		entry["parent"] = String(get_path_to(group.key.parent));
+		entry["count"] = group.batch->get_count();
+		entry["batch"] = true;
+		entry["reason"] = String();
+		entry["timings"] = group.batch->get_timings();
+		entry["report"] = group.batch->get_report();
+		result.push_back(entry);
+	}
+	for (const Normal &other : normal) {
+		Dictionary entry;
+		entry["script"] = other.script;
+		entry["parent"] = other.parent;
+		entry["count"] = other.count;
+		entry["batch"] = false;
+		entry["reason"] = other.reason;
+		result.push_back(entry);
+	}
+	return result;
+}
+
+void ECSScene::_send_status() {
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	if (now < next_message) {
+		return;
+	}
+	next_message = now + 500;
+	Array message;
+	message.push_back(String(get_path()));
+	message.push_back(get_status());
+	EngineDebugger::get_singleton()->send_message("ecs:status", message);
+}
+
+void ECSScene::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_batching", "enabled"), &ECSScene::set_batching);
+	ClassDB::bind_method(D_METHOD("is_batching"), &ECSScene::is_batching);
+	ClassDB::bind_method(D_METHOD("set_minimum_batch_size", "size"), &ECSScene::set_minimum_batch_size);
+	ClassDB::bind_method(D_METHOD("get_minimum_batch_size"), &ECSScene::get_minimum_batch_size);
+	ClassDB::bind_method(D_METHOD("get_status"), &ECSScene::get_status);
+	ClassDB::bind_method(D_METHOD("step", "delta"), &ECSScene::step);
+	ClassDB::bind_method(D_METHOD("set_merge_smallest", "enabled"), &ECSScene::set_merge_smallest);
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "batching"), "set_batching", "is_batching");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "minimum_batch_size", PROPERTY_HINT_RANGE, "1,1000,1,or_greater"), "set_minimum_batch_size", "get_minimum_batch_size");
+}
+
+ECSScene::~ECSScene() {
+	_release_all();
+}

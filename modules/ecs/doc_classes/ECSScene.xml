@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ECSScene" inherits="Node3D" experimental="The first version. It runs on one thread and supports a part of the script language." xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The root of a scene that runs the scripts of equal nodes together.
+	</brief_description>
+	<description>
+		Works like a normal 3D scene: add nodes and scripts as usual. While the game runs, nodes that share a parent and a script, and that follow each other in the order of processing, form a batch. A batch keeps their variables next to each other, runs [method Node._process] for all of them at once, and draws equal meshes together. Nothing in the scripts changes, and the result is the same as in a normal scene.
+		A script that cannot run in a batch runs normally. The [b]ECS[/b] tab of the debugger, or [method get_status], tells which scripts that are and why.
+		To convert a scene, change the type of its root from [Node3D] to [ECSScene].
+		[b]Note:[/b] Other scripts always see the current values of a node in a batch. A node gets its values back when something uses it, until its next step, so using very many nodes in every frame costs time.
+		[b]Note:[/b] With the Mobile and Compatibility renderers, scripts run in batches too, but each mesh is drawn on its own.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_status" qualifiers="const">
+			<return type="Dictionary[]" />
+			<description>
+				One entry for each group of nodes with a running script, with its [code]script[/code], its [code]parent[/code], the [code]count[/code] of nodes, whether it is a [code]batch[/code], and the [code]reason[/code] if not. For a batch also its [code]timings[/code] in milliseconds and a [code]report[/code] on the compiled script.
+			</description>
+		</method>
+		<method name="set_merge_smallest">
+			<return type="void" />
+			<param index="0" name="enabled" type="bool" />
+			<description>
+				For tests. Switches off that searching the smallest or largest value over all nodes becomes one instruction.
+			</description>
+		</method>
+		<method name="step">
+			<return type="void" />
+			<param index="0" name="delta" type="float" />
+			<description>
+				For tests. Runs [method Node._process] once for all nodes of this scene that are processing, with the given [param delta].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="batching" type="bool" setter="set_batching" getter="is_batching" default="true">
+			If [code]false[/code], everything runs as in a normal scene. Use it to compare both.
+		</member>
+		<member name="minimum_batch_size" type="int" setter="set_minimum_batch_size" getter="get_minimum_batch_size" default="16">
+			How many nodes a batch needs to start. For very few nodes a batch is not worth it.
+		</member>
+	</members>
+</class>

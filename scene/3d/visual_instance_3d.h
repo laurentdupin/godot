@@ -44,8 +44,10 @@ class VisualInstance3D : public Node3D {
 	uint32_t layers = 1;
 	float sorting_offset = 0.0;
 	bool sorting_use_aabb_center = true;
+	ExternalRow drawn_by; // Something that draws this node together with others.
 
 protected:
+	_FORCE_INLINE_ void _drawing_changed() const { drawn_by.changed(); }
 	void _update_visibility();
 
 	void set_instance_use_identity_transform(bool p_enable);
@@ -66,6 +68,10 @@ public:
 	};
 
 	RID get_instance() const;
+	void set_drawn_by(ExternalValues *p_owner, int p_row) {
+		drawn_by.owner = p_owner;
+		drawn_by.row = p_row;
+	}
 	virtual AABB get_aabb() const;
 
 	void set_base(const RID &p_base);

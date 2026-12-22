@@ -37,8 +37,9 @@ class ExternalValues {
 public:
 	// Writes the values into the object, which holds the current ones from now on.
 	virtual void hand_over(int p_row) = 0;
-	// Something changed that this owner cannot follow. Hands over all objects.
-	virtual void stop() = 0;
+	// Something is about to change that this owner must look at again, such as the
+	// place of a child or what is drawn. Also hands over the object.
+	virtual void changed(int p_row) = 0;
 
 protected:
 	~ExternalValues() {}
@@ -55,9 +56,9 @@ struct ExternalRow {
 			owner->hand_over(row);
 		}
 	}
-	_FORCE_INLINE_ void stop() const {
+	_FORCE_INLINE_ void changed() const {
 		if (unlikely(owner)) {
-			owner->stop();
+			owner->changed(row);
 		}
 	}
 };

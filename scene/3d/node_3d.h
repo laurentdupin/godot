@@ -186,7 +186,7 @@ private:
 	}
 	_FORCE_INLINE_ void _use_local_for_change() const {
 		if (unlikely(data.external_is_parent)) {
-			data.external.stop(); // Its place relative to the parent is expected to stay.
+			data.external.changed(); // Its place relative to the parent is expected to stay.
 		} else {
 			data.external.use();
 		}

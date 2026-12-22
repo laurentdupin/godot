@@ -118,6 +118,7 @@ void MeshInstance3D::_get_property_list(List<PropertyInfo> *p_list) const {
 }
 
 void MeshInstance3D::set_mesh(const Ref<Mesh> &p_mesh) {
+	_drawing_changed();
 	if (mesh == p_mesh) {
 		return;
 	}
@@ -175,6 +176,7 @@ float MeshInstance3D::get_blend_shape_value(int p_blend_shape) const {
 }
 
 void MeshInstance3D::set_blend_shape_value(int p_blend_shape, float p_value) {
+	_drawing_changed();
 	ERR_FAIL_COND(mesh.is_null());
 	ERR_FAIL_INDEX(p_blend_shape, (int)blend_shape_tracks.size());
 	blend_shape_tracks[p_blend_shape] = p_value;
@@ -208,6 +210,7 @@ void MeshInstance3D::_resolve_skeleton_path() {
 }
 
 void MeshInstance3D::set_skin(const Ref<Skin> &p_skin) {
+	_drawing_changed();
 	skin_internal = p_skin;
 	skin = p_skin;
 	if (!is_inside_tree()) {
@@ -225,6 +228,7 @@ Ref<SkinReference> MeshInstance3D::get_skin_reference() const {
 }
 
 void MeshInstance3D::set_skeleton_path(const NodePath &p_skeleton) {
+	_drawing_changed();
 	skeleton_path = p_skeleton;
 	if (!is_inside_tree()) {
 		return;
@@ -373,6 +377,7 @@ int MeshInstance3D::get_surface_override_material_count() const {
 }
 
 void MeshInstance3D::set_surface_override_material(int p_surface, const Ref<Material> &p_material) {
+	_drawing_changed();
 	ERR_FAIL_INDEX(p_surface, surface_override_materials.size());
 
 	surface_override_materials.write[p_surface] = p_material;
@@ -410,6 +415,7 @@ Ref<Material> MeshInstance3D::get_active_material(int p_surface) const {
 }
 
 void MeshInstance3D::_mesh_changed() {
+	_drawing_changed();
 	ERR_FAIL_COND(mesh.is_null());
 	const int surface_count = mesh->get_surface_count();
 

@@ -2092,7 +2092,7 @@ const Variant GDScriptInstance::get_rpc_config() const {
 void GDScriptInstance::reload_members() {
 #ifdef DEBUG_ENABLED
 
-	external.stop();
+	external.changed();
 	TightLocalVector<Variant> new_members;
 	new_members.resize(script->member_indices.size());
 

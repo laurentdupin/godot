@@ -128,6 +128,7 @@ RID VisualInstance3D::get_instance() const {
 }
 
 void VisualInstance3D::set_layer_mask(uint32_t p_mask) {
+	_drawing_changed();
 	layers = p_mask;
 	RenderingServer::get_singleton()->instance_set_layer_mask(instance, p_mask);
 }
@@ -155,6 +156,7 @@ bool VisualInstance3D::get_layer_mask_value(int p_layer_number) const {
 }
 
 void VisualInstance3D::set_sorting_offset(float p_offset) {
+	_drawing_changed();
 	sorting_offset = p_offset;
 	RenderingServer::get_singleton()->instance_set_pivot_data(instance, sorting_offset, sorting_use_aabb_center);
 }
@@ -164,6 +166,7 @@ float VisualInstance3D::get_sorting_offset() const {
 }
 
 void VisualInstance3D::set_sorting_use_aabb_center(bool p_enabled) {
+	_drawing_changed();
 	sorting_use_aabb_center = p_enabled;
 	RenderingServer::get_singleton()->instance_set_pivot_data(instance, sorting_offset, sorting_use_aabb_center);
 }
@@ -199,6 +202,7 @@ void VisualInstance3D::_bind_methods() {
 }
 
 void VisualInstance3D::set_base(const RID &p_base) {
+	_drawing_changed();
 	RenderingServer::get_singleton()->instance_set_base(instance, p_base);
 	base = p_base;
 }
@@ -221,6 +225,7 @@ VisualInstance3D::~VisualInstance3D() {
 }
 
 void GeometryInstance3D::set_material_override(const Ref<Material> &p_material) {
+	_drawing_changed();
 	if (material_override.is_valid()) {
 		material_override->disconnect(CoreStringName(property_list_changed), callable_mp((Object *)this, &Object::notify_property_list_changed));
 	}
@@ -236,6 +241,7 @@ Ref<Material> GeometryInstance3D::get_material_override() const {
 }
 
 void GeometryInstance3D::set_material_overlay(const Ref<Material> &p_material) {
+	_drawing_changed();
 	material_overlay = p_material;
 	RS::get_singleton()->instance_geometry_set_material_overlay(get_instance(), p_material.is_valid() ? p_material->get_rid() : RID());
 }
@@ -245,6 +251,7 @@ Ref<Material> GeometryInstance3D::get_material_overlay() const {
 }
 
 void GeometryInstance3D::set_transparency(float p_transparency) {
+	_drawing_changed();
 	transparency = CLAMP(p_transparency, 0.0f, 1.0f);
 	RS::get_singleton()->instance_geometry_set_transparency(get_instance(), transparency);
 	update_configuration_warnings();
@@ -255,6 +262,7 @@ float GeometryInstance3D::get_transparency() const {
 }
 
 void GeometryInstance3D::set_visibility_range_begin(float p_dist) {
+	_drawing_changed();
 	visibility_range_begin = p_dist;
 	RS::get_singleton()->instance_geometry_set_visibility_range(get_instance(), visibility_range_begin, visibility_range_end, visibility_range_begin_margin, visibility_range_end_margin, (RSE::VisibilityRangeFadeMode)visibility_range_fade_mode);
 	update_configuration_warnings();
@@ -265,6 +273,7 @@ float GeometryInstance3D::get_visibility_range_begin() const {
 }
 
 void GeometryInstance3D::set_visibility_range_end(float p_dist) {
+	_drawing_changed();
 	visibility_range_end = p_dist;
 	RS::get_singleton()->instance_geometry_set_visibility_range(get_instance(), visibility_range_begin, visibility_range_end, visibility_range_begin_margin, visibility_range_end_margin, (RSE::VisibilityRangeFadeMode)visibility_range_fade_mode);
 	update_configuration_warnings();
@@ -275,6 +284,7 @@ float GeometryInstance3D::get_visibility_range_end() const {
 }
 
 void GeometryInstance3D::set_visibility_range_begin_margin(float p_dist) {
+	_drawing_changed();
 	visibility_range_begin_margin = p_dist;
 	RS::get_singleton()->instance_geometry_set_visibility_range(get_instance(), visibility_range_begin, visibility_range_end, visibility_range_begin_margin, visibility_range_end_margin, (RSE::VisibilityRangeFadeMode)visibility_range_fade_mode);
 	update_configuration_warnings();
@@ -285,6 +295,7 @@ float GeometryInstance3D::get_visibility_range_begin_margin() const {
 }
 
 void GeometryInstance3D::set_visibility_range_end_margin(float p_dist) {
+	_drawing_changed();
 	visibility_range_end_margin = p_dist;
 	RS::get_singleton()->instance_geometry_set_visibility_range(get_instance(), visibility_range_begin, visibility_range_end, visibility_range_begin_margin, visibility_range_end_margin, (RSE::VisibilityRangeFadeMode)visibility_range_fade_mode);
 	update_configuration_warnings();
@@ -295,6 +306,7 @@ float GeometryInstance3D::get_visibility_range_end_margin() const {
 }
 
 void GeometryInstance3D::set_visibility_range_fade_mode(VisibilityRangeFadeMode p_mode) {
+	_drawing_changed();
 	visibility_range_fade_mode = p_mode;
 	RS::get_singleton()->instance_geometry_set_visibility_range(get_instance(), visibility_range_begin, visibility_range_end, visibility_range_begin_margin, visibility_range_end_margin, (RSE::VisibilityRangeFadeMode)visibility_range_fade_mode);
 	update_configuration_warnings();
@@ -389,6 +401,7 @@ bool GeometryInstance3D::_property_get_revert(const StringName &p_name, Variant 
 }
 
 void GeometryInstance3D::set_cast_shadows_setting(ShadowCastingSetting p_shadow_casting_setting) {
+	_drawing_changed();
 	shadow_casting_setting = p_shadow_casting_setting;
 
 	RS::get_singleton()->instance_geometry_set_cast_shadows_setting(get_instance(), (RSE::ShadowCastingSetting)p_shadow_casting_setting);
@@ -399,6 +412,7 @@ GeometryInstance3D::ShadowCastingSetting GeometryInstance3D::get_cast_shadows_se
 }
 
 void GeometryInstance3D::set_extra_cull_margin(float p_margin) {
+	_drawing_changed();
 	ERR_FAIL_COND(p_margin < 0);
 	extra_cull_margin = p_margin;
 	RS::get_singleton()->instance_set_extra_visibility_margin(get_instance(), extra_cull_margin);
@@ -409,6 +423,7 @@ float GeometryInstance3D::get_extra_cull_margin() const {
 }
 
 void GeometryInstance3D::set_lod_bias(float p_bias) {
+	_drawing_changed();
 	ERR_FAIL_COND(p_bias < 0.0);
 	lod_bias = p_bias;
 	RS::get_singleton()->instance_geometry_set_lod_bias(get_instance(), lod_bias);
@@ -440,6 +455,7 @@ Variant GeometryInstance3D::get_instance_shader_parameter(const StringName &p_na
 }
 
 void GeometryInstance3D::set_custom_aabb(AABB p_aabb) {
+	_drawing_changed();
 	if (p_aabb == custom_aabb) {
 		return;
 	}
@@ -453,6 +469,7 @@ AABB GeometryInstance3D::get_custom_aabb() const {
 }
 
 void GeometryInstance3D::set_lightmap_texel_scale(float p_scale) {
+	_drawing_changed();
 	lightmap_texel_scale = p_scale;
 }
 
@@ -462,6 +479,7 @@ float GeometryInstance3D::get_lightmap_texel_scale() const {
 
 #ifndef DISABLE_DEPRECATED
 void GeometryInstance3D::set_lightmap_scale(LightmapScale p_scale) {
+	_drawing_changed();
 	ERR_FAIL_INDEX(p_scale, LIGHTMAP_SCALE_MAX);
 	switch (p_scale) {
 		case GeometryInstance3D::LIGHTMAP_SCALE_1X:
@@ -496,6 +514,7 @@ GeometryInstance3D::LightmapScale GeometryInstance3D::get_lightmap_scale() const
 #endif // DISABLE_DEPRECATED
 
 void GeometryInstance3D::set_gi_mode(GIMode p_mode) {
+	_drawing_changed();
 	switch (p_mode) {
 		case GI_MODE_DISABLED: {
 			RS::get_singleton()->instance_geometry_set_flag(get_instance(), RSE::INSTANCE_FLAG_USE_BAKED_LIGHT, false);
@@ -520,6 +539,7 @@ GeometryInstance3D::GIMode GeometryInstance3D::get_gi_mode() const {
 }
 
 void GeometryInstance3D::set_ignore_occlusion_culling(bool p_enabled) {
+	_drawing_changed();
 	ignore_occlusion_culling = p_enabled;
 	RS::get_singleton()->instance_geometry_set_flag(get_instance(), RSE::INSTANCE_FLAG_IGNORE_OCCLUSION_CULLING, ignore_occlusion_culling);
 }

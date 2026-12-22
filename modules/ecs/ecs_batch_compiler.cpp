@@ -44,6 +44,22 @@ int ECSBatchCode::find_variable(const StringName &p_name) const {
 	return -1;
 }
 
+void ECSBatchCode::get_shared_objects(HashSet<ObjectID> &r_ids) const {
+	for (const ECSReference &reference : references) {
+		r_ids.insert(reference.holder);
+		r_ids.insert(reference.value);
+	}
+	for (const ECSUniform &uniform : program.uniforms) {
+		r_ids.insert(uniform.object);
+	}
+	for (const ECSSharedValue &shared : program.shared_cells) {
+		r_ids.insert(shared.object);
+	}
+	for (const ECSArray &array : program.arrays) {
+		r_ids.insert(array.object);
+	}
+}
+
 ECSBatchCompiler::~ECSBatchCompiler() {
 	for (Script *script : owned_scripts) {
 		memdelete(script);
@@ -989,6 +1005,19 @@ ECSBatchCompiler::Value ECSBatchCompiler::_call(const P::CallNode *p_node, int p
 			if (found) {
 				return result;
 			}
+		}
+		if (base.kind == Value::SELF && name == SNAME("queue_free") && arguments.is_empty()) {
+			// Nothing happens before the end of the frame, so the batch only takes a note.
+			if (batch->free_column < 0) {
+				ECSColumn column;
+				column.type = ECSValueType::BOOL;
+				column.data.resize(objects->size());
+				batch->free_column = batch->columns.size();
+				batch->columns.push_back(column);
+			}
+			_emit_move(_column_slot(batch->free_column), _constant(0, 1, ECSValueType::BOOL), p_mask);
+			effects++;
+			return Value();
 		}
 		_fail(p_node, vformat("the engine function '%s()' is not available in a batch yet.", name));
 		return Value();
