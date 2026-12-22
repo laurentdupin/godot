@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 15)
+# ECS scenes in Godot: draft plan (revision 16)
 
 Status: draft for review. A first version of the scene type exists (2.8). It runs on one thread: workers are not implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 15 adds the scene type, `ECSScene` (2.8). It is an ordinary `.tscn` file with that node as its root, so the separate `.ecscn` format is gone (6.1). Revision 14 added loops (2.7). Revision 13 added references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 16 follows a second review, which looked for damage to ordinary projects (14.1). Revision 15 added the scene type, `ECSScene` (2.8). It is an ordinary `.tscn` file with that node as its root, so the separate `.ecscn` format is gone (6.1). Revision 14 added loops (2.7). Revision 13 added references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -780,6 +780,25 @@ Astra reviewed revision 11 by reading the code. Its examples were then run on bo
 1. Is undoing a step sound in every case, or is there an effect that escapes it?
 2. How much of `Node3D` has to change so that every reader finds the values in the columns (7)?
 3. Loops keep most of the gain when objects need a similar number of turns (2.7). Is packing the remaining objects worth it for the uneven ones?
+
+### 14.1 Second review: the code itself
+
+It read the commits up to `13490a6feb` and asked to fix risks before adding anything. Each defect marked as fixed was reproduced with a test that fails on the engine from before the fix.
+
+| Finding | Outcome |
+|---|---|
+| A node that leaves the tree while its process mode or place changes crashed the engine, also without an ECS scene | Fixed. `lifecycle.gd` |
+| The faster sorting of the process list replaces Godot's own | Now only for the `_process` list, and only while an `ECSScene` is in the tree. `engine_trace.gd` compares every call with the engine from before this work |
+| A reference is read from an object whose script has changed | Fixed. It is only followed while the script has the same variable at the same place |
+| A node below an object of one batch is in another batch itself | No wrong result was found. Forbidden all the same: a parent with something below it that has its own `_process()` runs normally |
+| A disabled node between the objects starts during the frame | Fixed. The batch then runs in the normal order |
+| Reading a property may run a script | Fixed. A batch reads a short list of engine properties itself. An object with `_get()`, or from an extension, is refused |
+| A material, shader or mesh changes in place | Fixed. What decided how to draw is compared in every frame |
+| Handing an object back may run a script | Only through `_get()` and `_set()`. Fixed: the engine's setters are called directly |
+| `range()` with a step of 0 | Not a defect. It gives no turns, as in the normal VM |
+| Tests report failures but return success | Fixed. Pictures are compared as a whole, and `frames` uses the frame loop of the engine |
+
+Found while testing: a mesh that others use as their visibility parent was drawn with the rest, which hid them. It is now drawn by itself.
 
 ## 15. Decision for the owner
 

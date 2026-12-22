@@ -29,6 +29,8 @@ godot --path . --script check.gd -- loops seed=1 count=150
 godot --path . --script check.gd -- loop_speed
 godot --path . --script check.gd -- outside
 godot --path . --script check.gd -- members seed=1 count=40
+godot --headless --fixed-fps 60 --path . --script check.gd -- frames seed=1 count=18
+godot --headless --fixed-fps 60 --path . --script check.gd -- review
 godot --path . --script check.gd -- spawn
 godot --path . --script check.gd -- looks
 godot --path . --script check.gd -- used
@@ -37,6 +39,9 @@ godot --path . --script check.gd -- measure
 godot --path . --script check.gd -- crowd
 godot --path . --script check.gd -- bot
 godot --headless --path . --script vm_tests/process_order.gd
+godot --headless --path . --script vm_tests/lifecycle.gd
+godot --headless --fixed-fps 60 --path . --script vm_tests/engine_trace.gd -- seed=1 [ecs]
+godot --headless --path . --script vm_tests/plain_speed.gd
 ```
 
-`report` tells how `zombie.cgd` was compiled. `exact` runs it in the normal VM and in the batch VM and compares every bit. `language` does the same for the scripts in `vm_tests`. `semantics` runs short scripts, in `vm_tests/cases`, that give another result if anything happens in another order. It ends with the number of failures. The errors about an index outside of an array are part of it. `loops` does the same for every kind of loop, and then for random scripts: another `seed` gives others. `loop_speed` measures loops. `outside` uses batched objects from other scripts, in every way that Godot offers, and compares each answer. `used` measures what that costs. `members` adds, removes and changes objects at random, and frees or switches whole scenes in the middle of a frame. Its errors about freed lambda captures are part of it. `spawn` measures objects that come and go. `looks` compares pictures. `compare` compares with the C version, which rounds differently. `crowd` measures a player who is being bitten. `measure` turns vertical sync off. `process_order.gd` checks the order in which Godot itself calls `_process`. `bot` lets two simple players try to escape.
+`report` tells how `zombie.cgd` was compiled. `exact` runs it in the normal VM and in the batch VM and compares every bit. `language` does the same for the scripts in `vm_tests`. `semantics` runs short scripts, in `vm_tests/cases`, that give another result if anything happens in another order. It ends with the number of failures. The errors about an index outside of an array are part of it. `loops` does the same for every kind of loop, and then for random scripts: another `seed` gives others. `loop_speed` measures loops. `outside` uses batched objects from other scripts, in every way that Godot offers, and compares each answer. `used` measures what that costs. `members` adds, removes and changes objects at random, and frees or switches whole scenes in the middle of a frame. Its errors about freed lambda captures are part of it. `frames` does the same through the frame loop of the engine, with the changes made in the middle of a frame. `review` has a test for each defect of the second review. `only=` followed by a part of its name runs one test of `review` or `looks`. `spawn` measures objects that come and go. `looks` compares every pixel of pictures. `compare` compares with the C version, which rounds differently. `crowd` measures a player who is being bitten. `measure` turns vertical sync off. `process_order.gd` checks the order in which Godot itself calls `_process`. `lifecycle.gd` takes nodes out of the tree while the engine changes them. `engine_trace.gd` changes an ordinary scene at random and prints a fingerprint of every call: two engines, or one with and without `ecs`, must print the same. `plain_speed.gd` measures ordinary scenes, to compare two engines. All tests end with a failing exit code when one of them fails. `bot` lets two simple players try to escape.
