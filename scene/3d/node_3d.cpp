@@ -1337,7 +1337,7 @@ void Node3D::_update_visibility_parent(bool p_update_root) {
 		ERR_FAIL_NULL_MSG(gi, "The visibility parent node must be a GeometryInstance3D, at path: " + String(visibility_parent_path));
 		new_parent = gi ? gi->get_instance() : RID();
 		gi->data.is_visibility_parent = true;
-		gi->data.external.changed();
+		gi->_drawing_changed();
 	} else if (data.parent) {
 		new_parent = data.parent->data.visibility_parent;
 	}
@@ -1347,10 +1347,10 @@ void Node3D::_update_visibility_parent(bool p_update_root) {
 	}
 
 	data.visibility_parent = new_parent;
-	data.external.changed();
 
 	VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(this);
 	if (vi) {
+		vi->_drawing_changed();
 		RS::get_singleton()->instance_set_visibility_parent(vi->get_instance(), data.visibility_parent);
 	}
 

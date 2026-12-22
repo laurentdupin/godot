@@ -47,6 +47,7 @@ class VisualInstance3D : public Node3D {
 	ExternalRow drawn_by; // Something that draws this node together with others.
 
 protected:
+	friend class Node3D; // For the visibility parent, which can be set on any of them.
 	_FORCE_INLINE_ void _drawing_changed() const { drawn_by.changed(); }
 	void _update_visibility();
 
