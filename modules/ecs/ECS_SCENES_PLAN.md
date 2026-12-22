@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 8)
+# ECS scenes in Godot: draft plan (revision 9)
 
 Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 8 adds the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 9 adds a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -109,7 +109,28 @@ The movement and health part of the script in section 3, on 20,000 objects, with
 
 **Limits.** The batch VM is a hand-written model in C with six instructions called through a table. It is not a real VM. The script is simple arithmetic whose data fits in the CPU cache, and its only branch is never taken, so it is a best case for both the model and C. The two VM rows come from an editor build, which includes debug checks a release build does not have.
 
-### 2.5 What follows
+### 2.5 A real project: DeepDesktop
+
+The scripts of the DeepDesktop application were scanned without running it: 136 CGD files outside its tests, about 41,700 lines.
+
+| Question | Result |
+|---|---|
+| Scripts with `_process` | 18. None has `_physics_process` |
+| Objects per such script | One each for the services and the main script. A handful at most for models and controllers |
+| Script functions using `Dictionary`, `Variant`, `get()`, calls by name or `await` | 814 of 1,966 (41%) |
+| Different engine function names called anywhere | about 360 |
+| The same, in code that `_process` can reach | about 200 |
+
+- **An ECS scene would not make this application noticeably faster.** Its scripts are single services that react to events. Nothing is repeated over many objects.
+- Its many-object parts, stars and Gaussian splats, already use MultiMesh written by hand, and sorting on a worker. An ECS scene would aim to make that kind of code unnecessary, but there is nothing left to gain here.
+- **The label list is realistic.** A large application uses a few hundred engine functions, not 15,600.
+- Untyped code is common. In a game with the same style, 4 functions in 10 would stay on the main thread until typed.
+
+**Limits.** Names were matched as text, without resolving types. Some, such as `get` and `size`, also belong to built-in values, so the counts are approximate. Calls by name were not followed. How long the scripts take per frame was not measured.
+
+DeepDesktop is therefore a test of *compatibility*: it should run unchanged and not slower. It cannot show whether ECS scenes are worth building. That needs a game with many active objects.
+
+### 2.6 What follows
 
 - **Layout and batch execution come first, parallelism second.** Even one core gains a lot, which matters on Quest.
 - Handing results to the engine then becomes the bottleneck: about 0.12 µs per separate render instance, on one thread.
@@ -553,7 +574,7 @@ The sizes are estimates from reading the code.
 
 | # | Content | Done when |
 |---|---|---|
-| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. It also lists which engine functions the projects call and how often, and how many objects share each script. **If most real code is in the "neither" group, the design changes before anything is built** |
+| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. It also lists which engine functions the projects call and how often, and how many objects share each script. DeepDesktop has a first rough scan (2.5). A game with many active objects is still needed. **If most code of that game is in the "neither" group, the design changes before anything is built** |
 | **M1** | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
 | **M2** | Tables, rules 1 to 5, ordering, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
@@ -606,7 +627,7 @@ A faster VM alone would help normal scenes, but the test in 2.4 shows it needs p
 
 ## 15. Decision for the owner
 
-- Which project should M0 analyse first?
+- Which game with many active objects should M0 analyse? DeepDesktop has too few to judge the benefit (2.5).
 
 ---
 
