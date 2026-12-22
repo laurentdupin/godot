@@ -377,6 +377,8 @@ public:
 	virtual Variant callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) override;
 
 	Variant debug_get_member_by_index(int p_idx) const { return members[p_idx]; }
+	// Direct access for the ECS batch VM, which checks the variable type itself.
+	Variant *get_member_ptr(int p_idx) { return &members[p_idx]; }
 
 	virtual void notification(int p_notification, bool p_reversed = false) override;
 	virtual String to_string(bool *r_valid) override;

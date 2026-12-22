@@ -5,13 +5,20 @@ const int START_COUNT = 5000;
 const int MAX_COUNT = 50000;
 const float EXIT_RADIUS = 5.0;
 
+// The three ways to run the same zombies. TAB goes from one to the next.
+const int NORMAL = 0;  // One node and one script call per zombie.
+const int BATCH = 1;   // zombie.cgd again, unchanged, run by the batch VM.
+const int PACKED = 2;  // packed_zombies.cgd, written by hand in C.
+const Array NAMES = ["NORMAL SCRIPTS", "BATCH VM", "HAND-WRITTEN C"];
+
 int count = START_COUNT;
-bool packed = false;
+int version = NORMAL;
 bool finished = false;
 
 Player player;
 Horde horde;
 PackedZombies packed_zombies;
+ECSScriptBatch batch;
 Camera3D camera;
 HTMLView hud;
 MeshInstance3D beam;
@@ -35,9 +42,13 @@ void _ready() {
     horde.player = player;
     horde.zombie_mesh = zombie_mesh;
     horde.bar_mesh = _bar_mesh("res://shaders/health_bar_node.gdshader", bars.get_texture());
+    batch = ECSScriptBatch.new();
+    add_child(batch);
     packed_zombies.player = player;
     packed_zombies.zombie_mesh = zombie_mesh;
     packed_zombies.bar_mesh = _bar_mesh("res://shaders/health_bar_packed.gdshader", bars.get_texture());
+    // Godot cannot yet turn a shader parameter per node into one per batch instance.
+    batch.set_batch_mesh(horde.bar_mesh, packed_zombies.bar_mesh, "health");
 
     _build_world();
     restart();
@@ -64,27 +75,33 @@ PackedFloat32Array _new_state(int amount) {
 }
 
 void _show_zombies(PackedFloat32Array state) {
-    if (packed) {
+    batch.release();
+    if (version == PACKED) {
         horde.clear();
         packed_zombies.load_state(state);
     } else {
         packed_zombies.clear();
         horde.load_state(state);
+        if (version == BATCH && !batch.take_over(horde.get_children())) {
+            push_error("The batch VM cannot run zombie.cgd: " + batch.get_failure());
+            version = NORMAL;
+        }
     }
-    hud.set_element_text("mode", packed ? "PACKED DATA" : "NORMAL SCRIPTS");
+    hud.set_element_text("mode", NAMES[version]);
     hud.set_element_text("zombies", str(state.size() / 4));
 }
 
 void switch_version() {
     kills_before = kills();
-    PackedFloat32Array state = packed ? packed_zombies.save_state() : horde.save_state();
-    packed = !packed;
+    batch.sync_to_nodes();
+    PackedFloat32Array state = version == PACKED ? packed_zombies.save_state() : horde.save_state();
+    version = (version + 1) % NAMES.size();
     horde.kills = 0;
     _show_zombies(state);
 }
 
 int kills() {
-    return kills_before + (packed ? packed_zombies.kills : horde.kills);
+    return kills_before + (version == PACKED ? packed_zombies.kills : horde.kills);
 }
 
 void _unhandled_key_input(InputEvent event) {
@@ -129,12 +146,12 @@ void _process(float delta) {
 
 // Joins the player and the closest zombie, which is the one losing health.
 void _update_beam() {
-    float distance = packed ? packed_zombies.closest_distance : horde.closest_distance;
+    float distance = version == PACKED ? packed_zombies.closest_distance : horde.closest_distance;
     beam.visible = player.is_alive() && !finished && distance < 60.0;
     if (!beam.visible) {
         return;
     }
-    Vector3 target = packed ? packed_zombies.closest_position : horde.closest.position;
+    Vector3 target = version == PACKED ? packed_zombies.closest_position : horde.closest.position;
     Vector3 from = player.position + Vector3(0, 1.2, 0);
     Vector3 to = target + Vector3(0, 1.2, 0);
     float length = from.distance_to(to);

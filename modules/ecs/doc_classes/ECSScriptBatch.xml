@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ECSScriptBatch" inherits="Node3D" experimental="A test for the ECS scene plan. It will change or go away." xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Runs one script for many nodes at once.
+	</brief_description>
+	<description>
+		Takes over nodes that share one script, runs their [method Node._process] as a single batch on plain values, and draws their meshes together. The scripts do not change.
+		While the batch runs, the nodes do not hold the current values, except those that another script received a reference to. Call [method sync_to_nodes] before reading them, and [method release] before removing them.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Number of nodes in the batch.
+			</description>
+		</method>
+		<method name="get_failure" qualifiers="const">
+			<return type="String" />
+			<description>
+				Why the nodes run normally instead.
+			</description>
+		</method>
+		<method name="get_report" qualifiers="const">
+			<return type="String" />
+			<description>
+				How the script was compiled, and which calls still use the normal script VM.
+			</description>
+		</method>
+		<method name="get_timings" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Milliseconds spent in each part of the last step.
+			</description>
+		</method>
+		<method name="is_active" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Whether the batch runs its nodes.
+			</description>
+		</method>
+		<method name="release">
+			<return type="void" />
+			<description>
+				Writes the values back and lets the nodes run normally again.
+			</description>
+		</method>
+		<method name="set_batch_mesh">
+			<return type="void" />
+			<param index="0" name="mesh" type="Mesh" />
+			<param index="1" name="batch_mesh" type="Mesh" />
+			<param index="2" name="parameter" type="StringName" />
+			<description>
+				Draws [param batch_mesh] in place of [param mesh]. Its shader reads the per-instance shader parameter named [param parameter] from [code]INSTANCE_CUSTOM.x[/code].
+			</description>
+		</method>
+		<method name="step">
+			<return type="void" />
+			<param index="0" name="delta" type="float" />
+			<description>
+				Runs one step. This happens by itself while the batch is in the scene and processing.
+			</description>
+		</method>
+		<method name="sync_to_nodes">
+			<return type="void" />
+			<description>
+				Writes the current values into the nodes.
+			</description>
+		</method>
+		<method name="take_over">
+			<return type="bool" />
+			<param index="0" name="nodes" type="Node[]" />
+			<description>
+				Compiles the script of [param nodes] and starts running them as a batch. Returns [code]false[/code] and changes nothing if that is not possible. See [method get_failure].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="merge_smallest" type="bool" setter="set_merge_smallest" getter="is_merge_smallest" default="true">
+			Runs "keep the smallest" and "keep the largest" as one instruction.
+		</member>
+	</members>
+</class>
