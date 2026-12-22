@@ -1199,15 +1199,11 @@ void SceneTree::_process_node_changed(Node *p_node) {
 
 // Usually only a few nodes were added to a list that is in order.
 template <typename C>
-static void _sort_process_nodes(Vector<Node *> &r_nodes) {
+static void _sort_process_nodes(Vector<Node *> &r_nodes, int64_t p_sorted) {
 	constexpr int64_t FEW = 32;
 	const C is_before;
 	const int64_t count = r_nodes.size();
-	const Node *const *nodes = r_nodes.ptr();
-	int64_t sorted = MIN(count, (int64_t)1);
-	while (sorted < count && !is_before(nodes[sorted], nodes[sorted - 1])) {
-		sorted++;
-	}
+	int64_t sorted = p_sorted;
 	if (count - sorted > FEW) {
 		r_nodes.sort_custom<C>();
 		return;
@@ -1232,8 +1228,11 @@ static void _sort_process_nodes(Vector<Node *> &r_nodes) {
 
 const Vector<Node *> &SceneTree::get_process_nodes() {
 	if (default_process_group.node_order_dirty) {
-		_sort_process_nodes<Node::ComparatorWithPriority>(default_process_group.nodes);
-		default_process_group.node_order_dirty = false;
+		ProcessGroup &group = default_process_group;
+		_sort_process_nodes<Node::ComparatorWithPriority>(group.nodes, group.order_version == child_order_version ? group.sorted : 0);
+		group.node_order_dirty = false;
+		group.order_version = child_order_version;
+		group.sorted = group.nodes.size();
 	}
 	return default_process_group.nodes;
 }
@@ -1251,13 +1250,17 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 
 	if (p_physics) {
 		if (p_group->physics_node_order_dirty) {
-			_sort_process_nodes<Node::ComparatorWithPhysicsPriority>(nodes);
+			_sort_process_nodes<Node::ComparatorWithPhysicsPriority>(nodes, p_group->physics_order_version == child_order_version ? p_group->physics_sorted : 0);
 			p_group->physics_node_order_dirty = false;
+			p_group->physics_order_version = child_order_version;
+			p_group->physics_sorted = nodes.size();
 		}
 	} else {
 		if (p_group->node_order_dirty) {
-			_sort_process_nodes<Node::ComparatorWithPriority>(nodes);
+			_sort_process_nodes<Node::ComparatorWithPriority>(nodes, p_group->order_version == child_order_version ? p_group->sorted : 0);
 			p_group->node_order_dirty = false;
+			p_group->order_version = child_order_version;
+			p_group->sorted = nodes.size();
 		}
 		if (p_group == &default_process_group) {
 			for (NodeProcessBatcher *batcher : process_batchers) {
@@ -1479,13 +1482,17 @@ void SceneTree::_remove_node_from_process_group(Node *p_node, Node *p_owner) {
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
 		_process_node_changed(p_node);
-		bool found = pg->nodes.erase(p_node);
-		ERR_FAIL_COND(!found);
+		const int64_t index = pg->nodes.find(p_node);
+		ERR_FAIL_COND(index < 0);
+		pg->nodes.remove_at(index);
+		pg->sorted -= index < pg->sorted;
 	}
 
 	if (p_node->is_physics_processing() || p_node->is_physics_processing_internal()) {
-		bool found = pg->physics_nodes.erase(p_node);
-		ERR_FAIL_COND(!found);
+		const int64_t index = pg->physics_nodes.find(p_node);
+		ERR_FAIL_COND(index < 0);
+		pg->physics_nodes.remove_at(index);
+		pg->physics_sorted -= index < pg->physics_sorted;
 	}
 }
 

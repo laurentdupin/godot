@@ -563,6 +563,7 @@ void Node::_move_child(Node *p_child, int p_index, bool p_ignore_end) {
 
 	if (data.tree) {
 		data.tree->tree_changed();
+		data.tree->_child_moved();
 	}
 
 	data.blocked++;

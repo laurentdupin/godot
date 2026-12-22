@@ -115,6 +115,10 @@ private:
 		Vector<Node *> physics_nodes;
 		bool node_order_dirty = true;
 		bool physics_node_order_dirty = true;
+		int64_t sorted = 0; // How many of `nodes` are in order. New ones are at the end.
+		int64_t physics_sorted = 0;
+		uint64_t order_version = 0;
+		uint64_t physics_order_version = 0;
 		bool removed = false;
 		Node *owner = nullptr;
 		uint64_t last_pass = 0;
@@ -130,6 +134,7 @@ private:
 	bool process_groups_dirty = true;
 	LocalVector<ProcessGroup *> local_process_group_cache; // Used when processing to group what needs to
 	uint64_t process_last_pass = 1;
+	uint64_t child_order_version = 0; // Changes when nodes move, so that nothing is known to be in order.
 	uint64_t process_nodes_version = 0; // Changes with the nodes that are processed, or their order.
 	LocalVector<NodeProcessBatcher *> process_batchers;
 
@@ -354,6 +359,7 @@ public:
 	void remove_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.erase(p_batcher); }
 	const Vector<Node *> &get_process_nodes(); // The main group, in the order of `_process()`.
 	void _process_node_changed(Node *p_node);
+	void _child_moved() { child_order_version++; }
 	uint64_t get_process_nodes_version() const { return process_nodes_version; }
 
 	bool is_accessibility_enabled() const;
