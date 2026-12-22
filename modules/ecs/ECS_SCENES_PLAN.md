@@ -1,29 +1,31 @@
-# ECS scenes in Godot: draft plan (revision 2)
+# ECS scenes in Godot: draft plan (revision 3)
 
-Status: draft for review. Nothing is implemented. Revision 2 makes the integration with nodes and HCSR a central part of the design (2.3, 7.5, 7.6) and tests it from M2. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
+Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Audience: the project owner, and Astra as reviewer. The reviewer needs no other document. Section 13 lists the decisions where a second opinion matters most.
+Revision 3 replaces the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
-Each claim about existing code was read in the source or measured. Proposals and untested expectations are written as proposals. Syntax and names are placeholders.
+Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
+
+Claims about existing code were read in the source or measured. Everything about the new system is a proposal.
 
 ---
 
 ## 1. Summary
 
-**Goal.** Add a second kind of scene to Godot, in which every object is plain data in tables instead of a `Node`. Game code is written as systems: functions that state what they read and write. The engine uses those statements to run systems across all cores. The author never writes a lock, a thread or a job.
+**Goal.** A new kind of scene that is used like a normal one and does what a normal one can, but runs much faster because its data and code are laid out better.
 
-**Proposal in brief**
+**What the author does:** the same as today. Place objects in a scene, attach scripts with variables, `_ready` and `_process`, press Play.
 
-1. An ECS scene is a new resource (`.ecscn`), edited in the Godot editor with the usual tree, inspector and 3D view. At run time no `Node` is created for its objects.
-2. An ECS scene runs inside a normal Godot scene through one host node, `EcsWorld3D`. Existing nodes and HCSR documents stay what they are, and are connected to the data by bindings that send only what changed (7.5, 7.6).
-3. Systems are written in `.cgd` files and compiled to native code by the CGD pipeline the fork already has. C++, or any language with a C ABI, can register the same systems.
-4. The schedule is a dependency graph built once from the declared reads and writes. Conflicting systems run in written order. Everything else may overlap.
-5. All work finishes before the frame is drawn. There is no added latency and no asynchronous rendering.
-6. The renderer and physics get bulk entry points, because per-object server calls would cancel the gain.
+**What the engine does behind it**
 
-**Why the engine must change too.** On the test PC, the prototype updates 206,671 animated hierarchical objects in 3.8 ms. Extrapolating a measurement at 20,000 objects, Godot's renderer would then need about 25 ms on one thread just to accept that many new transforms, if each were a separate render instance. The simulation is not the bottleneck. The hand-over to the engine is.
+1. Variables of all objects using the same script are stored together in columns, not inside separate objects.
+2. The script is compiled to native code, as one loop over all those objects.
+3. The compiler sees what each function reads and changes. From that, the engine builds the schedule and spreads the work over the cores.
+4. A function the compiler cannot prove safe runs as it does today: on the main thread, one object at a time. The editor says why.
 
-**First decision point.** Milestones M0 to M2 build only the runtime and its connection to rendering, nodes and HCSR. If they miss the targets in section 11, the project stops before any language or editor work.
+Point 4 is what makes this transparent. **The default is correct behaviour. Speed is added where it can be proven.**
+
+**The scene file** contains the objects, the list of systems derived from their scripts, and a graph with the scene's states. The graph is connected to Godot's own steps.
 
 ---
 
@@ -89,478 +91,367 @@ Same PC and build. One `HTMLView` of 1280x720 on Vulkan, with absolutely positio
 
 For comparison, 1,000 Godot `Label` nodes: moving all of them does not measurably change the frame time. Changing all their texts adds about 9 ms, and changing 100 adds 0.2 ms.
 
-### 2.4 What follows
+### 2.4 Normal scripts against a compiled loop
 
-- Moving separate render instances costs about 0.12 µs each and cannot use more cores today.
-- For many copies of a mesh, a batched path is about 60 times cheaper to submit than separate instances when the bounds are supplied.
-- Synchronising physics bodies to nodes costs about 0.5 µs per body per tick here, more than twice the simulation itself.
-- The existing UI is not slow to *talk to*. It is slow when a large document is touched every frame. The integration must therefore control what is touched, not only how.
-- Splitting work costs in the order of 16 µs. Work shorter than about 50 µs should stay on one thread.
+The script of section 3 without its attack, on 20,000 `Node3D` objects, compared with the same arithmetic as one hand-written C loop over packed data:
 
----
+| Version | Time per frame | Threads |
+|---|---:|---:|
+| 20,000 scripted nodes (CGD on Godot's script VM) | 6.83 ms | 1 |
+| One compiled loop over the same values | 0.025 ms | 1 |
 
-## 3. What the prototype gets right
+That is about 270 times faster **without any parallelism**. It is the best case: simple arithmetic, compact data that fits in the CPU cache, and no rendering in either version. The loop also leaves out the test that removes dead objects. Real scripts will gain less. It still shows where the time goes: calling a script 20,000 times and reaching scattered objects, not the arithmetic.
 
-Keep these:
+### 2.5 What follows
 
-- **Data and code are separate.** The host owns all state. The game library holds only functions and descriptions. This also makes hot reload possible.
-- **Access is part of the function signature.** The author writes `READ(Position, p)` and receives a typed pointer. There is no separate registration to forget.
-- **Per-object systems and whole-world tasks are different things.** Systems are split over cores. Tasks run once.
-- **Structural changes are deferred**, so spawning never blocks a parallel system.
-- **Handles have generations**, so a stale reference reads as "gone".
-- **Thread-bound APIs are isolated** in main-thread tasks.
-- **`explain`** prints why things do or do not run together.
+- **Layout and compilation come first, parallelism second.** Even one core gains a lot, which matters on Quest.
+- Handing results to the engine then becomes the bottleneck: about 0.12 µs per separate render instance, on one thread.
+- HCSR costs follow the size of a document that changed, not the number of changes.
+- Splitting work costs in the order of 16 µs, so short work stays on one thread.
 
 ---
 
-## 4. Design holes in the prototype, and proposed answers
-
-### 4.1 Defects
-
-These matter even if the Godot work never happens.
-
-| # | Problem | Evidence | Answer |
-|---|---|---|---|
-| D1 | **Conflicting systems can run in the wrong order.** Launch only checks what is running *now*, not what is still waiting earlier in the list. | Reproduced. Systems A (writes X), B (reads X, writes Y), C (reads Y): C ran before B in 100 of 100 frames. `scheduler.c:241`. `Tree3D` has the same shape: `ComputeWorld` can run before `Animate`, giving transforms one frame late. The README promises declaration order. | Build a fixed graph: for each conflicting pair, the earlier one points to the later one. |
-| D2 | **A full job queue silently loses jobs, and the step then waits forever.** | By reading. `q_push` returns 0 at 4,096 entries, both callers ignore it and still count the job. A `parallel_for` over more than about one million rows can reach it. | Jobs are index ranges claimed from a counter, so there is no queue to fill. |
-| D3 | **A system can race with itself.** Writing component T while also using `QUERY(T)` or `LOOKUP(T)` is accepted. One chunk then reads rows another chunk is writing. | By reading. The load check in `world.c:618` only rejects the `_MUT` forms. | Reject at load. Offer the two alternatives in 5.4. |
-| D4 | **Creating objects can move the slot table while other workers read it.** | By reading. `world.c:100` reallocates under `create_lock`, but `api_lookup` takes no lock. | A paged slot table whose pages never move. |
-| D5 | **`Tree3D` rebuilds its hierarchy only when the row count changes.** Reparenting, or one destroy plus one create, is missed. Depth stops at 32 without an error. | By reading. The first part is acknowledged in a comment. | A structure version number, plus cycle detection with an error. |
-
-### 4.2 Missing concepts
-
-| # | Hole | Answer |
-|---|---|---|
-| H1 | `QUERY`, `FIRST` and `register_of` see only the first table containing a component. A system is tied to one prefab. | Systems match every object type having the required components. |
-| H2 | Conflicts are per component for the whole world. Two systems writing `Position` of unrelated types cannot overlap. | Conflicts are per component *and* object type. |
-| H3 | 64 components and 8 clauses per system. | Variable-size sets. They are only used when building the graph, so size does not affect frame time. |
-| H4 | Every step is a full barrier, even with nothing to apply. | Synchronise only where a later system needs the structural changes. |
-| H5 | No way to change another object from a system, for example "this bullet damages that enemy". | Messages (5.4). This is the most important addition for keeping code simple. |
-| H6 | No change detection, so everything is recomputed and resent. | A version number per page and column. |
-| H7 | The row macro calls the host through a function pointer to compute `ctx->self` for every row. That blocks vectorisation. | Generate `self` only when the body uses it. |
-| H8 | Fixed job sizes of 512 and 256 rows, whatever the cost per row. | Size jobs from measured cost (6.3). |
-| H9 | One global lock, and wake-ups of all waiting threads. | Atomic counters inside the ECS runner (6.2). |
-| H10 | No strings, arrays or references to engine resources. | Asset handles, interned names, and slices into pools (5.2). |
-| H11 | Command order depends on which worker ran which chunk. | Apply commands in the order (system, page, position), which does not depend on workers. |
-| H12 | No fixed step, pause or time scale. | Phases tied to Godot's main loop (6.1). |
-| H13 | No scene file, editor, save format or data migration. | Sections 8 and 9. |
-| H14 | Undeclared access is trusted. | The generated signature is the only way to reach data, plus debug checks (7.4). |
-
----
-
-## 5. Data model
-
-### 5.1 Terms
-
-| Term | Meaning | Nearest Godot idea |
-|---|---|---|
-| Component | A small struct of plain data | A group of properties |
-| Object type | A fixed list of components | A node class, or a scene used as a prefab |
-| Object | One row in the table of its type | A node |
-| Resource | One instance per world, such as `Wind` or `Time` | An autoload |
-| System | Code that runs for each matching object | `_process`, for all objects at once |
-| Task | Code that runs once | A manager's `_process` |
-| World | All tables of one running ECS scene | A scene instance |
-
-### 5.2 Components
-
-Components are plain data, copyable with `memcpy`. Allowed fields:
-
-- numbers, booleans, enums, the Godot math structs, and fixed-size arrays of these;
-- `Entity`: a handle to another object;
-- `Asset<T>`: a 32-bit index into a world table holding the real `Ref<Mesh>`, `Ref<Material>` and so on. Workers never touch reference counts;
-- `Name`: an interned string number;
-- `Slice<T>`: a variable-length list in a pool owned by the world.
-
-A schema (name, type, offset, default) is stored for every field. The inspector, scene file, hot reload, debugger and save games all use the same schema.
-
-### 5.3 Storage
-
-- One table per object type.
-- A table is a list of pages. A page holds 1,024 rows, and each column is contiguous and cache-line aligned within its page.
-- Pages never move, so growth cannot invalidate a pointer and has no copy spike.
-- A page is also the unit for jobs, change versions and culling cells.
-- Removal moves the last row into the hole, as in the prototype.
-- Handles are 64 bits: slot and generation, in one table for the whole world.
-
-**Object types stay fixed in version 1.** There is no "add component" at run time. That is the main source of complexity in other ECS designs, because it moves rows between tables. The replacement is a cheap *enabled* bit per optional component, for example `Burning`, which systems skip when off. An explicit "become another type" operation can come later if a real game needs it.
-
-### 5.4 Reaching other objects
-
-| Need | Tool | Safe because |
-|---|---|---|
-| Read another object | `lookup T` | Rejected if the same system writes T |
-| Read T of others while writing own T | `previous T` | Reads a copy from before the system. It costs memory and is declared explicitly |
-| Change another object | `send Message` to a handle | Messages are stored per job, then handled by a normal system |
-| Create or destroy | `create`, `destroy` | Deferred |
-| Total, minimum or count | `reduce` into a resource | One partial result per job, combined in page order |
-| Anything else | A task | Runs alone on its data |
-
-Messages are grouped by target object before the receiving system runs. The receiver can therefore run in parallel, with each object processing its own messages.
+## 3. What the author sees
 
 ```c
-message Damage { float amount; }
+extends MeshInstance3D;
+class_name Enemy;
 
-system bullet_hit(Bullet; read Hit hit; send Damage out) {
-    if (hit.target) { send(out, hit.target, { 10.0f }); }
+@export float speed = 3.0;
+@export float health = 100.0;
+Player target;
+
+void _ready() {
+    target = get_node("../Player");
 }
 
-system take_damage(Enemy; write Health hp; receive Damage list) {
-    for (int i = 0; i < list.count; i++) { hp->value -= list.items[i].amount; }
-    if (hp->value <= 0) { destroy(self); }
+void _process(float delta) {
+    Vector3 dir = position.direction_to(target.position);
+    position += dir * speed * delta;
+
+    if (position.distance_to(target.position) < 1.0) {
+        target.health -= 10.0 * delta;
+    }
+    if (health <= 0.0) {
+        queue_free();
+    }
 }
 ```
 
-This covers the usual reason ECS code needs locks.
+This is an ordinary CGD script. It works in a normal scene today. In an ECS scene the same file runs for all enemies at once. There are no components, systems, queries, locks or messages to write.
 
-### 5.5 Determinism
+Three things are new in the editor:
 
-The same build, input and step sizes give the same data and row order, whatever the number of workers. Two things are excluded: the numeric value of handles created in parallel, and identical results across different CPUs or compilers. Handles must not be used as random seeds, which the prototype's demos do through `self.slot`. A stable `Id` component serves that purpose.
+1. **Scene type.** *New Scene* offers "ECS Scene". An existing scene can be converted, and the original is kept.
+2. **A mark next to each function:** *parallel*, or *main thread* with the reason and line, for example "line 14 calls `OS.execute`".
+3. **The graph** (section 6). It is generated, and needs to be opened only to change it.
 
----
+Tree, inspector, prefabs, signals, groups, `get_node`, `instantiate` and `queue_free` keep their names and meaning.
 
-## 6. Execution
-
-### 6.1 Where it runs in the frame
-
-Hooks follow the order of `Main::iteration` and `SceneTree::process`:
-
-| Phase | When | Typical content |
-|---|---|---|
-| `fixed` | Each physics tick, before the physics step | Forces, AI, gameplay |
-| `fixed_results` | Start of the next tick, where nodes get physics results | Read moved bodies |
-| `update` | Each frame, after the nodes' `_process` | Animation, visual effects |
-| `transforms` | After `update` | World transforms from the hierarchy |
-| `present` | After `update`, alongside `transforms` and `extract` | Send changed values to nodes, prepare HCSR documents |
-| `extract` | Last, before `RenderingServer::draw` | Fill the render buffers |
-
-Every phase finishes before the main loop continues, and the main thread works on jobs while it waits. What is drawn is therefore always the current frame, so HCSR and OpenXR keep the same-frame behaviour they have now. The plan does not use or need Godot's separate render thread.
-
-**Later option.** `update` could start before the nodes' `_process` and finish after it, so that both really overlap. It needs strict rules on what scripts may read meanwhile, so it is not in version 1.
-
-### 6.2 Using Godot's worker pool
-
-Creating a second set of threads would compete with Godot, Jolt and the renderer for the same cores. The ECS uses the existing `WorkerThreadPool`, with one constraint learned from its code: every task goes through one mutex, and `wait_for_group_task_completion` makes the caller sleep instead of help.
-
-So the ECS posts one *runner* per worker at the start of a phase. Runners then take jobs from the ECS graph with atomic counters and never touch the pool until the phase ends. The main thread runs the same loop. If every pool thread is busy loading resources, the main thread still completes the phase alone, only slower.
-
-No change to the pool is needed for version 1.
-
-### 6.3 What is worth running in parallel
-
-This is decided from measured cost, not by the author. For each system the engine keeps a moving average of time per row:
-
-- expected total under about 50 µs: run on one thread, no split;
-- otherwise: size jobs to about 50 to 100 µs, rounded to whole pages;
-- systems that do not conflict overlap even when each is too small to split.
-
-The two constants are starting guesses, to be tuned in M1 on the PC and on the Quest 3S.
-
-| Work | Parallel? | Reason |
-|---|---|---|
-| Per-object movement, animation, timers, AI state | Yes, by page | Independent rows |
-| World transforms | Yes, by depth level | Siblings are independent. Small levels stay serial |
-| Preparing render data | Yes, by page | Writes to separate ranges |
-| Computing bounds | Yes, by page | One result per page |
-| Neighbour searches | Yes, after building a grid | Building is a parallel sort, queries only read |
-| Ray casts | Yes, in batches | Read-only between physics steps |
-| Reading physics results | Yes, by body | Independent bodies |
-| Physics step | Already is | Jolt uses the pool internally |
-| Applying creates and destroys | Serial at first | Usually few. Split by table if M1 shows a cost |
-| Renderer's spatial index update | Serial | Shared tree. Avoid it by batching (7.2) |
-| Resource creation, windows, input, audio, nodes, scripts | Main thread | Existing engine rules |
-| Long chains where each step needs the last | No | Nothing to split |
-
-A long list of small systems that all write the same component also cannot overlap. The explain panel shows this as the *critical path*: the shortest possible frame with unlimited cores. That number tells the author whether splitting a component would help.
-
-### 6.4 Explain
-
-A panel in the editor, extending the prototype's text output, answers three questions:
-
-1. What ran, when, and on which worker?
-2. Why did B wait for A? For example "both use `Velocity` of `Zombie`; A writes it".
-3. What is the critical path, and which system limits it?
+`.gd` files can work the same way, because CGD is translated to GDScript and both use one analyzer. Scripts need types to be fast. Untyped code still works, on the main thread.
 
 ---
 
-## 7. Engine integration
+## 4. The rules that make it safe
 
-### 7.1 Current bottlenecks
+Running objects in parallel means some effects cannot be instant. These rules are the whole contract:
 
-| Place | What happens today | Consequence |
+| # | Situation | What happens |
 |---|---|---|
-| `scene/main/scene_tree.cpp:1193` | Each processing node is visited through a virtual notification | Poor use of the CPU cache. Node threading works on whole groups |
-| `scene/3d/node_3d.cpp:112` | A parent's move recurses through all children. Notifications are then flushed one by one | Serial |
-| `renderer_scene_cull.cpp:4385` | Dirty instances are updated one by one: bounds, spatial tree, light pairing | Serial, 0.12 µs each |
-| `servers/server_wrap_mt_common.h:267` | A server call from another thread is copied into a shared queue | Workers must not call servers per object |
-| `mesh_storage.cpp:2154` | A MultiMesh needs a complete `Vector<float>`, and computes bounds from all rows when none are given | An extra copy and a serial loop |
-| MultiMesh in general | One bounding box for all rows | No culling inside the group |
-| `html_render_surface.cpp:711` | HTML documents are prepared one after another on the main thread | Costs add up |
-| `jolt_body_3d.cpp:1076` | Each moved body calls a script-style callback with a `Variant` | About 0.5 µs per body |
+| 1 | A script changes **its own** variables | Immediate, as today |
+| 2 | A script reads **another** object | It sees the latest finished value. For objects running the same script, that is the value from the start of the step |
+| 3 | A script changes **another** object, or calls a method on it without using the result | Applied as soon as this script's step ends, in scene order. Several `+=` or `-=` add up, so no hit is lost |
+| 4 | A script creates or removes objects | Applied at the end of the step. `queue_free` already works this way |
+| 5 | The compiler cannot prove that rules 1 to 4 give the expected result | The function runs on the main thread, in tree order, with today's exact behaviour |
 
-### 7.2 Rendering
+In the example, 500 enemies can hit the player in the same frame. Each subtracts from `target.health`, and the engine adds up the subtractions. The author did not have to think about it.
 
-**Path A: batches, the default.** Objects sharing mesh, material and render settings are drawn through MultiMesh-style buffers. The ECS computes transforms, previous transforms for motion vectors, colours and bounds in parallel, then submits each batch with one call.
+**Rule 5 is applied when a function, for example:**
 
-One batch per mesh would lose culling, so batches are divided into spatial cells, each with its own bounds. Cell size and assignment are the main open problem of this path. Known differences from separate instances:
+- changes another object, then reads back the value it changed;
+- uses the result of another object's method when that method also changes something;
+- uses `await`, untyped values or a `Dictionary`;
+- calls an engine function not marked as safe for this use.
 
-- culling, shadow culling and mesh detail level are decided per cell, not per object;
-- transparent objects do not sort correctly between cells;
-- the Mobile and Compatibility renderers limit lights per instance, which would become per cell.
+**One difference from a normal scene remains.** Godot runs nodes in tree order, so different scripts are interleaved: A1, B1, A2, B2. Here all A run, then all B. A script relying on the order between individual objects may behave differently. `process_priority` is respected, and a scene or script can be switched to *tree order*, which means main thread.
 
-Changes needed in the engine: submit from a raw pointer with supplied bounds, and update only changed ranges.
+**Check mode.** Because the script VM still exists, the editor can run the same scene both ways with the same input and report the first difference. This tests the compiler, and gives the author a way to trust it.
 
-**Path B: separate instances**, for objects that need exact culling, sorting, light limits or lightmaps. A new bulk call takes arrays of handles and transforms. The bounds and per-instance data are computed in parallel. The spatial tree and pairing remain serial, but can be skipped where an object's padded box did not change. That shortcut must be proven not to alter shadows or lighting, since rendering accuracy is a requirement. The bulk call can ship without it.
+---
 
-The author picks a path per object type. The default is A for opaque meshes and B for everything else.
+## 5. How it works behind the scene
 
-**Interpolation.** For objects moved in `fixed`, the ECS keeps the previous transform and interpolates in `extract`, in parallel. It does not use the scene tree's interpolation.
+### 5.1 Data
 
-### 7.3 Physics (Jolt)
+- Each combination of object type and script gets a table. Every variable is a column. `position`, `speed` and `health` above are three columns.
+- Tables are made of pages of 1,024 rows. Pages never move, so pointers stay valid while a table grows.
+- A reference to another object, such as `target`, is stored as a handle with a generation. A removed object is detected, never followed into freed memory.
+- Resources such as meshes are stored as numbers pointing to a table that holds the real references.
+- Strings and arrays are kept in side storage. Arrays of plain values are usable in parallel code. A `Dictionary` is not.
+- Each page records which columns changed, so unchanged data is neither recomputed nor sent again.
 
-- `Body` and `Collider` components create Jolt bodies directly, without nodes.
-- Before the step, forces, velocities and kinematic targets are sent in bulk.
-- After it, the ECS reads Jolt's list of active bodies in parallel straight into the transform columns. `jolt_space_3d.cpp:78` already uses that list.
-- Contacts become messages.
-- Ray casts are sent in batches. Godot's current ray query calls `flush_pending_objects()` on every call (`jolt_physics_direct_space_state_3d.cpp:455`). The batch must flush once first, then run read-only.
+### 5.2 Compiler
 
-ECS bodies and node bodies share one physics space, so they collide normally. Only Jolt is supported in version 1.
+The analyzer already resolves the type of every expression in a typed script, including which class a member such as `target.health` belongs to. That is the information needed to list what a function reads and writes. The compiler would also follow calls to other script functions.
 
-### 7.4 Native code
+The list for `_process` above:
 
-**How native works today.** A `.cgd` script can contain `native` functions. The editor extracts them, compiles them with Clang, MSVC, GCC or the NDK, and loads the library. On export, all scripts are linked into one library per target. A script calls one native function at a time. Arguments are numbers, strings, or read-only views of packed arrays, and arrays come back as new arrays.
+| Data | Access | Consequence |
+|---|---|---|
+| own `position`, `health`, `speed`, `target` | read or write own row | Safe to split over cores |
+| `Player.position` | read other | Must run after anything that moves the player earlier in the step |
+| `Player.health` | subtract on other | Recorded per job, added up afterwards |
+| `queue_free` | remove | Recorded |
 
-That is right for occasional calls and wrong for this use. A system needs writable pointers to many columns, called from any worker, with no `Variant` involved.
-
-**What to add.** The compiler, cache, diagnostics, completion, hot reload and export steps are reused. New parts:
-
-1. New declarations at file level: `component`, `message`, `resource`, `object`, `system`, `task`, `schedule`.
-2. The transpiler turns each `system` into a C function containing the loop over a page, with the body inlined, and a description of what it accesses.
-3. Each file exposes one entry point returning a table of descriptions, very close to the prototype's `EcsModuleDesc`.
-4. The engine loads that table and calls the functions directly with raw pointers.
+It then produces C, simplified here:
 
 ```c
-ecs;   // this .cgd file declares ECS code
-
-component Velocity { Vector3 value = {0, 0, 0}; }
-resource  Wind     { Vector3 direction; float strength; }
-
-object Leaf { Transform; Velocity; RenderMesh; }
-
-system drift(all; write Velocity v; read Wind wind) {
-    v->value = vec3_add(v->value, vec3_scale(wind->direction, wind->strength * dt));
+for (int i = first; i < last; i++) {
+    const Vector3 target_pos = lookup_position(target[i]);
+    Vector3 dir = direction_to(position[i], target_pos);
+    position[i] = add(position[i], mul(dir, speed[i] * delta));
+    if (distance(position[i], target_pos) < 1.0f)
+        record_add(job, target[i], PLAYER_HEALTH, -10.0f * delta);
+    if (health[i] <= 0.0f)
+        record_remove(job, i);
 }
-
-system move(all; write Transform xf; read Velocity v) {
-    xf->origin = vec3_add(xf->origin, vec3_scale(v->value, dt));
-}
-
-schedule update { drift; move; }
 ```
 
-`all` means every object type with these components. A type name restricts it.
+The author never sees this unless they ask for it.
 
-A body is ordinary C or C++ working on plain structs. It has no access to nodes, scripts or `Variant`. A small math header mirrors Godot's `Vector3`, `Quaternion` and `Transform3D`, with sizes and offsets checked at load for both float and double builds.
+**What exists already.** CGD has the compiler toolchain, cache, error positions, hot reload and export for native code on Windows, Linux, macOS and Android. What it compiles today is C written by hand inside `native` blocks. Ordinary CGD code runs on the script VM.
 
-**Safety.**
+**What is missing.** A translator from analysed CGD to C. This is the largest new piece of the project. `GDScriptCodeGenerator` is an abstract interface with one implementation, for bytecode, which shows the compiler is already separated from its output. Whether to reuse that interface or translate from the analysed syntax tree is to be decided in M1.
 
-- The body only receives what its signature lists. `read` gives `const` pointers.
-- At load, the engine rejects invalid combinations such as D3.
-- The editor warns about writable `static` or global variables in ECS files.
-- Debug builds check handles and detect writes to read-only pages by checksum.
-- C cannot be made fully safe. Bad pointer arithmetic can still corrupt memory.
+**Handwritten `native` functions** remain possible inside a script for special cases. Compiled code calls them directly with plain values. They run on the main thread unless marked safe by the author.
 
-**Other languages.** The description table is a C ABI, so a GDExtension in C++, Rust or another language can register systems the same way.
+### 5.3 Schedule
 
-**GDScript and ordinary CGD** can create a world, spawn objects, read and write components by handle, and send and receive messages, on the main thread only. They do not run as parallel systems, because the script VM's values and reference counts would cancel the benefit.
+- Each function of each script is a system. The engine builds a dependency graph from the lists above. If two systems conflict, they run in scene order. Otherwise they may overlap.
+- A system is split into jobs of whole pages. Job size comes from measured time per object. Under about 50 µs in total, it is not split.
+- Jobs run on Godot's existing worker threads. Every pool task takes one shared lock, and waiting for a group makes the caller sleep. So the engine starts one runner per worker for each step, and runners share jobs through atomic counters. The main thread helps instead of waiting.
+- Results do not depend on the number of cores, because recorded changes are applied in scene order.
 
-**Targets.** Windows, Linux, macOS and Android, the ones CGD native supports. Web is not covered.
+---
 
-### 7.5 Working with existing nodes
+## 6. The scene file and its graph
 
-A game is mostly existing nodes: cameras, lights, audio, particles, animated characters, controls. The ECS must drive them, not replace them.
+### 6.1 Contents
 
-**Principle.** Nodes and documents are *outputs* and *inputs* of the data, never part of it. Systems never touch a node. They write components, and the engine carries changes across at one point in the frame.
+`.ecscn` is a text file, converted to a compact binary form on export. It holds:
 
-**Which side an object belongs to**
+- objects, their parents, scripts and changed values, as in `.tscn`;
+- the systems, derived from the scripts and stored so that changes to the order show up in a diff;
+- the graph: states, transitions, and which systems run in each state.
 
-| Object | Where it lives |
+```
+[ecs_scene format=1]
+
+[object name="Player" type="CharacterBody3D" script="res://player.cgd"]
+[object name="Enemies/Enemy1" type="MeshInstance3D" script="res://enemy.cgd"]
+position = Vector3(10, 0, 4)
+
+[state name="Playing" start=true]
+physics = ["Player._physics_process"]
+process = ["Enemy._process", "Hud._process"]
+to = { "Paused": "input:pause", "GameOver": "Player.died" }
+
+[state name="Paused"]
+process = ["Hud._process"]
+to = { "Playing": "input:pause" }
+
+[state name="GameOver"]
+process = ["Hud._process"]
+```
+
+### 6.2 Connection to Godot's steps
+
+| Godot step | In the graph | Script function |
+|---|---|---|
+| Scene enters the tree | Start | `_ready` |
+| Input | Input | `_input` |
+| Before each physics tick | Physics | `_physics_process` |
+| Physics results available | Physics results | `body_entered` and similar signals |
+| Each frame | Process | `_process` |
+| Before drawing | Prepare drawing | Engine only: transforms, render data, HCSR |
+| Scene leaves the tree | End | `_exit_tree` |
+
+All work of a step finishes before Godot continues, and the main thread takes part. The picture always shows the current frame. HCSR and OpenXR keep their present latency.
+
+### 6.3 States
+
+A new scene has one state in which everything runs, so nothing needs to be configured. Adding states such as *Playing*, *Paused* and *GameOver* is done in the graph. A system that is not in the current state costs nothing. Scripts can change it with `scene.state = "GameOver"`, and may have `_enter_state` and `_exit_state` functions.
+
+**Assumption to confirm:** the state machine describes the *scene*. The same tool could later give each *object* a state, such as an enemy that is idle, chasing or dead. Objects in the same state would be stored together, and each state would have its own `_process`.
+
+---
+
+## 7. Doing everything a normal scene can
+
+`scene/register_scene_types.cpp` registers more than 400 classes. Rewriting them all is not realistic, and it is not needed. There are two kinds of object, and the author sees no difference except speed:
+
+| Kind | How it works | First version |
+|---|---|---|
+| **Native** | Built-in properties are columns. No `Node` exists | `Node3D`, `MeshInstance3D`, then `RigidBody3D`, `CharacterBody3D`, `Area3D`, `CollisionShape3D` |
+| **Hosted** | The engine keeps the real node behind the object. Script variables are still columns, and the script can still be parallel. Changes to built-in properties are collected, compared, and applied once on the main thread | Everything else: cameras, lights, sounds, particles, skeletons, animation, controls, `HTMLView`, add-ons |
+
+So an ECS scene can contain any node from the start. Types become native one by one, chosen by profiling.
+
+Scripts in C# or GDExtension run as they do today, on hosted objects.
+
+**The hard part.** Engine code and add-ons hold direct pointers to `Node`. A native object has none. If something outside the compiled scripts asks for one, the object must switch to hosted, or be represented by a temporary node. How often this happens decides how fast real projects get. M0 measures it.
+
+---
+
+## 8. Engine integration
+
+Current bottlenecks:
+
+| Place | What happens today |
 |---|---|
-| Many similar things: units, bullets, leaves, props | ECS object, drawn by the ECS |
-| Something that needs a node's features: a character with a skeleton, a light, a sound, particles | ECS object with a *companion node* |
-| One-off things: camera, environment, menus, level logic | Node, connected by a binding if needed |
+| `scene/main/scene_tree.cpp:1193` | Each processing node is visited through a virtual notification |
+| `scene/3d/node_3d.cpp:112` | Moving a parent recurses through its children, then notifies them one by one |
+| `renderer_scene_cull.cpp:4385` | Changed render instances are updated one by one |
+| `servers/server_wrap_mt_common.h:267` | A server call from a worker is copied into a shared queue |
+| `jolt_body_3d.cpp:1076` | Each moved body calls a script-style callback |
+| `html_render_surface.cpp:711` | HTML documents are prepared one after another |
 
-**Companion nodes.** An object type can name a normal `.tscn`, for example `companion "res://enemy_visual.tscn"`. The engine creates it on the main thread, reuses it from a pool, and removes it with the object. The skeleton, animation tree, sounds and particles inside work unchanged.
+### 8.1 Rendering
 
-**Bindings** connect a component field to a node property, and are set in the inspector or in code:
+The engine chooses the method; the author does not.
 
-```c
-bind Enemy.Transform      -> companion.global_transform;
-bind Enemy.Health.value   -> companion/Bar.value;
-```
+- **Separate instances** keep Godot's exact behaviour for culling, sorting and lights. A new bulk call accepts all changed transforms at once and computes bounds in parallel. The update of the shared spatial tree stays serial.
+- **Batches** are used when many objects share mesh and material and the result is the same. They are divided into spatial cells so that culling still works. Transparent objects, lightmaps, and lights per object on the Mobile and Compatibility renderers are excluded at first.
 
-1. A system writes `Health`. That marks the page as changed.
-2. In `present`, workers compare changed pages with the last value sent and collect real differences.
-3. The main thread applies that short list through the setter's direct pointer, without `Variant` conversion where the type allows it.
+Rendering accuracy is a requirement. Any batching rule must pass image comparison before it becomes automatic.
 
-So 10,000 enemies of which 30 were hit cause 30 property writes. The main-thread cost follows the number of *visible changes*. If every companion moves every frame, there is still a cost per node (about 0.25 µs for a plain mesh node, from 2.2), which is why large crowds should be drawn by the ECS.
+### 8.2 Physics
 
-**The other direction**
+Native bodies create Jolt bodies directly. After the step, workers read Jolt's list of active bodies into the columns (`jolt_space_3d.cpp:78` already uses that list). Contact signals keep their names, and the receiving script function runs like any other system. Ray casts from a script are possible in parallel once pending changes are flushed beforehand; today every query does that itself.
 
-- Signals become messages: a button's `pressed` or an area's `body_entered` can be bound to a message type.
-- A `FollowNode` component copies a node's transform into the data before `update`.
-- Scripts use `world.spawn(...)`, `world.send(...)` and `world.get(...)` on the main thread.
-- Messages marked `export` arrive as signals, in one batch per frame.
-- Pausing, visibility and removal follow the host node.
+### 8.3 HCSR
 
-### 7.6 HCSR
-
-HCSR already has the right shape: changes are queued, and each document is prepared once per frame just before drawing (`frame_pre_draw`). What is missing is control over how much is touched, and use of more than one core. There are four parts, in order of importance.
-
-**1. Bind values, and send only visible changes.**
+An `HTMLView` is placed in the scene and used from a script exactly as now:
 
 ```c
-bind Player.Health.value -> hud "#hp"    text "%d";
-bind Player.Speed.value  -> hud "#speed" text "%.0f km/h" every 0.1s;
-bind Player.Heading      -> hud "#arrow" rotate;
+extends Node;
+
+HTMLView view;
+Player player;
+
+void _ready() {
+    view = get_node("../HTMLView");
+    player = get_node("../Player");
+}
+
+void _process(float delta) {
+    view.set_element_text("hp", str(int(player.health)));
+    view.set_element_style("arrow", "transform:rotate(%ddeg)" % int(player.heading));
+}
 ```
 
-The formatted result is compared, not the raw value, so speed going from 87.31 to 87.34 sends nothing. Several writes to one element in a frame become one. `every` limits values nobody can read at 120 Hz. Formatting and comparing run on workers. Everything goes to HCSR in one native call, without the array of dictionaries scripts use today. Elements are found once and kept as handles, which removes the search measured in 2.3.
+Behind it, the engine:
 
-Movement, rotation, scale and opacity use transforms and never a layout property. That is the cheap path in 2.3.
+1. collects these calls instead of executing them one by one;
+2. drops a call if the value is the same as last time, and keeps only the last value per element and property;
+3. sends the rest to HCSR in one native call;
+4. prepares changed documents on workers, beside the render preparation, and waits for all of them before drawing.
 
-**2. Prepare documents on workers, in the same frame.** HCSR's interface documents that different scenes may be stepped at the same time, and each view here already has its own runtime. Today they run one after another on the main thread. The proposal:
+So writing the text on every frame costs almost nothing unless the visible text changes. That is what the binding syntax of revision 2 was for, without the syntax.
 
-- after all scripts and `update` are finished, each changed document becomes a job;
-- these jobs run *alongside* `transforms` and `extract`, on other cores;
-- all of them finish before drawing starts.
+HCSR's interface documents that different scenes may be stepped at the same time. This has not been tried here. A shared font lock in `hcsr_newest_text.cpp` may limit the gain.
 
-The picture contains this frame's data, as it does now. No latency is added and rendering stays synchronous. A 5 ms document would then cost frame time only if it takes longer than the ECS work beside it. The cost of a frame becomes that of the slowest document instead of the sum.
+Two limits come from HCSR and not from this design:
 
-This has not been tried. Points to verify: text shaping calls back into Godot, and `hcsr_newest_text.cpp` holds a shared font lock in places, which could limit the gain. Image loading callbacks and view signals must stay on the main thread. A script that edits a document from its own `frame_pre_draw` handler would miss the cut-off, so views opt in.
-
-**3. Split documents by how often they change.** A static menu, a HUD and a scoreboard should be separate views, because cost follows the size of a document that changed. The editor can warn when a large document changes every frame, and name the binding responsible.
-
-**4. Do not use one document element per world object.** For 500 health bars or name tags above units, moving elements one by one is the wrong tool. Instead, HCSR draws a *template* once into a texture and the ECS draws it as instanced quads, with position, fill amount and colour from components. The author keeps designing in HTML and CSS. Limit: parts that differ per object must be simple values such as a fill, a colour, a number from a digit strip, or one of a set of prepared images.
-
-**Lists** such as an inventory or a scoreboard bind a query to a parent element and a row template. Rows are matched by object handle, so the engine sends only insertions, removals, moves and changed cells. Only visible rows exist in the document.
-
-**Input.** HCSR reports the element that was clicked. Bound rows and templates know their object, so a click becomes a message with that object's handle. Clicks on instanced templates are found by an ECS query, since HCSR does not know their positions.
-
-**A possible fix in HCSR itself.** The largest single gain is probably there: rebuild only the draw data of changed elements instead of the whole document. It would help every project using HCSR, with or without ECS, and is separate work. This plan does not depend on it. Finding elements through an index is a much smaller fix of the same kind.
-
-**Example budget: a HUD of 125 elements changing every frame, two static menus, and 300 health bars**
-
-| Part | Cost on this PC | Basis |
-|---|---:|---|
-| Two unchanged menus | about 0 | Measured |
-| HUD, several texts per frame | 1.4 to 2.1 ms, on a worker beside other jobs | Time measured on the main thread. Worker use is untested |
-| 300 health bars | One instanced batch | Batch cost measured with cubes, not with this template |
-| Same content as one large document | about 5 to 11 ms on the main thread | Measured for 500 to 1,000 elements |
+- **Large documents.** One changed text rebuilds the draw data of the whole document (2.3). Separate views for a HUD and a menu reduce this now. Rebuilding only changed elements would solve it for all projects, as separate work in HCSR.
+- **Hundreds of labels above units.** One element per unit is too slow. A new node type could draw one HTML design many times with a few changing values. It would be used like any other node.
 
 ---
 
-## 8. Scene file and editor
+## 9. Editor and debugging
 
-### 8.1 File
-
-`.ecscn` is text, for readable diffs. It stores object types used, objects with parent and changed values only, nested ECS scenes with their overrides, and external resources. Export writes a binary form laid out by column, which loads by copying pages and patching handles and asset numbers. Component values are stored by field name, so a changed struct can still load an older file.
-
-It is a new resource type, `EcsScene`, not a variant of `PackedScene`. Many editor and engine checks compare against `"PackedScene"` by name, for example `editor_node.cpp:1814` and `:6702` and `filesystem_dock.cpp:1605`. Each must be reviewed. The extension must not be `.escn`, which Godot already uses for Blender exports.
-
-An ECS scene can be the project's main scene. The engine then creates the host node itself.
-
-### 8.2 Editing
-
-Godot's scene tree, inspector, undo, selection and gizmos all operate on nodes. Rewriting them would cost more than the rest of this plan.
-
-**Proposal:** while an ECS scene is open in the editor, each authored object is represented by a lightweight editor-only node, `EcsObjectProxy3D`. The inspector shows its components as sections, using the schema. Saving converts proxies to `.ecscn`. Running the game never creates them.
-
-- For: the standard tools work, and users keep the workflow they know.
-- Against: editing has node costs. Scenes with a few thousand hand-placed objects are fine by design. Hundreds of thousands are not, and should be generated by a task or a scatter tool.
-
-The editor view previews static data. Systems run only when the game runs, or on an explicit *Simulate* button that works on a copy.
-
-### 8.3 Hierarchy
-
-`Parent` is an optional component. Types without it have no hierarchy cost. The derived order, grouped by depth, is rebuilt only when the structure version changes. Destroying a parent destroys its children, as in Godot, with an explicit *detach* alternative. The prototype turns the children into roots instead.
+- Opening an ECS scene shows normal nodes in the tree, the 3D view and the inspector, so existing tools work. Saving writes `.ecscn`. Running does not create nodes for native objects. Scenes with many thousands of hand-placed objects have today's editing cost.
+- A breakpoint in a script moves that script to the VM for the debugging session.
+- Changed scripts are swapped between frames. Variables are kept by name.
+- The profiler lists each script function with total time, time per object, and what it waited for.
+- Compiling takes time. Until it finishes, the scene can run on the VM.
 
 ---
 
-## 9. Hot reload and debugging
+## 10. Out of scope for the first version
 
-- State lives in the engine, so changed code is swapped between frames.
-- If a component changed, its columns are converted by field name. New fields get their default. A change that cannot be converted is reported and the old code keeps running.
-- The remote debugger gets a world view: types, row counts, one object's values, and the graph.
-- Each system appears by name in the profiler.
-
----
-
-## 10. Out of scope for version 1
-
-Adding components at run time, networking, skeletal animation and `AnimationPlayer` on ECS objects, navigation agents, particles, audio sources as objects, 2D, script systems on workers, GPU simulation, worlds running concurrently with each other, and conversion of existing node scenes. An object needing one of these uses a companion node (7.5).
+2D native types, networking, GPU simulation, web export, making every node type native, and parallel execution of untyped scripts. All except web still work, as hosted or main-thread code. Web has no CGD native support today, so an ECS scene there would run on the VM.
 
 ---
 
 ## 11. Milestones
 
-Each one ends with something measurable. Later ones are not started if an earlier target fails.
-
 | # | Content | Done when |
 |---|---|---|
-| **M0** | Repeatable benchmark in the repository: moving instances, hierarchy, physics, spawn and destroy. Node version, *best hand-written version* (MultiMesh plus CGD native), and prototype | Numbers reproduce within 10% over 5 runs, on the PC and the Quest 3S |
-| **M1** | `modules/ecs`: tables, handles, commands, messages, graph, runners. Systems in C++ only, no rendering | Tree workload within 10% of the prototype at 1, 8 and 16 workers. A randomised test shows identical data for 1 to 16 workers over 10,000 generated schedules. D1 to D5 each have a test |
-| **M2a** | Rendering path A, and the host node | 200,000 moving objects: main-thread submission under 1 ms and whole CPU frame under 8 ms on the PC. Image comparison with the node version. Same-frame check with HCSR and OpenXR |
-| **M2b** | Bindings, companion nodes, HCSR preparation on workers (C++ interface only) | The scene of M2a plus a changing HUD of 125 elements, 300 HTML-designed health bars and 200 companion nodes. The UI adds under 1 ms to the frame. Every displayed value belongs to the current frame, checked for each frame. HCSR image tests unchanged |
-| | **Go or no-go** | At least 3 times faster than nodes, *and* no slower than the hand-written version, *with the UI and companion nodes running* |
-| **M3** | CGD declarations, math header, diagnostics, export on all four targets | The tree demo is written only in `.cgd`, and is shorter than the prototype's `tree3d.c` without its GL code |
-| **M4** | Scene file, proxies, inspector, main scene support | Create, edit, undo, save, reopen, run and export an ECS scene without writing setup code |
-| **M5** | Jolt bodies, contacts, ray batches | 4,000 bodies: cost beyond the physics step itself under 0.2 ms per tick |
-| **M6** | Explain panel, hot reload with migration, debugger | Change a component's fields while running and keep the state |
-| **M7** | Bulk separate instances (path B), then the overlap option of 6.1 | 20,000 separate instances accepted in half the present time, with identical images |
+| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be parallel, compiled but serial, or neither, and why. **If most real code falls in the last group, the design changes before anything is built** |
+| **M1** | Translator from typed CGD to C, one thread, normal scenes and tables in a test harness | Same results as the VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes |
+| **M2** | Tables, rules 1 to 5, schedule, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
+| | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
+| **M3** | Scene file, editor, conversion, hosted nodes including `HTMLView` | An existing scene with a HUD, sounds and an animated character is converted, plays the same, and can be edited, saved and exported |
+| **M4** | Graph and states | The states of 6.1 work without code. The graph explains why a function waits |
+| **M5** | Physics types | 4,000 bodies: cost beyond the physics step under 0.2 ms per tick |
+| **M6** | HCSR: collected calls, documents on workers | A HUD of 125 elements changing every frame adds under 1 ms. Every value shown belongs to the current frame. HCSR image tests unchanged |
+| **M7** | More native types, hot reload, check mode in the editor | Chosen from profiles of real projects |
 
-M3 comes before M4 on purpose. The editor needs the schema that the declarations produce.
-
-The comparison with the hand-written version matters. MultiMesh plus one native function is available today. If ECS scenes are only as fast, their value must come from being simpler to write and from running unrelated systems together, and the M3 demo has to show that.
+M1 has value on its own: faster scripts in normal scenes, even if the rest is never built.
 
 ---
 
 ## 12. Risks
 
-| Risk | Effect | Response |
-|---|---|---|
-| Batching loses culling or changes the image | Fast demo, unusable in real scenes | M2 includes a wide scene with most objects off-screen. Path B remains available |
-| Real games have hundreds of objects, not 200,000 | Little gain for the added concept | The small-work rule keeps overhead low. M0 includes a 500-object case, where ECS must not be slower than nodes |
-| HCSR does not scale across workers because of shared font or memory locks | A large HUD stays a main-thread cost | Measure first in M2b with two views. Fallbacks: smaller documents, and the draw-data fix in HCSR |
-| Memory bandwidth limits scaling | More cores bring no gain | Small components, page skipping by version. Seen already: 8 to 16 workers gained only 25% |
-| Quest has few cores and heat limits | PC targets do not transfer | Measure there from M0, and tune the job sizes per device |
-| Fork maintenance | Conflicts at each Godot update | Keep the code in `modules/ecs`. Engine edits are limited to new functions and a few hooks |
-| Two ways to build a scene | Users unsure which to use | Clear rule: many similar moving things use ECS, everything else uses nodes |
-| A native error crashes the game or editor | Lost work | Systems do not run in the editor process unless *Simulate* is pressed |
+| Risk | Response |
+|---|---|
+| **The translator is a large project**, and must match the script VM exactly, including number conversion and errors | Start with a small typed subset. Everything else falls back to the VM. Compare both automatically |
+| **Real scripts mostly need the main thread**, because they call nodes all the time | M0 measures it first. Collected calls (rule 3) cover the usual case, which is setting something without reading a result |
+| **The rules surprise people**: a value changed on another object is not visible at once | Reading it back is detected and handled by rule 5. Check mode finds the rest |
+| **Speed is hard to predict**, because one line can move a function to the main thread | The mark and reason are shown while typing |
+| **Add-ons and engine code need real nodes** | Hosted objects |
+| **Batching changes the picture** | Separate instances by default until proven identical |
+| **Compile time slows down iteration** | Run on the VM until the native version is ready |
+| **Merging new Godot versions** | New code in its own module. Small, listed hooks in the engine |
 
 ---
 
-## 13. Questions for Astra
+## 13. Why not simply improve normal scenes?
 
-Current recommendation first. Objections are most useful on 1 to 4, 10 and 11.
-
-1. **Fixed object types.** Is dropping "add component at run time", with an enabled bit instead, an acceptable limit, or will real gameplay code run into it quickly?
-2. **Batches in spatial cells (7.2).** Is that the right default, or should bulk separate instances come first because they keep Godot's exact rendering behaviour?
-3. **Editor proxies (8.2).** Accept node costs while editing, or build dedicated ECS editing tools?
-4. **Order from the written schedule.** Conflicting systems run in the order listed. The alternative is explicit `before` and `after` rules. The list is simpler, but does it hold up when several files add systems?
-5. **Messages as the only way to change another object.** Is one extra stage per interaction chain acceptable?
-6. **Native bodies in C or C++.** They are fast and reuse existing tooling, but are not memory-safe. Is a restricted, checked CGD subset compiled to C worth its cost?
-7. **Pages of 1,024 rows for every type.** Or a fixed byte size per page, so that large and small components behave alike?
-8. **ECS `update` after nodes' `_process`.** Scripts then see their own changes applied in the same frame, but see ECS results one frame later unless they read after `update`. Is the opposite order better?
-9. **Is anything in section 6.3 classified wrongly?**
-10. **HCSR on workers (7.6).** Is starting the documents beside `extract` and joining before drawing sound, or does something in Godot's frame order prevent it?
-11. **Bindings.** Is a declared link from field to property enough for real UI code, or will people need custom code between them so often that a main-thread `present` task should be the main tool?
-12. **Is the go or no-go test in section 11 strict enough?**
+Compiling scripts helps normal scenes too, and M1 delivers that. The rest needs a different scene, because a `Node` is a separate object with its own memory, reachable by any code at any time. That prevents both columns and safe parallel execution. A new scene type can state the five rules without breaking existing projects.
 
 ---
 
-## 14. Decisions for the project owner
+## 14. Questions for Astra
 
-- Is the first target a real project, or a general engine feature? A real scene would replace the tree as the main benchmark.
-- 3D first and 2D later is assumed. Is that right?
-- Should the defects D1 to D5 be fixed in the prototype too, or is it now only a reference?
+1. **The five rules.** Are they enough to feel like normal scripting, and is there a common gameplay pattern where they give a wrong result that rule 5 does not catch?
+2. **Script by script instead of tree order (section 4).** Right default, or should the engine detect scripts that depend on the order?
+3. **Translate CGD to C, or something else?** The alternatives are translating GDScript bytecode, or generating LLVM code directly.
+4. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
+5. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
+6. **Native objects with no `Node`.** What should happen when an add-on asks for one?
+7. **The graph.** Should it be stored in the scene file, or be a separate resource shared by several scenes?
+8. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
+9. **Are the go or no-go targets strict enough?**
+
+## 15. Decisions for the owner
+
+- Is the state machine about the scene, each object, or both (6.3)?
+- Which project should M0 analyse first?
+
+---
+
+## Appendix A. The prototype
+
+It proved that data in columns with known access scales: 7.1 times faster with 16 workers (2.1). Its hand-written declarations become the *output* of the compiler here, so its ideas remain while its syntax goes.
+
+Defects found, to avoid in the new runtime:
+
+| # | Problem | Evidence | Answer |
+|---|---|---|---|
+| D1 | **Conflicting systems can run in the wrong order.** Launch only checks what is running *now*, not what is still waiting earlier in the list. | Reproduced. Systems A (writes X), B (reads X, writes Y), C (reads Y): C ran before B in 100 of 100 frames. `scheduler.c:241`. `Tree3D` has the same shape: `ComputeWorld` can run before `Animate`, giving transforms one frame late. The README promises declaration order. | Build a fixed graph: for each conflicting pair, the earlier one points to the later one. |
+| D2 | **A full job queue silently loses jobs, and the step then waits forever.** | By reading. `q_push` returns 0 at 4,096 entries, both callers ignore it and still count the job. A `parallel_for` over more than about one million rows can reach it. | Jobs are index ranges claimed from a counter, so there is no queue to fill. |
+| D3 | **A system can race with itself.** Writing component T while also using `QUERY(T)` or `LOOKUP(T)` is accepted. One chunk then reads rows another chunk is writing. | By reading. The load check in `world.c:618` only rejects the `_MUT` forms. | Reject at load. Here the compiler does it (rule 2). |
+| D4 | **Creating objects can move the slot table while other workers read it.** | By reading. `world.c:100` reallocates under `create_lock`, but `api_lookup` takes no lock. | A paged slot table whose pages never move. |
+| D5 | **`Tree3D` rebuilds its hierarchy only when the row count changes.** Reparenting, or one destroy plus one create, is missed. Depth stops at 32 without an error. | By reading. The first part is acknowledged in a comment. | A structure version number, plus cycle detection with an error. |
