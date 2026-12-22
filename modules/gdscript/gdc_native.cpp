@@ -2096,6 +2096,10 @@ Error GDCNative::build(const String &p_path, const String &p_id, const String &p
 	if (!windows && language != "c") {
 		args.push_back(macos || android ? "-lc++" : "-lstdc++");
 	}
+	if (!windows && !macos) {
+		// The C driver does not link the math library by default. After the inputs, because the order matters.
+		args.push_back("-lm");
+	}
 	int code = -1;
 	String output;
 	print_verbose("Compiling CGD native C: " + p_path);
@@ -2491,6 +2495,10 @@ Error GDCNative::build_export(const Vector<NativeUnit> &p_units, const String &p
 	}
 	if (!windows && needs_cpp) {
 		link.push_back(macos || p_platform == "android" ? "-lc++" : "-lstdc++");
+	}
+	if (!windows && !macos) {
+		// The C driver does not link the math library by default. After the inputs, because the order matters.
+		link.push_back("-lm");
 	}
 	int status = -1;
 	if (capture_compiler(target.compiler, link, r_error, &status) != OK || status != 0 || !FileAccess::exists(library)) {
