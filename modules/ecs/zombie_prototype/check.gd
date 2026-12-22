@@ -455,6 +455,7 @@ func outside() -> void:
 		result("%d random uses in each of 60 steps, 300 objects" % amount, a, b)
 	# Other steps of the engine on the same objects, with the real frame loop.
 	result("_physics_process on the same objects, and a tween", await in_steps(false), await in_steps(true))
+	result("two batches that read each other", in_pairs(false), in_pairs(true))
 	print("outside: %d failed" % failed)
 
 func new_outside(holder: Node, shared: Node, i: int) -> Node3D:
@@ -484,11 +485,35 @@ func play_outside(batched: bool, n: int, steps: int, use_it: Callable) -> Array:
 	batch.free(); holder.free(); shared.free()
 	return [answers, note, still]
 
+func in_pairs(batched: bool) -> Array:
+	var holders := []; var batches := []; var note := ""
+	for h in 2:
+		var holder := Node3D.new(); root.add_child(holder); holders.append(holder)
+		for i in 50:
+			var o = load("res://vm_tests/cases/object_pair.cgd").new(); o.position.x = i + h * 100; holder.add_child(o); o.set_process(false)
+	for h in 2:
+		for o in holders[h].get_children(): o.other = holders[1 - h].get_child(7)
+	for h in 2:
+		var batch := ECSScriptBatch.new(); holders[h].add_sibling(batch); batches.append(batch)
+		if batched and not batch.take_over(holders[h].get_children()): note = "  (refused: %s)" % batch.get_failure()
+	for step in 40:
+		for h in 2:
+			if batched and batches[h].is_active(): batches[h].step(0.1)
+			else:
+				for o in holders[h].get_children(): o._process(0.1)
+	if batched and note == "": note = "  (%s)" % ("batches" if batches[0].is_active() and batches[1].is_active() else "stopped")
+	var all := []
+	for h in 2:
+		for o in holders[h].get_children(): all.append([o.seen, o.speed, o.position])
+	for node in batches + holders: node.free()
+	return [all, note]
+
 func in_steps(batched: bool) -> Array:
 	game.set_process(false)
 	var holder := Node3D.new(); root.add_child(holder)
 	var shared = load("res://vm_tests/cases/shared_none.cgd").new(); root.add_child(shared)
-	for i in 5: new_outside(holder, shared, i).fixed_delta = true
+	for i in 5:
+		var o := new_outside(holder, shared, i); o.fixed_delta = true; o.set_physics_process(true)
 	var objects := holder.get_children()
 	var batch := ECSScriptBatch.new(); holder.add_sibling(batch); var note := ""
 	if batched and not batch.take_over(objects): note = "  (refused: %s)" % batch.get_failure()
@@ -497,7 +522,7 @@ func in_steps(batched: bool) -> Array:
 	while objects[0].ticks < from + 20: await physics_frame
 	var all := []
 	# How many frames fit between two ticks is up to the clock, so compare per frame and per tick.
-	for o in objects: all.append([o.ticks - from, o.position.y, o.position.z, is_equal_approx(o.value, o.steps * 0.5), o.steps == objects[0].steps, o.steps > 0])
+	for o in objects: all.append([o.ticks - from, o.position.y, o.position.z, is_equal_approx(o.value, 1.0 + o.steps * 0.5), o.steps == objects[0].steps, o.steps > 0])
 	if batched and note == "": note = "  (%s)" % ("batch" if batch.is_active() else "stopped")
 	batch.free(); holder.free(); shared.free()
 	return [all, note]

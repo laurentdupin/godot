@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 12)
+# ECS scenes in Godot: draft plan (revision 13)
 
 Status: draft for review. A first batch VM exists as a test (2.7). The scene type, workers and editor parts are not implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 12 follows Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 13 adds references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -183,10 +183,28 @@ With zombies standing still and their scripts off, the node version also takes 1
 - **Calls belong at their place in the script.** Saving them up and running them after the script caused most of the wrong results. Copied into the caller, they are both correct and fast.
 - **"The closest one" needs no new rule.** The compiler finds the instructions that depend on the object before, and runs only those one object at a time. `counts[cell] += 1` and "keep the smallest" are recognised as single instructions. In the zombie game 17 of 131 instructions are left, all for the player's health.
 - **A rare effect does not need a slow script.** Undoing the step is enough (4).
-- **References are the weak point.** Another script can only use a zombie as a normal object. The test copies the values of each zombie that was ever handed out, in both directions, on every step. That is cheap for 20 and not for 5,000. Native objects need references that read the columns directly. Until then, a script that finds a zombie another way, such as `get_children()`, reads old values unless it calls `sync_to_nodes()`. **This is the one known case where the test version does not keep the rule of section 4.**
+- **References need no copying** (see below). The first version copied each zombie that was ever handed out, in both directions, on every step. A script that found a zombie another way read old values.
 - **One shader value per node does not carry over to a batch.** The health bar needed a second shader, chosen by hand. The engine must do this itself.
 
-**Limits.** One PC, one run of each, in an editor build. The normal version is unsteady: 12 to 21 ms at 5,000 in most runs, and 35 ms in one. The value above is the highest of three repeats. The versions also draw differently, so the table compares whole solutions, not only the VM. No workers. A batch stops, and its nodes run normally, when one of them is removed or hidden. It does not notice every later change, such as another mesh, or another node that starts processing in between. Supported: numbers, vectors, `if`, early returns, script functions, packed arrays and a few maths functions. Not supported yet: loops, strings, creating or removing objects during play, references that differ per object, and scripts that extend a script. Objects are ordinary nodes that hand their work over, so they still cost their memory and loading time.
+**References.** The columns hold the only current values. The first time anything else uses a node, that node gets its values back and keeps them until the next step, which takes them in again. `Node3D` and GDScript make one short check before they use stored values. This works for scripts, signals, tweens, native calls and children of the node, because all of them go through those functions. `sync_to_nodes()` is gone.
+
+- **Same results** for 38 ways to use an object from outside, for 19,000 random uses of 300 objects over 60 steps, for a `_physics_process` on the batched objects, and for two batches that read each other (`check.gd -- outside`). Nine pictures are identical, also when an object moves after the batch ran. Moving, adding or removing a child, or replacing the script, ends the batch without changing the result.
+- **Normal scenes did not measurably slow down.** Reading or setting a position, and calling a script function, take 35 to 59 ns with and without the check. Differences are within 2 ns, except one of 4 ns in favour of the new build.
+- **The gain shrinks with the share of objects used from outside.** Time for a small script and for reading two values from each used object, without drawing, for 5,000 objects:
+
+| Used from outside in each step | Normal scripts | Batch VM |
+|---:|---:|---:|
+| 0% | 3.2 ms | 0.04 ms |
+| 1% | 2.5 ms | 0.06 ms |
+| 10% | 2.1 ms | 0.33 ms |
+| 50% | 3.4 ms | 1.7 ms |
+| 100% | 3.5 ms | 4.5 ms |
+
+The normal version should only get slower down this table. That it does not shows how rough these numbers are, as other programs kept the PC busy. At 100% the batch is slower than normal scripts in this test, because each handed-out object costs about 0.6 µs. Two scripts that both visit all objects should therefore both be batches, which M2 must make fast.
+
+**Limits of references.** A node in a batch can only be used on the main thread. From another thread, it reports an error and gives an old value. Refused: physics interpolation, a script with `_notification`, and a reference from an object to one of its own children or to another object of the same batch.
+
+**Limits.** One PC, one run of each, in an editor build. The normal version is unsteady: 12 to 21 ms at 5,000 in most runs, and 35 ms in one. The value above is the highest of three repeats. The versions also draw differently, so the table compares whole solutions, not only the VM. No workers. A batch stops, and its nodes run normally, when one of them is removed or hidden. It does not notice every later change, such as another mesh, or another node that starts processing in between. Supported: numbers, vectors, `if`, early returns, script functions, packed arrays and a few maths functions. Not supported yet: loops, strings, creating or removing objects during play, references that differ per object or point into the same batch, and scripts that extend a script. Objects are ordinary nodes that hand their work over, so they still cost their memory and loading time.
 
 ### 2.8 What follows
 
@@ -617,6 +635,7 @@ scripts (parallel, columns only) -> transforms (parallel) -> one hand-over -> re
 | Renderer: batches of equal objects | New, uses the existing MultiMesh | Medium |
 | Lights, cameras, particles, probes, decals | None. Hosted nodes | - |
 | Physics | Read moved bodies in bulk, keep the node and its Godot body at first | Large |
+| `Node3D`, script variables | A check before stored values are used. Done (2.7) | Small |
 | `Node3D` and mesh types | New versions on columns: 310 functions | Large |
 | Scene tree: groups, signals, paths, `instantiate` | Unchanged. The nodes are real | Small |
 | Script VM | New batch execution (5.2) | Large |
@@ -650,7 +669,7 @@ The sizes are estimates from reading the code.
 | **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. It also lists which engine functions the projects call and how often, and how many objects share each script. DeepDesktop has a first rough scan (2.5). The zombie game (2.6) is the second subject. **If most code of that game is in the "neither" group, the design changes before anything is built** |
 | **M1**, started (2.7) | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
 | **M1a**, done (2.7) | The same result as a normal scene for everything the batch VM accepts | Each example of the review gives the same result or is refused, with and without optimizations (2.7) |
-| **M1b** | References: real nodes whose values live in columns | Scripts, signals and add-ons see the current value without copying. Speed measured with 0 to 100% of the objects used from outside |
+| **M1b**, done on one thread (2.7) | References: real nodes whose values live in columns | Scripts, signals and add-ons see the current value without copying. Speed measured with 0 to 100% of the objects used from outside |
 | **M1c** | Loops | Same results with uneven counts, nested loops, `break`, `continue` and `return` |
 | **M2** | Tables, ordering between scripts, creating and removing objects, then workers: first independent work, then shared counts and smallest values. `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |

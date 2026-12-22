@@ -1,0 +1,11 @@
+extends Node3D;
+class_name CaseObjectPair;
+// Reads an object of another batch, which reads one of this batch.
+CaseObjectPair other;
+float speed = 1.0;
+float seen = 0.0;
+void _process(float delta) {
+    seen += other.position.x + other.speed;
+    speed += 0.25;
+    position.x += speed * delta;
+}
