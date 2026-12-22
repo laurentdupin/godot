@@ -124,6 +124,10 @@ private:
 
 		mutable MTNumeric<uint32_t> dirty;
 
+		// The current transform may be held elsewhere, or that of a parent. Every use
+		// of the transform checks this, so it stays next to it in memory.
+		ExternalRow external;
+
 		Viewport *viewport = nullptr;
 
 		bool top_level : 1;
@@ -150,6 +154,9 @@ private:
 		bool fti_is_identity_xform : 1;
 		bool fti_processed : 1;
 
+		bool external_is_parent = false;
+		bool is_visibility_parent = false; // Of another node. Stays set.
+
 		RID visibility_parent;
 
 		Node3D *parent = nullptr;
@@ -161,11 +168,6 @@ private:
 		uint32_t index_in_parent = UINT32_MAX;
 
 		ClientPhysicsInterpolationData *client_physics_interpolation_data = nullptr;
-
-		// The current transform may be held elsewhere, or that of a parent.
-		ExternalRow external;
-		bool external_is_parent = false;
-		bool is_visibility_parent = false; // Of another node. Stays set.
 
 #ifdef TOOLS_ENABLED
 		Vector<Ref<Node3DGizmo>> gizmos;
@@ -181,12 +183,15 @@ private:
 
 	// Call one of these before using the local transform in `data` directly.
 	_FORCE_INLINE_ void _use_local() const {
-		if (!data.external_is_parent) {
+		if (unlikely(data.external.owner) && !data.external_is_parent) {
 			data.external.use();
 		}
 	}
 	_FORCE_INLINE_ void _use_local_for_change() const {
-		if (unlikely(data.external_is_parent)) {
+		if (likely(!data.external.owner)) {
+			return;
+		}
+		if (data.external_is_parent) {
 			data.external.changed(); // Its place relative to the parent is expected to stay.
 		} else {
 			data.external.use();
