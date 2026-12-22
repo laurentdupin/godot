@@ -2134,12 +2134,9 @@ String EditorExportPlatformAndroid::get_export_option_warning(const EditorExport
 }
 
 void EditorExportPlatformAndroid::get_export_options(List<ExportOption> *r_options) const {
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/debug", PROPERTY_HINT_GLOBAL_FILE, "*.apk"), ""));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/release", PROPERTY_HINT_GLOBAL_FILE, "*.apk"), ""));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "gradle_build/use_gradle_build"), false, true, false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "gradle_build/gradle_build_directory", PROPERTY_HINT_PLACEHOLDER_TEXT, "res://android"), "", false, false));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "gradle_build/android_source_template", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "gradle_build/compress_native_libraries"), false, false, true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "gradle_build/minification"), false, false, true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "gradle_build/export_format", PROPERTY_HINT_ENUM, "Export APK,Export AAB,Export AAR"), EXPORT_FORMAT_APK, false, true));
@@ -2256,12 +2253,8 @@ bool EditorExportPlatformAndroid::get_export_option_visibility(const EditorExpor
 			p_option == ANDROID_SPLASH_BRANDING_IMAGE_OPTION) {
 		return advanced_options_enabled;
 	}
-	if (p_option == "gradle_build/gradle_build_directory" || p_option == "gradle_build/android_source_template") {
+	if (p_option == "gradle_build/gradle_build_directory") {
 		return advanced_options_enabled && bool(p_preset->get("gradle_build/use_gradle_build"));
-	}
-	if (p_option == "custom_template/debug" || p_option == "custom_template/release") {
-		// The APK templates are ignored if Gradle build is enabled.
-		return advanced_options_enabled && !bool(p_preset->get("gradle_build/use_gradle_build"));
 	}
 
 	// Hide .NET embedding option (always enabled).
@@ -2749,8 +2742,6 @@ bool EditorExportPlatformAndroid::has_valid_export_configuration(const Ref<Edito
 	}
 #endif
 
-	// Look for export templates (first official, and if defined custom templates).
-
 	// A built-in runtime lists its ABIs, so report a missing one before exporting.
 	Vector<String> enabled_architectures;
 	for (const ABI &abi : get_enabled_abis(p_preset)) {
@@ -2759,36 +2750,15 @@ bool EditorExportPlatformAndroid::has_valid_export_configuration(const Ref<Edito
 
 	if (!gradle_build_enabled) {
 		String template_err;
-		bool dvalid = false;
-		bool rvalid = false;
 		bool has_export_templates = false;
-
-		if (p_preset->get("custom_template/debug") != "") {
-			dvalid = FileAccess::exists(p_preset->get("custom_template/debug"));
-			if (!dvalid) {
-				template_err += TTR("Custom debug template not found.") + "\n";
-			}
-			has_export_templates |= dvalid;
-		} else {
-			const String problem = EmbeddedExport::check("android_debug.apk", enabled_architectures);
+		for (const char *name : { "android_debug.apk", "android_release.apk" }) {
+			const String problem = EmbeddedExport::check(name, enabled_architectures);
 			template_err += problem;
-			has_export_templates |= problem.is_empty() && exists_export_template("android_debug.apk", &template_err);
-		}
-
-		if (p_preset->get("custom_template/release") != "") {
-			rvalid = FileAccess::exists(p_preset->get("custom_template/release"));
-			if (!rvalid) {
-				template_err += TTR("Custom release template not found.") + "\n";
-			}
-			has_export_templates |= rvalid;
-		} else {
-			const String problem = EmbeddedExport::check("android_release.apk", enabled_architectures);
-			template_err += problem;
-			has_export_templates |= problem.is_empty() && exists_export_template("android_release.apk", &template_err);
+			has_export_templates |= problem.is_empty() && exists_export_template(name, &template_err);
 		}
 
 		r_missing_templates = !has_export_templates;
-		valid = dvalid || rvalid || has_export_templates;
+		valid = has_export_templates;
 		if (!valid) {
 			err += template_err;
 		}
@@ -2811,27 +2781,15 @@ bool EditorExportPlatformAndroid::has_valid_export_configuration(const Ref<Edito
 			}
 		}
 
-		if (String(p_preset->get("gradle_build/android_source_template")).is_empty()) {
-			const String problem = EmbeddedExport::check("android_source.zip", enabled_architectures);
-			if (!problem.is_empty()) {
-				err += problem;
-				valid = false;
-			}
+		const String problem = EmbeddedExport::check("android_source.zip", enabled_architectures);
+		if (!problem.is_empty()) {
+			err += problem;
+			valid = false;
 		}
 
 		if (!android_build_installed_and_valid) {
-			// Validate the custom gradle android source templates.
-			const String android_source_template = p_preset->get("gradle_build/android_source_template");
-			if (!android_source_template.is_empty()) {
-				if (!FileAccess::exists(android_source_template)) {
-					err += TTR("Custom Android source template not found.") + "\n";
-					valid = false;
-				}
-			} else {
-				// Default android build template validation.
-				r_missing_templates = !exists_export_template("android_source.zip", &err);
-				valid = valid && !r_missing_templates;
-			}
+			r_missing_templates = !exists_export_template("android_source.zip", &err);
+			valid = valid && !r_missing_templates;
 		}
 	}
 
@@ -3517,6 +3475,10 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 	}
 
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags);
+	const Error plugin_error = get_export_plugin_error();
+	if (plugin_error != OK) {
+		return plugin_error;
+	}
 
 	const String base_dir = p_path.get_base_dir();
 	if (!DirAccess::exists(base_dir)) {
@@ -3968,23 +3930,11 @@ Error EditorExportPlatformAndroid::export_project_helper(const Ref<EditorExportP
 	////////////////////////////////////////////////
 	// This is the start of the Legacy build system
 	print_verbose("Starting legacy build system...");
-	if (p_debug) {
-		src_apk = p_preset->get("custom_template/debug");
-	} else {
-		src_apk = p_preset->get("custom_template/release");
-	}
-	src_apk = src_apk.strip_edges();
+	String template_error;
+	src_apk = find_export_template(p_debug ? "android_debug.apk" : "android_release.apk", &template_error);
 	if (src_apk.is_empty()) {
-		String template_error;
-		if (p_debug) {
-			src_apk = find_export_template("android_debug.apk", &template_error);
-		} else {
-			src_apk = find_export_template("android_release.apk", &template_error);
-		}
-		if (src_apk.is_empty()) {
-			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), (p_debug ? TTR("Debug export template not found.") : TTR("Release export template not found.")) + "\n" + template_error);
-			return ERR_FILE_NOT_FOUND;
-		}
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), template_error.strip_edges());
+		return ERR_FILE_NOT_FOUND;
 	}
 
 	Ref<FileAccess> io_fa;

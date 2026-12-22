@@ -37,7 +37,7 @@ static native cpp void log_values(bool stress) {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", type=Path, required=True)
-    parser.add_argument("--template", type=Path)
+    parser.add_argument("--export", action="store_true", help="Also test an exported game")
     args = parser.parse_args()
     godot = str(args.godot.resolve())
     windows = sys.platform == "win32"
@@ -92,7 +92,7 @@ func _ready():
     get_tree().quit()
 ''')
         verify(run(godot, "--headless", "--path", directory + "/project", "--", "--stress"), stress=True)
-        if args.template:
+        if args.export:
             platform, arch = ("Windows Desktop", "x86_64") if windows else ("macOS", "arm64")
             settings = ('debug/export_console_wrapper=2\napplication/modify_resources=false\n' if windows else
                         'application/bundle_identifier="org.godotengine.cgdlogging"\ncodesign/codesign=3\ncodesign/identity="-"\n')
@@ -104,7 +104,6 @@ include_filter=""
 exclude_filter=""
 script_export_mode=2
 [preset.0.options]
-custom_template/release="{args.template.resolve().as_posix()}"
 binary_format/architecture="{arch}"
 {settings}''')
             app = root / ("Logging.exe" if windows else "Logging.app")

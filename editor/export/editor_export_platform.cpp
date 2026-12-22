@@ -600,44 +600,31 @@ String EditorExportPlatform::get_official_debugsymbols_file_name(const String &p
 }
 
 String EditorExportPlatform::find_export_template(const String &p_template_file_name, String *r_err) const {
-	if (EmbeddedExport::has(p_template_file_name)) {
-		const String problem = EmbeddedExport::check(p_template_file_name);
-		if (!problem.is_empty()) {
-			if (r_err) {
-				*r_err += problem;
-			}
-			return String();
-		}
-		return EmbeddedExport::resolve(p_template_file_name, r_err);
-	}
-	String current_version = GODOT_VERSION_FULL_CONFIG;
-	String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version).path_join(p_template_file_name);
-
-	if (FileAccess::exists(template_path)) {
-		return template_path;
-	}
-
-	// Not found.
-	if (r_err) {
-		const String available = EmbeddedExport::summarize();
-		if (!available.is_empty()) {
-			*r_err += vformat(TTR("This editor was built without the template %s. Built-in runtimes: %s."), p_template_file_name, available) + "\n";
-		}
-		*r_err += TTR("No export template found at the expected path:") + "\n" + template_path + "\n";
-	}
-	return String();
+	return exists_export_template(p_template_file_name, r_err) ? EmbeddedExport::resolve(p_template_file_name, r_err) : String();
 }
 
 bool EditorExportPlatform::exists_export_template(const String &p_template_file_name, String *r_err) const {
+	// Presets are validated on every change. Leave extraction to the export.
+	String problem;
 	if (EmbeddedExport::has(p_template_file_name)) {
-		// Presets are validated on every change. Leave extraction to the export.
-		const String problem = EmbeddedExport::check(p_template_file_name);
-		if (r_err) {
-			*r_err += problem;
-		}
-		return problem.is_empty();
+		problem = EmbeddedExport::check(p_template_file_name);
+	} else {
+		const String available = EmbeddedExport::summarize();
+		problem = vformat(TTR("This editor was built without the runtime %s. Built-in runtimes: %s."), p_template_file_name, available.is_empty() ? TTR("none") : available) + "\n";
 	}
-	return find_export_template(p_template_file_name, r_err) != "";
+	if (r_err) {
+		*r_err += problem;
+	}
+	return problem.is_empty();
+}
+
+Error EditorExportPlatform::get_export_plugin_error() const {
+	for (const Ref<EditorExportPlugin> &plugin : EditorExport::get_singleton()->get_export_plugins()) {
+		if (plugin->export_error != OK) {
+			return plugin->export_error;
+		}
+	}
+	return OK;
 }
 
 Ref<EditorExportPreset> EditorExportPlatform::create_preset() {
@@ -1197,28 +1184,11 @@ Dictionary EditorExportPlatform::get_internal_export_files(const Ref<EditorExpor
 						export_ok = true;
 					}
 				} else {
-					String current_version = GODOT_VERSION_FULL_CONFIG;
-					String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version);
-					if (p_debug && p_preset->has("custom_template/debug") && p_preset->get("custom_template/debug") != "") {
-						template_path = p_preset->get("custom_template/debug").operator String().get_base_dir();
-					} else if (!p_debug && p_preset->has("custom_template/release") && p_preset->get("custom_template/release") != "") {
-						template_path = p_preset->get("custom_template/release").operator String().get_base_dir();
-					}
-					String data_file_name = template_path.path_join(ts_name);
-					if (FileAccess::exists(data_file_name)) {
-						const PackedByteArray &ts_data = FileAccess::get_file_as_bytes(data_file_name);
-						if (!ts_data.is_empty()) {
-							print_line("Using text server data from export templates.");
-							files[ts_target] = ts_data;
-							export_ok = true;
-						}
-					} else {
-						const PackedByteArray &ts_data = TS->get_support_data();
-						if (!ts_data.is_empty()) {
-							add_message(EXPORT_MESSAGE_INFO, TTR("Export"), TTR("Using editor embedded text server data, text display in the exported project might be broken if export template was built with different ICU version!"));
-							files[ts_target] = ts_data;
-							export_ok = true;
-						}
+					// The built-in runtimes come from the same build as this editor.
+					const PackedByteArray &ts_data = TS->get_support_data();
+					if (!ts_data.is_empty()) {
+						files[ts_target] = ts_data;
+						export_ok = true;
 					}
 				}
 				if (!export_ok) {

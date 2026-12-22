@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise CGD symbol isolation with a matching desktop export template."""
+"""Exercise CGD symbol isolation with the runtime built into the editor."""
 import argparse
 from pathlib import Path
 import subprocess
@@ -18,7 +18,6 @@ def run(*args, expected_success=True):
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--godot", type=Path, required=True)
-    args.add_argument("--template", type=Path, required=True)
     options = args.parse_args()
     windows = sys.platform == "win32"
     if not windows and sys.platform != "darwin":
@@ -39,7 +38,6 @@ export_filter="all_resources"
 script_export_mode=2
 
 [preset.0.options]
-custom_template/release="{options.template.resolve().as_posix()}"
 binary_format/architecture="{arch}"
 '''
         preset += ('debug/export_console_wrapper=2\napplication/modify_resources=false\n' if windows else

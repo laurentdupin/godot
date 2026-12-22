@@ -51,7 +51,7 @@ of the original eight-point review.
 | --- | --- | --- |
 | Windows x86_64 player, debug and release | Yes | Export, start from another directory, D3D12 and Vulkan first frame, 137 reference images. The images predate the export checks, which did not change the player's code. |
 | Packed editor, cache, signing layout | Yes | Eight exports at once, repair of a damaged cache, removal of old caches. Synthetic certificate table only. A real certificate has not been tried. |
-| Precision, ABI and configuration checks | Yes | A missing architecture, a missing ABI and an invalid override. Double precision was not built. |
+| Precision, ABI and configuration checks | Yes | A missing architecture and a missing ABI. Double precision was not built. |
 | Runtime list in the export dialog | Yes | Built in, missing and overridden runtimes |
 | Export profiles: shared settings, differences per platform, Build Selected | Yes | The export window of a development build, with a copy of the DeepDesktop presets: values unchanged after migration, differences, one version in each platform's format, several profiles. In the finished editor, `test_portable_editor.py --only export_window` shares and overrides settings, duplicates, deletes and renames profiles, builds a checked Windows preset from the window and exports it by name. DeepDesktop's Windows export has the same files and an identical PCK as before. Windows and Linux were also built together with one click. |
 | Android ARM64 engine | Yes | NDK 29, 16 KB pages, no HCSR symbols exposed. ARMv7 was not rebuilt. |
@@ -165,8 +165,9 @@ an atomic, content-addressed cache. Test concurrent exports and stale caches.
 
 ## 4. Integrate the export dialog and command line
 
-Resolve explicit custom templates first, then compatible embedded bundles,
-then compatible installed templates. Reject an invalid explicit override.
+Resolve only compatible embedded bundles. Custom and installed templates were
+removed: the options, the template manager and its downloads no longer exist,
+and old preset values are ignored.
 Expose the selected bundle and capabilities to plugins before preflight.
 Use the same resolution for validation, export and dependency copying.
 Show missing features and targets clearly. Keep stock export paths working.

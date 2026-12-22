@@ -62,18 +62,12 @@ Error EditorExportPlatformLinuxBSD::_export_debug_script(const Ref<EditorExportP
 }
 
 Error EditorExportPlatformLinuxBSD::export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_notify) {
-	String custom_debug = p_preset->get("custom_template/debug");
-	String custom_release = p_preset->get("custom_template/release");
 	String arch = p_preset->get("binary_format/architecture");
-
-	String template_path = p_debug ? custom_debug : custom_release;
-	template_path = template_path.strip_edges();
-	if (!template_path.is_empty()) {
-		String exe_arch = _get_exe_arch(template_path);
-		if (arch != exe_arch) {
-			add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), vformat(TTR("Mismatching custom export template executable architecture: found \"%s\", expected \"%s\"."), exe_arch, arch));
-			return ERR_CANT_CREATE;
-		}
+	String template_error;
+	const String template_path = find_export_template(get_template_file_name(p_debug ? "debug" : "release", arch), &template_error);
+	if (template_path.is_empty()) {
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), template_error.strip_edges());
+		return ERR_FILE_NOT_FOUND;
 	}
 
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
@@ -120,12 +114,8 @@ Error EditorExportPlatformLinuxBSD::export_project(const Ref<EditorExportPreset>
 	}
 
 	// HCSR's Linux NativeAOT runtime must remain a separate ELF image.
-	String hcsr_template = template_path;
-	if (hcsr_template.is_empty()) {
-		hcsr_template = find_export_template(get_template_file_name(p_debug ? "debug" : "release", arch));
-	}
-	const String hcsr_directory = hcsr_template.get_base_dir();
-	if (!hcsr_template.is_empty() && FileAccess::exists(hcsr_directory.path_join("libhcsr_scene.so"))) {
+	const String hcsr_directory = template_path.get_base_dir();
+	if (FileAccess::exists(hcsr_directory.path_join("libhcsr_scene.so"))) {
 		for (const char *library : { "libhcsr_scene.so", "libhcsr_render_vulkan.so", "libhcsr_native_codecs.so" }) {
 			err = da->copy(hcsr_directory.path_join(library), path.get_base_dir().path_join(library), get_chmod_flags());
 			if (err != OK) {
@@ -194,9 +184,7 @@ bool EditorExportPlatformLinuxBSD::get_export_option_visibility(const EditorExpo
 	if (!ssh && p_option != "ssh_remote_deploy/enabled" && p_option.begins_with("ssh_remote_deploy/")) {
 		return false;
 	}
-	if (p_option == "dotnet/embed_build_outputs" ||
-			p_option == "custom_template/debug" ||
-			p_option == "custom_template/release") {
+	if (p_option == "dotnet/embed_build_outputs") {
 		return advanced_options_enabled;
 	}
 	return true;
@@ -250,73 +238,6 @@ void EditorExportPlatformLinuxBSD::get_platform_features(List<String> *r_feature
 	r_features->push_back("linuxbsd");
 }
 
-bool EditorExportPlatformLinuxBSD::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
-	String err;
-	bool valid = EditorExportPlatformPC::has_valid_export_configuration(p_preset, err, r_missing_templates, p_debug);
-
-	String custom_debug = p_preset->get("custom_template/debug").operator String().strip_edges();
-	String custom_release = p_preset->get("custom_template/release").operator String().strip_edges();
-	String arch = p_preset->get("binary_format/architecture");
-
-	if (!custom_debug.is_empty() && FileAccess::exists(custom_debug)) {
-		String exe_arch = _get_exe_arch(custom_debug);
-		if (arch != exe_arch) {
-			err += vformat(TTR("Mismatching custom debug export template executable architecture: found \"%s\", expected \"%s\"."), exe_arch, arch) + "\n";
-		}
-	}
-	if (!custom_release.is_empty() && FileAccess::exists(custom_release)) {
-		String exe_arch = _get_exe_arch(custom_release);
-		if (arch != exe_arch) {
-			err += vformat(TTR("Mismatching custom release export template executable architecture: found \"%s\", expected \"%s\"."), exe_arch, arch) + "\n";
-		}
-	}
-
-	if (!err.is_empty()) {
-		r_error = err;
-	}
-
-	return valid;
-}
-
-String EditorExportPlatformLinuxBSD::_get_exe_arch(const String &p_path) const {
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	if (f.is_null()) {
-		return "invalid";
-	}
-
-	// Read and check ELF magic number.
-	{
-		uint32_t magic = f->get_32();
-		if (magic != 0x464c457f) { // 0x7F + "ELF"
-			return "invalid";
-		}
-	}
-
-	// Process header.
-	int64_t header_pos = f->get_position();
-	f->seek(header_pos + 14);
-	uint16_t machine = f->get_16();
-	f->close();
-
-	switch (machine) {
-		case 0x0003:
-			return "x86_32";
-		case 0x003e:
-			return "x86_64";
-		case 0x0015:
-			return "ppc64";
-		case 0x0028:
-			return "arm32";
-		case 0x00b7:
-			return "arm64";
-		case 0x00f3:
-			return "rv64";
-		case 0x0102:
-			return "loongarch64";
-		default:
-			return "unknown";
-	}
-}
 
 static inline size_t _padding(size_t p_s, size_t p_a) {
 	return (p_s % p_a == 0) ? 0 : (p_a - p_s % p_a);

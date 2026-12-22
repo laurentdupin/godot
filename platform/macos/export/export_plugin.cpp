@@ -358,8 +358,6 @@ bool EditorExportPlatformMacOS::get_export_option_visibility(const EditorExportP
 		bool advanced_options_enabled = p_preset->are_advanced_options_enabled();
 		if (p_option.begins_with("privacy") ||
 				p_option == "codesign/entitlements/additional" ||
-				p_option == "custom_template/debug" ||
-				p_option == "custom_template/release" ||
 				p_option == "application/additional_plist_content" ||
 				p_option == "application/export_angle" ||
 				p_option == "application/icon_interpolation" ||
@@ -481,8 +479,6 @@ void EditorExportPlatformMacOS::get_export_options(List<ExportOption> *r_options
 #endif
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "binary_format/architecture", PROPERTY_HINT_ENUM, "universal,arm64,x86_64"), "universal"));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/debug", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/release", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "debug/export_console_wrapper", PROPERTY_HINT_ENUM, "No,Debug Only,Debug and Release"), 1));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "debug/export_debug_symbols", PROPERTY_HINT_ENUM, "No,Debug Only,Debug and Release"), 0));
@@ -1996,6 +1992,10 @@ bool EditorExportPlatformMacOS::_copy_debugsymbols(Ref<DirAccess> &p_da, const S
 
 Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_notify) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags, p_notify);
+	const Error plugin_error = get_export_plugin_error();
+	if (plugin_error != OK) {
+		return plugin_error;
+	}
 
 	const String base_dir = p_path.get_base_dir();
 
@@ -2006,20 +2006,11 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 
 	EditorProgress ep("export", TTR("Exporting for macOS"), 3, true);
 
-	String src_pkg_name;
-	if (p_debug) {
-		src_pkg_name = p_preset->get("custom_template/debug");
-	} else {
-		src_pkg_name = p_preset->get("custom_template/release");
-	}
-
+	String template_error;
+	const String src_pkg_name = find_export_template("macos.zip", &template_error);
 	if (src_pkg_name.is_empty()) {
-		String err;
-		src_pkg_name = find_export_template("macos.zip", &err);
-		if (src_pkg_name.is_empty()) {
-			add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), TTR("Export template not found.") + "\n" + err);
-			return ERR_FILE_NOT_FOUND;
-		}
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), template_error.strip_edges());
+		return ERR_FILE_NOT_FOUND;
 	}
 
 	Ref<FileAccess> io_fa;
@@ -2933,10 +2924,8 @@ Error EditorExportPlatformMacOS::export_project(const Ref<EditorExportPreset> &p
 
 bool EditorExportPlatformMacOS::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
 	String err;
-	// Look for export templates (official templates first, then custom).
-	String dtemplate_path;
-	bool dvalid;
-	bool rvalid;
+	bool dvalid = false;
+	bool rvalid = false;
 	if (EmbeddedExport::has("macos.zip")) {
 		// Read the index only. Debug symbols are never part of a built-in template.
 		const String requested = p_preset->get("binary_format/architecture");
@@ -2950,28 +2939,7 @@ bool EditorExportPlatformMacOS::has_valid_export_configuration(const Ref<EditorE
 			err += release_problem;
 		}
 	} else {
-		dtemplate_path = find_export_template("macos.zip", &err);
-		dvalid = dtemplate_path != "";
-		rvalid = dvalid; // Both in the same ZIP.
-	}
-	String rtemplate_path = dtemplate_path;
-
-	String dcustom_template_path = p_preset->get("custom_template/debug");
-	dcustom_template_path = dcustom_template_path.strip_edges();
-	if (dcustom_template_path != "") {
-		dtemplate_path = dcustom_template_path;
-		dvalid = FileAccess::exists(dcustom_template_path);
-		if (!dvalid) {
-			err += TTR("Custom debug template not found.") + "\n";
-		}
-	}
-	String rcustom_template_path = p_preset->get("custom_template/release");
-	if (rcustom_template_path != "") {
-		rtemplate_path = rcustom_template_path;
-		rvalid = FileAccess::exists(rcustom_template_path);
-		if (!rvalid) {
-			err += TTR("Custom release template not found.") + "\n";
-		}
+		exists_export_template("macos.zip", &err);
 	}
 
 	bool valid = dvalid || rvalid;
@@ -2998,67 +2966,14 @@ bool EditorExportPlatformMacOS::has_valid_export_configuration(const Ref<EditorE
 		ERR_PRINT("Invalid architecture");
 	}
 
-	// Warn if the debug symbols for the effectively used files are not found.
-	int debug_symbol_mode = p_preset->get("debug/export_debug_symbols");
-	if (debug_symbol_mode > 0) {
-		if (dvalid) {
-			bool sym_found = false;
-			if (architecture == "universal") {
-				sym_found = check_export_template_debugsymbols(dtemplate_path.get_base_dir(), "universal", false);
-				if (!sym_found) {
-					sym_found = check_export_template_debugsymbols(dtemplate_path.get_base_dir(), "arm64", false);
-					sym_found = sym_found && check_export_template_debugsymbols(dtemplate_path.get_base_dir(), "x86_64", false);
-				}
-			} else {
-				sym_found = check_export_template_debugsymbols(dtemplate_path.get_base_dir(), architecture, false);
-				if (!sym_found) {
-					sym_found = check_export_template_debugsymbols(dtemplate_path.get_base_dir(), "universal", false);
-				}
-			}
-			if (!sym_found) {
-				r_error += TTR("Export Debug Symbols is set, but no debug export template .dSYM nor .debugsymbols.zip found.") + "\n";
-			}
-		}
-		if (rvalid && debug_symbol_mode == 2) {
-			bool sym_found = false;
-			if (architecture == "universal") {
-				sym_found = check_export_template_debugsymbols(rtemplate_path.get_base_dir(), "universal", true);
-				if (!sym_found) {
-					sym_found = check_export_template_debugsymbols(rtemplate_path.get_base_dir(), "arm64", true);
-					sym_found = sym_found && check_export_template_debugsymbols(rtemplate_path.get_base_dir(), "x86_64", true);
-				}
-			} else {
-				sym_found = check_export_template_debugsymbols(rtemplate_path.get_base_dir(), architecture, true);
-				if (!sym_found) {
-					sym_found = check_export_template_debugsymbols(rtemplate_path.get_base_dir(), "universal", true);
-				}
-			}
-			if (!sym_found) {
-				r_error += TTR("Export Debug Symbols is set, but no release export template .dSYM nor .debugsymbols.zip found.") + "\n";
-			}
-		}
+	if (valid && int(p_preset->get("debug/export_debug_symbols")) > 0) {
+		err += TTR("Export Debug Symbols is set, but the built-in macOS runtime has no debug symbols.") + "\n";
 	}
 
 	if (!err.is_empty()) {
 		r_error = err;
 	}
 	return valid;
-}
-
-bool EditorExportPlatformMacOS::check_export_template_debugsymbols(const String &p_symbols_path, const String &p_arch, bool p_debug) const {
-	String template_file_name = get_template_file_name(p_debug ? "debug" : "release", p_arch);
-	String sym_path = p_symbols_path.simplify_path().path_join(vformat("godot_%s.dSYM", template_file_name));
-	String zip_path = p_symbols_path.simplify_path().path_join(template_file_name) + ".debugsymbols.zip";
-	String zip_path_full = p_symbols_path.simplify_path().path_join(get_official_debugsymbols_file_name(template_file_name));
-	if (DirAccess::exists(sym_path)) {
-		return true;
-	} else if (FileAccess::exists(zip_path)) {
-		return true;
-	} else if (FileAccess::exists(zip_path_full)) {
-		return true;
-	} else {
-		return false;
-	}
 }
 
 bool EditorExportPlatformMacOS::has_valid_project_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error) const {

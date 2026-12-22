@@ -59,10 +59,6 @@ void EditorExportPlatformPC::get_preset_features(const Ref<EditorExportPreset> &
 }
 
 void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) const {
-	String ext_filter = (get_os_name() == "Windows") ? "*.exe" : "";
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/debug", PROPERTY_HINT_GLOBAL_FILE, ext_filter), ""));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/release", PROPERTY_HINT_GLOBAL_FILE, ext_filter), ""));
-
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "debug/export_console_wrapper", PROPERTY_HINT_ENUM, "No,Debug Only,Debug and Release"), 1));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "debug/export_debug_symbols", PROPERTY_HINT_ENUM, "No,Debug Only,Debug and Release"), 0));
 
@@ -128,26 +124,15 @@ bool EditorExportPlatformPC::has_valid_export_configuration(const Ref<EditorExpo
 	// Inspect only the index during preset validation. Decompress the selected
 	// player when exporting, or when an actual symbol file must be inspected.
 	auto available = [&](const String &p_mode, bool p_check_symbols) {
-		const String custom = String(p_preset->get("custom_template/" + p_mode)).strip_edges();
 		const String filename = get_template_file_name(p_mode, arch);
-		const bool bundled = custom.is_empty() && EmbeddedExport::has(filename);
-		if (bool(p_preset->get("binary_format/runtime_manifest")) && !bundled) {
-			err += vformat(TTR("The runtime manifest requires a built-in %s template."), p_mode) + "\n";
-			return false;
-		}
-		if (bundled && !p_check_symbols) {
+		if (!p_check_symbols) {
 			return exists_export_template(filename, &err);
 		}
-		const String path = custom.is_empty() ? find_export_template(filename, &err) : custom;
-		if (path.is_empty() || !FileAccess::exists(path)) {
-			if (!custom.is_empty()) {
-				err += vformat(TTR("Custom %s template not found."), p_mode) + "\n";
-			}
+		const String path = find_export_template(filename, &err);
+		if (path.is_empty()) {
 			return false;
 		}
-		if (p_check_symbols) {
-			check_export_template_debugsymbols(path, &err);
-		}
+		check_export_template_debugsymbols(path, &err);
 		return true;
 	};
 
@@ -177,7 +162,10 @@ bool EditorExportPlatformPC::has_valid_project_configuration(const Ref<EditorExp
 Error EditorExportPlatformPC::export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_notify) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags, p_notify);
 
-	Error err = prepare_template(p_preset, p_debug, p_path, p_flags);
+	Error err = get_export_plugin_error();
+	if (err == OK) {
+		err = prepare_template(p_preset, p_debug, p_path, p_flags);
+	}
 	if (err == OK) {
 		err = modify_template(p_preset, p_debug, p_path, p_flags);
 	}
@@ -300,31 +288,13 @@ Error EditorExportPlatformPC::prepare_template(const Ref<EditorExportPreset> &p_
 		return ERR_FILE_BAD_PATH;
 	}
 
-	String custom_debug = p_preset->get("custom_template/debug");
-	String custom_release = p_preset->get("custom_template/release");
-
-	String template_path = p_debug ? custom_debug : custom_release;
-
-	template_path = template_path.strip_edges();
-
 	const bool write_manifest = p_preset->get("binary_format/runtime_manifest");
 	const String filename = get_template_file_name(p_debug ? "debug" : "release", p_preset->get("binary_format/architecture"));
 	const Dictionary runtime_metadata = EmbeddedExport::describe(filename);
-	if (write_manifest && (!template_path.is_empty() || runtime_metadata.is_empty())) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), TTR("The runtime manifest requires a matching embedded template."));
-		return ERR_FILE_NOT_FOUND;
-	}
+	String find_error;
+	const String template_path = find_export_template(filename, &find_error);
 	if (template_path.is_empty()) {
-		String err;
-		template_path = find_export_template(filename, &err);
-		if (template_path.is_empty()) {
-			add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), err.strip_edges());
-			return ERR_FILE_NOT_FOUND;
-		}
-	}
-
-	if (!FileAccess::exists(template_path)) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), vformat(TTR("Template file not found: \"%s\"."), template_path));
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), find_error.strip_edges());
 		return ERR_FILE_NOT_FOUND;
 	}
 

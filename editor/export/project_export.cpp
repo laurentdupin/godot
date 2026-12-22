@@ -172,13 +172,11 @@ void ProjectExportDialog::_notification(int p_what) {
 
 			script_key_error->add_theme_color_override(SceneStringName(font_color), EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("error_color"), EditorStringName(Editor)));
 			export_error->add_theme_color_override(SceneStringName(font_color), EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("error_color"), EditorStringName(Editor)));
-			export_error2->add_theme_color_override(SceneStringName(font_color), EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("error_color"), EditorStringName(Editor)));
 			export_warning->add_theme_color_override(SceneStringName(font_color), EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("warning_color"), EditorStringName(Editor)));
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED: {
 			script_key_error->set_text(String::utf8("•  ") + TTR("Invalid Encryption Key (must be 64 hexadecimal characters long)"));
-			export_error2->set_text(String::utf8("•  ") + TTR("Export templates for this platform are missing:") + " ");
 		} break;
 
 		case NOTIFICATION_READY: {
@@ -444,7 +442,7 @@ void ProjectExportDialog::_update_build_status() {
 		} else if (preset->get_platform()->can_export(preset, error, needs_templates)) {
 			error = String();
 		} else if (error.strip_edges().is_empty()) {
-			error = needs_templates ? TTR("The export templates are missing.") : TTR("The platform is not set up.");
+			error = needs_templates ? TTR("This editor has no runtime for this platform.") : TTR("The platform is not set up.");
 		}
 		error = error.strip_edges();
 		item->set_icon(1, error.is_empty() ? Ref<Texture2D>() : get_editor_theme_icon(SNAME("StatusWarning")));
@@ -484,17 +482,7 @@ void ProjectExportDialog::_update_runtime_info(const Ref<EditorExportPreset> &p_
 		runtime_info->set_text(vformat(TTR("This editor has no built-in %s runtime. It includes: %s."), platform->get_os_name(), available));
 		return;
 	}
-	Vector<String> overridden;
-	for (const char *option : { "custom_template/debug", "custom_template/release", "gradle_build/android_source_template" }) {
-		if (p_preset->has(option) && !String(p_preset->get(option)).strip_edges().is_empty()) {
-			overridden.push_back(option);
-		}
-	}
-	String text = vformat(TTR("Built-in runtimes: %s."), runtimes);
-	if (!overridden.is_empty()) {
-		text += " " + vformat(TTR("Overridden by: %s."), String(", ").join(overridden));
-	}
-	runtime_info->set_text(text);
+	runtime_info->set_text(vformat(TTR("Built-in runtimes: %s."), runtimes));
 }
 
 void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) {
@@ -516,7 +504,6 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 		patches->clear();
 		export_error->hide();
 		export_warning->hide();
-		export_templates_error->hide();
 		runtime_info->hide();
 		export_texture_format_error->hide();
 		return;
@@ -612,7 +599,6 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 	if (is_shared) {
 		export_error->hide();
 		export_warning->hide();
-		export_templates_error->hide();
 #ifndef ANDROID_ENABLED
 		android_sdk_error_container->hide();
 #endif
@@ -632,11 +618,6 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 			export_error->show();
 		} else {
 			export_error->hide();
-		}
-		if (needs_templates) {
-			export_templates_error->show();
-		} else {
-			export_templates_error->hide();
 		}
 
 #ifndef ANDROID_ENABLED
@@ -673,7 +654,6 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 		}
 
 		export_error->hide();
-		export_templates_error->hide();
 #ifndef ANDROID_ENABLED
 		android_sdk_error_container->hide();
 #endif
@@ -1672,11 +1652,6 @@ void ProjectExportDialog::_export_pck_zip_selected(const String &p_path) {
 	}
 }
 
-void ProjectExportDialog::_open_export_template_manager() {
-	hide();
-	EditorNode::get_singleton()->open_export_template_manager();
-}
-
 void ProjectExportDialog::_export_project() {
 	Ref<EditorExportPreset> current = get_current_preset();
 	ERR_FAIL_COND(current.is_null());
@@ -2345,15 +2320,6 @@ ProjectExportDialog::ProjectExportDialog() {
 	main_vb->add_child(runtime_info);
 	runtime_info->hide();
 
-	export_templates_error = memnew(HBoxContainer);
-	main_vb->add_child(export_templates_error);
-	export_templates_error->hide();
-
-	export_error2 = memnew(Label);
-	export_error2->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-	export_templates_error->add_child(export_error2);
-	export_error2->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_WORD_ELLIPSIS);
-
 	result_dialog = memnew(AcceptDialog);
 	result_dialog->set_title(TTRC("Project Export"));
 	result_dialog_log = memnew(RichTextLabel);
@@ -2362,12 +2328,6 @@ ProjectExportDialog::ProjectExportDialog() {
 
 	main_vb->add_child(result_dialog);
 	result_dialog->hide();
-
-	LinkButton *download_templates = memnew(LinkButton);
-	download_templates->set_text(TTRC("Manage Export Templates"));
-	download_templates->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-	export_templates_error->add_child(download_templates);
-	download_templates->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_open_export_template_manager));
 
 #ifndef ANDROID_ENABLED
 	// Android SDK errors bottom section.

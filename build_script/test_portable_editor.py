@@ -213,6 +213,21 @@ class Workspace:
         return result.returncode, (result.stdout + result.stderr).decode("utf-8", "replace")
 
 
+CANCEL_SCRIPT = """@tool
+extends EditorPlugin
+
+class Cancel extends EditorExportPlugin:
+	func _get_name():
+		return "Cancel"
+	func _export_begin(_features, _debug, _path, _flags):
+		get_export_platform().add_message(EditorExportPlatform.EXPORT_MESSAGE_ERROR, "Test", "Cancelled by a plugin")
+		fail_export(ERR_UNCONFIGURED)
+
+func _enter_tree():
+	add_export_plugin(Cancel.new())
+"""
+
+
 class Skip(Exception):
     pass
 
@@ -391,15 +406,29 @@ class Tests:
         expect(set(info["dependencies"]) <= contents, f"The ZIP lacks dependencies: {contents}")
 
     def test_errors(self):
-        """Report invalid overrides and runtimes this editor does not contain"""
+        """Ignore old custom template settings and report runtimes this editor does not contain"""
         name, info, preset, extension = self.small()
         presets = [("Override", preset, {"binary_format/architecture": info["architecture"], "custom_template/debug": "missing",
                                          "custom_template/release": "missing"}),
                    ("Absent", preset, {"binary_format/architecture": "x86_32"})]
         project = self.workspace.project("errors", presets)
-        for preset_name, expected in (("Override", "Custom release template not found"), ("Absent", "Built-in runtimes:")):
-            code, log = self.workspace.export(project, preset_name, self.root / "errors-out" / f"app{extension}")
-            expect(code != 0 and expected in log, f"{preset_name}: exit {code}, missing '{expected}':\n{log[-2000:]}")
+        output = self.root / "errors-out" / f"app{extension}"
+        code, log = self.workspace.export(project, "Override", output, info["configuration"])
+        expect(code == 0 and output.is_file(), f"An old custom template setting was not ignored:\n{log[-2000:]}")
+        code, log = self.workspace.export(project, "Absent", self.root / "errors-out/absent" / f"app{extension}")
+        expect(code != 0 and "Built-in runtimes:" in log, f"Absent: exit {code}:\n{log[-2000:]}")
+
+        # A plugin can cancel an export before anything is written.
+        folder = project / "addons/cancel"
+        folder.mkdir(parents=True)
+        (folder / "plugin.cfg").write_text('[plugin]\nname="Cancel"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n', encoding="utf-8")
+        (folder / "plugin.gd").write_text(CANCEL_SCRIPT, encoding="utf-8")
+        with (project / "project.godot").open("a", encoding="utf-8") as stream:
+            stream.write('[editor_plugins]\nenabled=PackedStringArray("res://addons/cancel/plugin.cfg")\n')
+        output = self.root / "errors-out/cancelled" / f"app{extension}"
+        code, log = self.workspace.export(project, "Override", output, info["configuration"])
+        expect(code != 0 and "Cancelled by a plugin" in log and not list(output.parent.iterdir()),
+               f"The export was not cancelled: exit {code}:\n{log[-2000:]}")
 
     def test_signed_editor(self):
         """Find the runtimes in an editor that carries an Authenticode certificate table"""

@@ -145,10 +145,8 @@ class ProjectExportDialog : public ConfirmationDialog {
 
 	ProjectExportTextureFormatError *export_texture_format_error = nullptr;
 	Label *export_error = nullptr;
-	Label *export_error2 = nullptr;
 	Label *export_warning = nullptr;
 	Label *runtime_info = nullptr;
-	HBoxContainer *export_templates_error = nullptr;
 
 #ifndef ANDROID_ENABLED
 	HBoxContainer *android_sdk_error_container = nullptr;
@@ -232,7 +230,6 @@ class ProjectExportDialog : public ConfirmationDialog {
 
 	OptionButton *script_mode = nullptr;
 
-	void _open_export_template_manager();
 
 	void _export_pck_zip();
 	void _export_pck_zip_selected(const String &p_path);

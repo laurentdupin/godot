@@ -104,7 +104,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="template_file_name" type="String" />
 			<description>
-				Locates export template for the platform, and returns [Dictionary] with the following keys: [code]path: String[/code] and [code]error: String[/code]. This method is provided for convenience and custom export platforms aren't required to use it or keep export templates stored in the same way official templates are.
+				Extracts a runtime built into this editor, and returns a [Dictionary] with the following keys: [code]path: String[/code] and [code]error: String[/code]. Only built-in runtimes are found. Custom export platforms aren't required to use this method.
 			</description>
 		</method>
 		<method name="gen_export_flags">

@@ -97,7 +97,6 @@ class EditorSceneTabs;
 class EditorSelectionHistory;
 class EditorSettingsDialog;
 class EditorTitleBar;
-class ExportTemplateManager;
 class EditorQuickOpenDialog;
 class FBXImporterManager;
 class FileSystemDock;
@@ -199,7 +198,6 @@ public:
 		EDITOR_OPEN_DATA_FOLDER,
 		EDITOR_OPEN_CONFIG_FOLDER,
 		EDITOR_MANAGE_FEATURE_PROFILES,
-		EDITOR_MANAGE_EXPORT_TEMPLATES,
 		EDITOR_CONFIGURE_FBX_IMPORTER,
 
 		LAYOUT_SAVE,
@@ -389,7 +387,6 @@ private:
 
 	ConfirmationDialog *confirmation = nullptr;
 	bool stop_project_confirmation = false;
-	bool stop_download_confirmation = false;
 	Button *confirmation_button = nullptr;
 	ConfirmationDialog *save_confirmation = nullptr;
 	ConfirmationDialog *import_confirmation = nullptr;
@@ -406,7 +403,6 @@ private:
 	PopupMenu *editor_layouts = nullptr;
 	EditorLayoutsDialog *layout_dialog = nullptr;
 
-	ConfirmationDialog *gradle_build_manage_templates = nullptr;
 	ConfirmationDialog *install_android_build_template = nullptr;
 	ConfirmationDialog *remove_android_build_template = nullptr;
 	Label *install_android_build_template_message = nullptr;
@@ -415,12 +411,9 @@ private:
 
 	PopupMenu *vcs_actions_menu = nullptr;
 	EditorFileDialog *file = nullptr;
-	ExportTemplateManager *export_template_manager = nullptr;
 	EditorFeatureProfileManager *feature_profile_manager = nullptr;
 	EditorBuildProfileManager *build_profile_manager = nullptr;
-	EditorFileDialog *file_templates = nullptr;
 	EditorFileDialog *file_export_lib = nullptr;
-	EditorFileDialog *file_android_build_source = nullptr;
 	EditorFileDialog *file_pack_zip = nullptr;
 	MenuButton *update_spinner = nullptr;
 
@@ -563,9 +556,7 @@ private:
 	void _menu_confirm_current();
 	void _menu_option_confirm(int p_option, bool p_confirmed);
 
-	void _android_build_source_selected(const String &p_file);
 	void _android_export_preset_selected(int p_index);
-	void _android_install_build_template();
 	void _android_explore_build_templates();
 	void _android_remove_build_templates(bool p_prompt_for_removal);
 	void _setup_android_build(bool p_confirmed);
@@ -1029,7 +1020,6 @@ public:
 	void save_editor_layout_delayed();
 	void save_default_environment();
 
-	void open_export_template_manager();
 
 	void reload_scene(const String &p_path);
 

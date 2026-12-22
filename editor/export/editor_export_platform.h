@@ -183,6 +183,8 @@ protected:
 		~ExportNotifier();
 	};
 
+	// The error of a plugin that cancelled the export, or OK.
+	Error get_export_plugin_error() const;
 	HashSet<String> get_features(const Ref<EditorExportPreset> &p_preset, bool p_debug) const;
 
 	Dictionary _find_export_template(const String &p_template_file_name) const {

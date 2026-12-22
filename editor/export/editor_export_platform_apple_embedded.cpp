@@ -250,8 +250,6 @@ bool EditorExportPlatformAppleEmbedded::get_export_option_visibility(const Edito
 	bool advanced_options_enabled = p_preset->are_advanced_options_enabled();
 	if (p_option.begins_with("privacy") ||
 			(p_option.begins_with("icons/") && !p_option.begins_with("icons/icon") && !p_option.begins_with("icons/app_store")) ||
-			p_option == "custom_template/debug" ||
-			p_option == "custom_template/release" ||
 			p_option == "application/additional_plist_content" ||
 			p_option == "application/delete_old_export_files_unconditionally" ||
 			p_option == "application/icon_interpolation" ||
@@ -263,9 +261,6 @@ bool EditorExportPlatformAppleEmbedded::get_export_option_visibility(const Edito
 }
 
 void EditorExportPlatformAppleEmbedded::get_export_options(List<ExportOption> *r_options) const {
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/debug", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "custom_template/release", PROPERTY_HINT_GLOBAL_FILE, "*.zip"), ""));
-
 	Vector<ExportArchitecture> architectures = _get_supported_architectures();
 	for (int i = 0; i < architectures.size(); ++i) {
 		r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, vformat("%s/%s", PNAME("architectures"), architectures[i].name)), architectures[i].is_default));
@@ -1732,6 +1727,10 @@ Error EditorExportPlatformAppleEmbedded::export_project(const Ref<EditorExportPr
 
 Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_notify, bool p_oneclick) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags, p_notify);
+	const Error plugin_error = get_export_plugin_error();
+	if (plugin_error != OK) {
+		return plugin_error;
+	}
 
 	const String dest_dir = p_path.get_base_dir() + "/";
 	const String binary_name = p_path.get_file().get_basename();
@@ -1752,20 +1751,11 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 	String team_id = p_preset->get("application/app_store_team_id");
 	ERR_FAIL_COND_V_MSG(team_id.length() == 0, ERR_CANT_OPEN, "App Store Team ID not specified - cannot configure the project.");
 
-	String src_pkg_name;
-	if (p_debug) {
-		src_pkg_name = p_preset->get("custom_template/debug");
-	} else {
-		src_pkg_name = p_preset->get("custom_template/release");
-	}
-
+	String template_error;
+	const String src_pkg_name = find_export_template(get_platform_name() + ".zip", &template_error);
 	if (src_pkg_name.is_empty()) {
-		String err;
-		src_pkg_name = find_export_template(get_platform_name() + ".zip", &err);
-		if (src_pkg_name.is_empty()) {
-			add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), TTR("Export template not found."));
-			return ERR_FILE_NOT_FOUND;
-		}
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), template_error.strip_edges());
+		return ERR_FILE_NOT_FOUND;
 	}
 
 	{
@@ -2330,25 +2320,8 @@ bool EditorExportPlatformAppleEmbedded::has_valid_export_configuration(const Ref
 	// Apple Embedded export is still a work in progress, keep a message as a warning.
 	err += TTR("Exporting to an Apple Embedded platform when using C#/.NET is experimental.") + "\n";
 #endif
-	// Look for export templates (first official, and if defined custom templates).
-
 	bool dvalid = exists_export_template(get_platform_name() + ".zip", &err);
-	bool rvalid = dvalid; // Both in the same ZIP.
-
-	if (p_preset->get("custom_template/debug") != "") {
-		dvalid = FileAccess::exists(p_preset->get("custom_template/debug"));
-		if (!dvalid) {
-			err += TTR("Custom debug template not found.") + "\n";
-		}
-	}
-	if (p_preset->get("custom_template/release") != "") {
-		rvalid = FileAccess::exists(p_preset->get("custom_template/release"));
-		if (!rvalid) {
-			err += TTR("Custom release template not found.") + "\n";
-		}
-	}
-
-	valid = dvalid || rvalid;
+	valid = dvalid; // Both configurations are in the same ZIP.
 	r_missing_templates = !valid;
 
 	if (p_preset->get("modules/camera").operator bool()) {

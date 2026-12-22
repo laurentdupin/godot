@@ -9,9 +9,8 @@ python build_script/build.py --non-interactive --no-mono --windows-exports both
 ```
 
 The runtimes are stored inside `bin/godot.windows.editor.x86_64.exe`. Use and
-distribute that one file. The console wrapper beside it is optional. Leave custom templates empty
-on a standard Windows preset. Each export copies the launcher and
-`godot_runtime.dll`. The PCK may be embedded or external. Use an external
+distribute that one file. The console wrapper beside it is optional. Each
+Windows export copies the launcher and `godot_runtime.dll`. The PCK may be embedded or external. Use an external
 PCK for Steam. Enable `binary_format/runtime_manifest` for packaging tools
 that consume `godot_runtime.json`. Sign the editor after packing.
 
@@ -27,8 +26,9 @@ that consume `godot_runtime.json`. Sign the editor after packing.
   the same engine and HCSR commits. Repeat `--embed-runtime path/to/runtime.json`
   for each template. Only import trusted builds. Checksums check file integrity.
   On macOS the helper produces receipts for another host to embed.
-* Explicit custom paths take precedence. With no override the editor first
-  looks for an embedded runtime, then installed templates. Plugins can inspect
+* Exports only use the runtimes inside the editor. There are no custom or
+  installed templates, and old preset values for them are ignored. A platform
+  whose runtime was not built in cannot be exported. Plugins can inspect
   `EditorExportPlatform.get_embedded_runtime("windows_release_x86_64.exe")`.
   See the [project plan and test status](EMBEDDED_EXPORTS.md).
 

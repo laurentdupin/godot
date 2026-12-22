@@ -384,6 +384,7 @@ void EditorExportPlugin::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("add_macos_plugin_file", "path"), &EditorExportPlugin::add_macos_plugin_file);
 	ClassDB::bind_method(D_METHOD("skip"), &EditorExportPlugin::skip);
+	ClassDB::bind_method(D_METHOD("fail_export", "error"), &EditorExportPlugin::fail_export);
 	ClassDB::bind_method(D_METHOD("get_option", "name"), &EditorExportPlugin::get_option);
 
 	ClassDB::bind_method(D_METHOD("get_export_preset"), &EditorExportPlugin::get_export_preset);

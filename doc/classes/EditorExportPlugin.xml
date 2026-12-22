@@ -403,6 +403,13 @@
 				In case of a directory code-sign will error if you place non code object in directory.
 			</description>
 		</method>
+		<method name="fail_export">
+			<return type="void" />
+			<param index="0" name="error" type="int" enum="Error" />
+			<description>
+				Cancels the current export with the given [param error]. When called in [method _export_begin], the export stops before anything is written. Report the reason with [method EditorExportPlatform.add_message].
+			</description>
+		</method>
 		<method name="get_export_platform" qualifiers="const">
 			<return type="EditorExportPlatform" />
 			<description>

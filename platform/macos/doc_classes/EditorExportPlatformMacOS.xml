@@ -172,12 +172,6 @@
 			Provisioning profile file downloaded from Apple developer account dashboard. See [url=https://developer.apple.com/help/account/manage-profiles/edit-download-or-delete-profiles]Edit, download, or delete provisioning profiles[/url].
 			Can be overridden with the environment variable [code]GODOT_MACOS_CODESIGN_PROVISIONING_PROFILE[/code].
 		</member>
-		<member name="custom_template/debug" type="String" setter="" getter="">
-			Path to the custom export template. If left empty, default template is used.
-		</member>
-		<member name="custom_template/release" type="String" setter="" getter="">
-			Path to the custom export template. If left empty, default template is used.
-		</member>
 		<member name="debug/export_console_wrapper" type="int" setter="" getter="">
 			If enabled, a wrapper that can be used to run the application with console output is created alongside the exported application.
 		</member>

@@ -1484,7 +1484,7 @@ void EditorNode::_fs_changed() {
 					String config_error;
 					bool missing_templates;
 					if (export_defer.android_build_template || ExportTemplateManager::should_install_embedded_android_template(export_preset)) {
-						export_template_manager->install_android_template(export_preset);
+						ExportTemplateManager::install_android_template(export_preset);
 					}
 					if (!platform->can_export(export_preset, config_error, missing_templates, export_defer.debug)) {
 						ERR_PRINT(vformat("Cannot export project with preset \"%s\" due to configuration errors:\n%s", preset_name, config_error));
@@ -3365,32 +3365,23 @@ void EditorNode::_edit_current(bool p_skip_foreign, bool p_skip_inspector_update
 	InspectorDock::get_singleton()->update(current_obj);
 }
 
-void EditorNode::_android_build_source_selected(const String &p_file) {
-	export_template_manager->install_android_template_from_file(p_file, android_export_preset);
-}
-
 void EditorNode::_android_export_preset_selected(int p_index) {
 	if (p_index >= 0) {
 		android_export_preset = EditorExport::get_singleton()->get_export_preset(choose_android_export_profile->get_item_id(p_index));
 	} else {
 		android_export_preset.unref();
 	}
-	install_android_build_template_message->set_text(vformat(TTR(INSTALL_ANDROID_BUILD_TEMPLATE_MESSAGE), export_template_manager->get_android_build_directory(android_export_preset)));
-}
-
-void EditorNode::_android_install_build_template() {
-	gradle_build_manage_templates->hide();
-	file_android_build_source->popup_centered_ratio();
+	install_android_build_template_message->set_text(vformat(TTR(INSTALL_ANDROID_BUILD_TEMPLATE_MESSAGE), ExportTemplateManager::get_android_build_directory(android_export_preset)));
 }
 
 void EditorNode::_android_explore_build_templates() {
-	OS::get_singleton()->shell_show_in_file_manager(ProjectSettings::get_singleton()->globalize_path(export_template_manager->get_android_build_directory(android_export_preset).get_base_dir()), true);
+	OS::get_singleton()->shell_show_in_file_manager(ProjectSettings::get_singleton()->globalize_path(ExportTemplateManager::get_android_build_directory(android_export_preset).get_base_dir()), true);
 }
 
 void EditorNode::_android_remove_build_templates(bool p_prompt_for_removal) {
 	String removal_text = ANDROID_BUILD_TEMPLATE_ALREADY_INSTALLED_MESSAGE;
 	if (p_prompt_for_removal) {
-		removal_text += "\n" + vformat(TTR(REMOVE_ANDROID_BUILD_TEMPLATE_MESSAGE), export_template_manager->get_android_build_directory(android_export_preset));
+		removal_text += "\n" + vformat(TTR(REMOVE_ANDROID_BUILD_TEMPLATE_MESSAGE), ExportTemplateManager::get_android_build_directory(android_export_preset));
 	}
 	remove_android_build_template->set_text(removal_text);
 	remove_android_build_template->popup_centered_clamped(Size2(600, 200) * EDSCALE, 0.7);
@@ -3407,8 +3398,7 @@ void EditorNode::_setup_android_build(bool p_confirmed) {
 			if (export_preset->get_platform()->get_class_name() == "EditorExportPlatformAndroid" && (bool)export_preset->get("gradle_build/use_gradle_build")) {
 				choose_android_export_profile->add_item(export_preset->get_name(), i);
 				String gradle_build_directory = export_preset->get("gradle_build/gradle_build_directory");
-				String android_source_template = export_preset->get("gradle_build/android_source_template");
-				if (!android_source_template.is_empty() || (gradle_build_directory != "" && gradle_build_directory != "res://android")) {
+				if (gradle_build_directory != "" && gradle_build_directory != "res://android") {
 					has_custom_gradle_build = true;
 				}
 			}
@@ -3429,8 +3419,8 @@ void EditorNode::_setup_android_build(bool p_confirmed) {
 
 Error EditorNode::setup_android_build_template(const Ref<EditorExportPreset> &p_preset, bool p_confirmed) {
 	android_export_preset = p_preset;
-	if (export_template_manager->is_android_template_installed(p_preset)) {
-		if (export_template_manager->is_android_build_version_valid(p_preset)) {
+	if (ExportTemplateManager::is_android_template_installed(p_preset)) {
+		if (ExportTemplateManager::is_android_build_version_valid(p_preset)) {
 			if (!p_confirmed) {
 				// The setup is valid, maybe the user wants to delete and reinstall it...
 				_android_remove_build_templates(false);
@@ -3448,7 +3438,7 @@ Error EditorNode::setup_android_build_template(const Ref<EditorExportPreset> &p_
 				return ERR_UNCONFIGURED;
 			}
 
-			if (export_template_manager->delete_android_build_directory(android_export_preset) == OK) {
+			if (ExportTemplateManager::delete_android_build_directory(android_export_preset) == OK) {
 				return setup_android_build_template(android_export_preset, p_confirmed);
 			}
 		}
@@ -3457,11 +3447,11 @@ Error EditorNode::setup_android_build_template(const Ref<EditorExportPreset> &p_
 		// it automatically, or because we tried to do it automatically and failed.
 		_android_remove_build_templates(true);
 		return ERR_UNCONFIGURED;
-	} else if (!export_template_manager->can_install_android_template(p_preset)) {
-		gradle_build_manage_templates->popup_centered();
+	} else if (!ExportTemplateManager::can_install_android_template()) {
+		show_warning(TTR("This editor was built without the Android Gradle runtime."));
 	} else {
 		if (p_confirmed) {
-			return export_template_manager->install_android_template(p_preset);
+			return ExportTemplateManager::install_android_template(p_preset);
 		} else {
 			install_android_build_template->popup_centered();
 		}
@@ -3862,12 +3852,6 @@ void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 				p_confirmed = false;
 			}
 
-			if (p_confirmed && stop_download_confirmation && export_template_manager->is_downloading()) {
-				export_template_manager->stop_download();
-				stop_download_confirmation = false;
-				p_confirmed = false;
-			}
-
 			bool is_restart = (p_option == PROJECT_RELOAD_CURRENT_PROJECT || p_option == TOOLS_CLEAR_PROJECT_CACHE);
 			if (!p_confirmed) {
 				if (!stop_project_confirmation && project_run_bar->is_playing()) {
@@ -3882,20 +3866,6 @@ void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 					confirmation->reset_size();
 					confirmation->popup_centered();
 					stop_project_confirmation = true;
-					break;
-				}
-
-				if (!stop_download_confirmation && export_template_manager->is_downloading()) {
-					confirmation->set_text(TTR("The export templates are still being downloaded."));
-					if (is_restart) {
-						confirmation->set_ok_button_text(TTR("Stop & Reload"));
-					} else {
-						confirmation->set_ok_button_text(TTR("Stop & Quit"));
-					}
-					confirmation_button->hide();
-					confirmation->reset_size();
-					confirmation->popup_centered();
-					stop_download_confirmation = true;
 					break;
 				}
 
@@ -3991,9 +3961,6 @@ void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 		} break;
 		case EDITOR_OPEN_CONFIG_FOLDER: {
 			OS::get_singleton()->shell_show_in_file_manager(EditorPaths::get_singleton()->get_config_dir(), true);
-		} break;
-		case EDITOR_MANAGE_EXPORT_TEMPLATES: {
-			export_template_manager->popup_manager();
 		} break;
 		case EDITOR_CONFIGURE_FBX_IMPORTER: {
 #if !defined(ANDROID_ENABLED) && !defined(WEB_ENABLED)
@@ -7050,7 +7017,6 @@ void EditorNode::_cancel_close_scene_tab() {
 
 void EditorNode::_cancel_confirmation() {
 	stop_project_confirmation = false;
-	stop_download_confirmation = false;
 }
 
 void EditorNode::_prepare_save_confirmation_popup() {
@@ -7916,10 +7882,6 @@ bool EditorNode::is_editor_dimmed() const {
 	return dimmed;
 }
 
-void EditorNode::open_export_template_manager() {
-	export_template_manager->popup_manager();
-}
-
 void EditorNode::add_resource_conversion_plugin(const Ref<EditorResourceConversionPlugin> &p_plugin) {
 	resource_conversion_plugins.push_back(p_plugin);
 }
@@ -8497,7 +8459,6 @@ void EditorNode::_build_settings_menu(bool p_dark_mode) {
 #endif
 
 	settings_menu->add_item(TTRC("Manage Editor Features..."), EDITOR_MANAGE_FEATURE_PROFILES);
-	settings_menu->add_item(TTRC("Manage Export Templates..."), EDITOR_MANAGE_EXPORT_TEMPLATES);
 #if !defined(ANDROID_ENABLED) && !defined(WEB_ENABLED)
 	settings_menu->add_item(TTRC("Configure FBX Importer..."), EDITOR_CONFIGURE_FBX_IMPORTER);
 #endif
@@ -9308,9 +9269,6 @@ EditorNode::EditorNode() {
 	fontdata_import_settings = memnew(DynamicFontImportSettingsDialog);
 	gui_base->add_child(fontdata_import_settings);
 
-	export_template_manager = memnew(ExportTemplateManager);
-	gui_base->add_child(export_template_manager);
-
 	feature_profile_manager = memnew(EditorFeatureProfileManager);
 	gui_base->add_child(feature_profile_manager);
 
@@ -9662,22 +9620,6 @@ EditorNode::EditorNode() {
 	save_confirmation->connect("canceled", callable_mp(this, &EditorNode::_cancel_close_scene_tab));
 	save_confirmation->connect("about_to_popup", callable_mp(this, &EditorNode::_prepare_save_confirmation_popup));
 
-	gradle_build_manage_templates = memnew(ConfirmationDialog);
-	gradle_build_manage_templates->set_flag(Window::FLAG_RESIZE_DISABLED, true);
-	gradle_build_manage_templates->set_text(TTR("Android build template is missing, please install relevant templates."));
-	gradle_build_manage_templates->set_ok_button_text(TTR("Manage Templates"));
-	gradle_build_manage_templates->add_button(TTR("Install from file"))->connect(SceneStringName(pressed), callable_mp(this, &EditorNode::_android_install_build_template));
-	gradle_build_manage_templates->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_menu_option).bind(EDITOR_MANAGE_EXPORT_TEMPLATES));
-	gui_base->add_child(gradle_build_manage_templates);
-
-	file_android_build_source = memnew(EditorFileDialog);
-	file_android_build_source->set_title(TTR("Select Android sources file"));
-	file_android_build_source->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
-	file_android_build_source->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
-	file_android_build_source->add_filter("*.zip");
-	file_android_build_source->connect("file_selected", callable_mp(this, &EditorNode::_android_build_source_selected));
-	gui_base->add_child(file_android_build_source);
-
 	{
 		VBoxContainer *vbox = memnew(VBoxContainer);
 		install_android_build_template_message = memnew(Label);
@@ -9705,15 +9647,6 @@ EditorNode::EditorNode() {
 	remove_android_build_template->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_android_explore_build_templates));
 	gui_base->add_child(remove_android_build_template);
 
-	file_templates = memnew(EditorFileDialog);
-	file_templates->set_title(TTR("Import Templates From ZIP File"));
-
-	gui_base->add_child(file_templates);
-	file_templates->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
-	file_templates->set_access(EditorFileDialog::ACCESS_FILESYSTEM);
-	file_templates->clear_filters();
-	file_templates->add_filter("*.tpz", TTR("Template Package"));
-
 	file = memnew(EditorFileDialog);
 	gui_base->add_child(file);
 	file->set_current_dir("res://");
@@ -9736,7 +9669,6 @@ EditorNode::EditorNode() {
 	gui_base->add_child(file_pack_zip);
 
 	file->connect("file_selected", callable_mp(this, &EditorNode::_dialog_action));
-	file_templates->connect("file_selected", callable_mp(this, &EditorNode::_dialog_action));
 
 	audio_preview_gen = memnew(AudioStreamPreviewGenerator);
 	add_child(audio_preview_gen);

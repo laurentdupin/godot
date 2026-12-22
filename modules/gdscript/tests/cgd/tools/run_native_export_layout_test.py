@@ -18,7 +18,6 @@ def run(*args, expected_success=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", type=Path, required=True)
-    parser.add_argument("--template", type=Path, required=True)
     options = parser.parse_args()
     if sys.platform != "win32":
         parser.error("Run this test on Windows x86-64.")
@@ -37,7 +36,6 @@ export_filter="all_resources"
 script_export_mode=2
 
 [preset.0.options]
-custom_template/release="{options.template.resolve().as_posix()}"
 binary_format/architecture="x86_64"
 debug/export_console_wrapper=2
 application/modify_resources=false
