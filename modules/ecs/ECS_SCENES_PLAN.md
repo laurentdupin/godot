@@ -230,7 +230,7 @@ The last two are the weak cases. In the last one, every object of a block is com
 - **Drawing needs no setup.** Objects with the same mesh, material, layers and shadows are drawn together. `instance uniform` values, such as those of the health bars, are converted without a second shader. What cannot be drawn together safely, such as transparent or unevenly scaled objects, keeps its own instance.
 - **The debugger has an "ECS" tab.** It lists each script with its number of nodes, whether it runs as a batch, its time, and the reason if it does not.
 
-**Same results** with and without batches (`check.gd -- members`): 60 steps each of hundreds of random scenes, in which objects are added, removed, moved, hidden, paused, given another script, mesh or parent, or get another script in between. A shared sum shows whether the order is still the same. 24 pictures are identical in the Forward+ and Mobile renderers. The earlier tests (2.7) pass as well.
+**Same results** with and without batches (`check.gd -- members`): 60 steps each of hundreds of random scenes, in which objects are added, removed, moved, hidden, paused, given another script, mesh or parent, or get another script in between. A shared sum shows whether the order is still the same. 32 pictures are identical in the Forward+ and Mobile renderers. The earlier tests (2.7) pass as well.
 
 **Speed.** Median time of the whole frame, drawing included:
 
@@ -799,6 +799,20 @@ It read the commits up to `13490a6feb` and asked to fix risks before adding anyt
 | Tests report failures but return success | Fixed. Pictures are compared as a whole, and `frames` uses the frame loop of the engine |
 
 Found while testing: a mesh that others use as their visibility parent was drawn with the rest, which hid them. It is now drawn by itself.
+
+**Ordinary projects, before and after.** The engine from before this work (`258e83e743`) and the current one were built with the same settings and compared without any `ECSScene`:
+
+| Check | Result |
+|---|---|
+| Every call in 36 random scenes, about 350,000 each | Identical. In 33 of them also checked with an empty `ECSScene` next to them |
+| 137 HCSR example pages | Identical in every byte |
+| HCSR same-frame test, in OpenGL, Vulkan and D3D12 | Passes in both |
+| All 116 HCSR tests, with each of the three drivers | Same result, after running the few that differed again without other windows. Many need a driver, file or setting that was missing, and fail in both |
+| DeepDesktop: 148 tests without and 18 with a window | Same result. 128 of the 148 pass |
+| ExtractAndTranslate: 99 tests without and 66 with a window | Same result, except for one that failed only in the old engine. 93 of the 99 pass. Of the 66, 41 fail in both, many because the copy had no packaged models |
+| Windows exports of both and of the zombie game, debug and release | They export, start and quit. The scripts of both projects that package their own libraries were left out |
+| Memory for each node | 8 bytes more, 24 for a `Node3D`, 40 for a `MeshInstance3D` or a `Node3D` with a script: 0.2 to 3% |
+| Time in a scene of 20,000 nodes | 0 to 4% more, close to what changes from run to run |
 
 ## 15. Decision for the owner
 

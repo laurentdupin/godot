@@ -412,13 +412,14 @@ func left_out(title: String) -> bool:
 		if argument.begins_with("only="): return not argument.get_slice("=", 1) in title
 	return false
 
-func different_pixels(a: Image, b: Image) -> int:
+func different_pixels(a: Image, b: Image, rounding := 0.0) -> int:
 	if a.get_size() == b.get_size() and a.get_data() == b.get_data(): return 0
 	var count := 0
 	for x in a.get_width():
 		for y in a.get_height():
-			if a.get_pixel(x, y) != b.get_pixel(x, y): count += 1
-	return maxi(count, 1)
+			var from := a.get_pixel(x, y); var to := b.get_pixel(x, y)
+			if from != to and maxf(maxf(absf(from.r - to.r), absf(from.g - to.g)), absf(from.b - to.b)) > rounding: count += 1
+	return count if rounding > 0.0 else maxi(count, 1)
 
 func covered_pixels(a: Image) -> int:
 	var count := 0; var empty := a.get_pixel(a.get_width() - 1, 0)
@@ -511,7 +512,10 @@ func looks() -> void:
 			await RenderingServer.frame_post_draw
 			pictures.append(root.get_texture().get_image()); note = note_of(holder)
 			camera.cull_mask = 0xFFFFF; holder.free()
-		var different := different_pixels(pictures[0], pictures[1]); var covered := covered_pixels(pictures[0])
+		# Several lamps on one object are added up in any order by the Mobile renderer. Two
+		# normal scenes then differ by one step of 255 as well.
+		var rounding := 1.5 / 255.0 if title == "lamp" and RenderingServer.get_current_rendering_method() == "mobile" else 0.0
+		var different := different_pixels(pictures[0], pictures[1], rounding); var covered := covered_pixels(pictures[0])
 		if different:
 			failed += 1
 			for i in 2: pictures[i].save_png("user://%s_%s.png" % [title.replace(" ", "_"), ["normal", "batch"][i]])
