@@ -48,6 +48,7 @@
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_plugin.h"
 #include "editor/export/embedded_export.h"
+#include "editor/export/export_steps.h"
 #include "editor/export/export_template_manager.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
@@ -2401,7 +2402,11 @@ Error EditorExportPlatformAndroid::run(const Ref<EditorExportPreset> &p_preset, 
 	((void)0)
 
 	// Export to temporary APK before sending to device.
-	Error err = export_project_helper(p_preset, true, tmp_export_path, EXPORT_FORMAT_APK, true, p_debug_flags);
+	ExportSteps steps(p_preset, true, tmp_export_path);
+	Error err = steps.begin();
+	if (err == OK) {
+		err = steps.finish(export_project_helper(p_preset, true, tmp_export_path, EXPORT_FORMAT_APK, true, p_debug_flags));
+	}
 
 	if (err != OK) {
 		CLEANUP_AND_RETURN(err);

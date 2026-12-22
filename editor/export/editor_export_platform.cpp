@@ -1435,6 +1435,41 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		return err;
 	}
 
+	// Files that the project reads directly. Importing would replace their content.
+	HashSet<String> unchanged_files;
+	{
+		PackedStringArray patterns;
+		for (const String &entry : p_preset->get_unchanged_filter().split(",", false)) {
+			String path = entry.strip_edges();
+			if (path.is_empty()) {
+				continue;
+			}
+			if (path.contains_char('*') || path.contains_char('?')) {
+				patterns.push_back(path);
+				continue;
+			}
+			// A file that is named must exist. It may be in a folder that the editor ignores.
+			path = path.begins_with("res://") ? path : "res://" + path;
+			if (!FileAccess::exists(path)) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Unchanged Files"), vformat(TTR("File not found: \"%s\"."), path));
+				return ERR_FILE_NOT_FOUND;
+			}
+			unchanged_files.insert(path);
+		}
+		_edit_filter_list(unchanged_files, String(",").join(patterns), false);
+	}
+	for (const String &path : unchanged_files) {
+		EditorExportPlatform::SaveFileInfo unchanged_info;
+		unchanged_info.path = path;
+		unchanged_info.source_path = path;
+		unchanged_info.file_index = 0;
+		unchanged_info.file_count = paths.size();
+		err = save_proxy.save_file(p_preset, p_udata, unchanged_info, FileAccess::get_file_as_bytes(path));
+		if (err != OK) {
+			return err;
+		}
+	}
+
 	HashMap<String, FileExportCache> export_cache;
 	String export_base_path = ProjectSettings::get_singleton()->get_project_data_path().path_join("exported/") + itos(custom_resources_hash);
 
@@ -1549,6 +1584,10 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 
 		if (has_import_file) {
 			String importer_type = config->get_value("remap", "importer");
+
+			if (importer_type == "keep" && unchanged_files.has(path)) {
+				continue; // Already stored.
+			}
 
 			if (importer_type == "keep") {
 				save_info.path = path;
@@ -1685,6 +1724,9 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 				}
 			}
 
+			if (export_path == path && unchanged_files.has(path)) {
+				continue; // Already stored.
+			}
 			save_info.path = export_path;
 			err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(export_path));
 			if (err != OK) {

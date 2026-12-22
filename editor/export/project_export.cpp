@@ -40,6 +40,7 @@
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/export_steps.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/import/resource_importer_texture_settings.h"
@@ -55,9 +56,11 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/gui/spin_box.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/tab_container.h"
+#include "scene/gui/text_edit.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/gui/tree.h"
 #include "servers/display/display_server.h"
@@ -401,7 +404,8 @@ void ProjectExportDialog::_update_visible_settings() {
 
 	for (int i = 0; i < EditorExportPreset::SHARED_GROUP_MAX; i++) {
 		const int tab = sections->get_tab_idx_from_control(Object::cast_to<Control>(group_contents[i]->get_parent()));
-		const bool tab_visible = show_all || edited_preset->is_group_overridden(EditorExportPreset::SharedGroup(i));
+		// Always tell what an export runs.
+		const bool tab_visible = show_all || i == EditorExportPreset::SHARED_GROUP_STEPS || edited_preset->is_group_overridden(EditorExportPreset::SharedGroup(i));
 		if (!tab_visible && sections->get_current_tab() == tab) {
 			sections->set_current_tab(0);
 		}
@@ -559,6 +563,15 @@ void ProjectExportDialog::_edit_preset(const Ref<EditorExportPreset> &p_preset) 
 	include_filters->set_text(current->get_include_filter());
 	include_label->set_text(_get_resource_export_header(current->get_export_filter()));
 	exclude_filters->set_text(current->get_exclude_filter());
+	unchanged_filters->set_text(current->get_unchanged_filter());
+	// Setting the same text would move the caret.
+	if (scripts_before->get_text() != current->get_scripts_before()) {
+		scripts_before->set_text(current->get_scripts_before());
+	}
+	if (scripts_after->get_text() != current->get_scripts_after()) {
+		scripts_after->set_text(current->get_scripts_after());
+	}
+	_update_steps();
 	server_strip_message->set_visible(current->get_export_filter() == EditorExportPreset::EXPORT_CUSTOMIZED);
 
 	bool patch_delta_encoding_enabled = current->is_patch_delta_encoding_enabled();
@@ -1258,6 +1271,37 @@ void ProjectExportDialog::_filter_changed(const String &p_filter) {
 
 	current->set_include_filter(include_filters->get_text());
 	current->set_exclude_filter(exclude_filters->get_text());
+	current->set_unchanged_filter(unchanged_filters->get_text());
+}
+
+void ProjectExportDialog::_scripts_changed() {
+	Ref<EditorExportPreset> current = get_current_preset();
+	if (updating || current.is_null()) {
+		return;
+	}
+	current->set_scripts_before(scripts_before->get_text());
+	current->set_scripts_after(scripts_after->get_text());
+	_update_steps();
+}
+
+// List everything that an export runs. A profile lists it for each platform.
+void ProjectExportDialog::_update_steps() {
+	const Ref<EditorExportPreset> current = get_current_preset();
+	PackedStringArray lines;
+	for (int i = 0; current.is_valid() && i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
+		const Ref<EditorExportPreset> preset = EditorExport::get_singleton()->get_export_preset(i);
+		if (preset != current && preset->get_shared() != current) {
+			continue;
+		}
+		if (current->is_shared()) {
+			lines.push_back(EditorExport::get_singleton()->get_platform_label(preset));
+		}
+		const PackedStringArray steps = ExportSteps::describe(preset);
+		for (int j = 0; j < steps.size(); j++) {
+			lines.push_back(vformat("  %d. %s", j + 1, steps[j]));
+		}
+	}
+	steps_list->set_text(String("\n").join(lines));
 }
 
 void ProjectExportDialog::_fill_resource_tree() {
@@ -1761,7 +1805,7 @@ void ProjectExportDialog::_export_checked() {
 
 			platform->clear_messages();
 			preset->update_value_overrides();
-			const Error err = platform->export_project(preset, debug, path, 0);
+			const Error err = ExportSteps::export_project(preset, debug, path);
 			if (err == ERR_SKIP) {
 				result_dialog_log->add_text(TTR("Canceled.") + "\n");
 				break;
@@ -2082,6 +2126,13 @@ ProjectExportDialog::ProjectExportDialog() {
 			exclude_filters);
 	exclude_filters->connect(SceneStringName(text_changed), callable_mp(this, &ProjectExportDialog::_filter_changed));
 
+	unchanged_filters = memnew(LineEdit);
+	unchanged_filters->set_accessibility_name(TTRC("Unchanged Files"));
+	resources_vb->add_margin_child(
+			TTRC("Files to export with their original content, also when they are imported\n(comma-separated, e.g: fonts/ui.ttf, icons/*.svg)"),
+			unchanged_filters);
+	unchanged_filters->connect(SceneStringName(text_changed), callable_mp(this, &ProjectExportDialog::_filter_changed));
+
 	// Patching.
 
 	ScrollContainer *patch_scroll_container = memnew(ScrollContainer);
@@ -2264,6 +2315,42 @@ ProjectExportDialog::ProjectExportDialog() {
 	script_mode->connect(SceneStringName(item_selected), callable_mp(this, &ProjectExportDialog::_script_export_mode_changed));
 
 	sections->add_child(_add_shared_tab(script_vb, EditorExportPreset::SHARED_GROUP_SCRIPTS));
+
+	// Scripts to run around the export.
+
+	VBoxContainer *steps_vb = memnew(VBoxContainer);
+	steps_vb->set_name(TTRC("Export Steps"));
+	const auto add_commands = [&](const String &p_label, const String &p_name) {
+		TextEdit *edit = memnew(TextEdit);
+		edit->set_accessibility_name(p_name);
+		edit->set_custom_minimum_size(Size2(0, 90 * EDSCALE));
+		edit->set_placeholder("res://tools/script.py {path} --platform {platform}");
+		edit->set_tooltip_text(TTRC("Write one command on each line. The export stops when a command fails.\nPython, PowerShell, shell and batch scripts start with their own program.\n\n{path}: the exported file\n{platform}: Windows, Linux, macOS, Android...\n{mode}: debug or release\n{preset}: the name of the preset\n{editor}: this editor\n\nScripts can also read GODOT_EXPORT_PATH, GODOT_EXPORT_PLATFORM, GODOT_EXPORT_MODE and GODOT_EXPORT_PRESET."));
+		edit->connect(SceneStringName(text_changed), callable_mp(this, &ProjectExportDialog::_scripts_changed));
+		steps_vb->add_margin_child(p_label, edit);
+		return edit;
+	};
+	scripts_before = add_commands(TTRC("Run before the export (one command per line):"), TTRC("Run Before the Export"));
+	scripts_after = add_commands(TTRC("Run after the export (one command per line):"), TTRC("Run After the Export"));
+
+	Control *steps_tab = _add_shared_tab(steps_vb, EditorExportPreset::SHARED_GROUP_STEPS);
+	steps_vb->set_v_size_flags(0);
+	// Outside of the settings, which are dimmed while they are shared.
+	Label *steps_title = memnew(Label);
+	steps_title->set_text(TTRC("What the export runs, in order:"));
+	steps_title->set_theme_type_variation("HeaderSmall");
+	steps_tab->add_child(steps_title);
+	ScrollContainer *steps_scroll = memnew(ScrollContainer);
+	steps_scroll->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	steps_scroll->set_custom_minimum_size(Size2(0, 90 * EDSCALE));
+	steps_tab->add_child(steps_scroll);
+	steps_list = memnew(Label);
+	steps_list->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	steps_list->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	steps_list->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	steps_list->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	steps_scroll->add_child(steps_list);
+	sections->add_child(steps_tab);
 
 	sections->connect("tab_changed", callable_mp(this, &ProjectExportDialog::_tab_changed));
 

@@ -50,6 +50,7 @@ class ProjectExportDialog;
 class RichTextLabel;
 class SpinBox;
 class TabContainer;
+class TextEdit;
 class Tree;
 class TreeItem;
 
@@ -113,6 +114,10 @@ class ProjectExportDialog : public ConfirmationDialog {
 
 	OptionButton *export_filter = nullptr;
 	LineEdit *include_filters = nullptr;
+	LineEdit *unchanged_filters = nullptr;
+	TextEdit *scripts_before = nullptr;
+	TextEdit *scripts_after = nullptr;
+	Label *steps_list = nullptr;
 	LineEdit *exclude_filters = nullptr;
 	Tree *include_files = nullptr;
 	Label *server_strip_message = nullptr;
@@ -179,6 +184,8 @@ class ProjectExportDialog : public ConfirmationDialog {
 	Control *_add_shared_tab(Control *p_content, EditorExportPreset::SharedGroup p_group);
 	void _show_all_settings_toggled(bool p_enabled);
 	void _update_visible_settings();
+	void _update_steps();
+	void _scripts_changed();
 	void _group_override_toggled(bool p_overridden, int p_group);
 	void _option_override_toggled(const String &p_option, bool p_overridden);
 

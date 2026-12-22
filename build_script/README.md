@@ -57,6 +57,29 @@ subfolder, such as `Windows` and `Android`.
 * `export_presets.cfg` still stores every value for each platform. If a tool edits
   a platform's value there, the editor keeps it as a difference.
 
+### Export steps
+
+A project does not need an export plugin to prepare or package its builds. The
+*Export Steps* tab of the export window holds the commands to run before and
+after the export, one on each line. Below them, the tab lists everything that the
+export runs, in order. Scripts of other add-ons that take part appear there too.
+Profiles share these commands and a platform can override them.
+
+* `.ps1`, `.py`, `.sh` and `.bat` files start with their own program. `PYTHON` and
+  `POWERSHELL` choose another one.
+* `{path}`, `{platform}`, `{mode}`, `{preset}` and `{editor}` are replaced. The same
+  values are in `GODOT_EXPORT_PATH`, `GODOT_EXPORT_PLATFORM`, `GODOT_EXPORT_MODE` and
+  `GODOT_EXPORT_PRESET`.
+* The export stops at the first command that fails. The output appears while it runs.
+* Godot builds the export in a temporary folder beside the destination. The previous
+  export is replaced only when every step succeeded. Files that the previous export
+  made and the new one did not are removed. Other files in the folder stay.
+* One-click deploy runs the same commands on its temporary build.
+* `GODOT_SKIP_EXPORT_SCRIPTS=1` skips the commands, for build tools that run them.
+
+*Files to export unchanged* in the *Resources* tab keeps the source of imported
+files, such as SVG images and fonts, that the project reads as bytes.
+
 ### Configuration
 
 Run `python3 build_script/build.py` for interactive configuration. The helper

@@ -46,6 +46,7 @@
 #include "editor/export/codesign.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/embedded_export.h"
+#include "editor/export/export_steps.h"
 #include "editor/export/lipo.h"
 #include "editor/export/macho.h"
 #include "editor/file_system/editor_paths.h"
@@ -3194,7 +3195,11 @@ Error EditorExportPlatformMacOS::run(const Ref<EditorExportPreset> &p_preset, in
 	if (ep.step(TTR("Exporting project..."), 1)) {
 		return ERR_SKIP;
 	}
-	Error err = export_project(p_preset, true, basepath + ".zip", p_debug_flags);
+	ExportSteps steps(p_preset, true, basepath + ".zip");
+	Error err = steps.begin();
+	if (err == OK) {
+		err = steps.finish(export_project(p_preset, true, basepath + ".zip", p_debug_flags));
+	}
 	if (err != OK) {
 		DirAccess::remove_file_or_error(basepath + ".zip");
 		return err;

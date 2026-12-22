@@ -134,6 +134,24 @@
 				Returns the export mode used by GDScript files. [code]0[/code] for "Text", [code]1[/code] for "Binary tokens", and [code]2[/code] for "Compressed binary tokens (smaller files)".
 			</description>
 		</method>
+		<method name="get_scripts_after" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the commands that run after the export, one for each line. If one fails, the export fails and the previous export stays in place.
+			</description>
+		</method>
+		<method name="get_scripts_before" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the commands that run before the export, one for each line. If one fails, the export stops.
+			</description>
+		</method>
+		<method name="get_unchanged_filter" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the files and filters, separated by commas, that are exported with their original content even if they are imported.
+			</description>
+		</method>
 		<method name="get_version" qualifiers="const">
 			<return type="String" />
 			<param index="0" name="name" type="StringName" />

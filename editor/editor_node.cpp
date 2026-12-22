@@ -74,6 +74,7 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/export/dedicated_server_export_plugin.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/export_steps.h"
 #include "editor/export/export_template_manager.h"
 #include "editor/export/gdextension_export_plugin.h"
 #include "editor/export/project_export.h"
@@ -1491,7 +1492,7 @@ void EditorNode::_fs_changed() {
 						err = missing_templates ? ERR_FILE_NOT_FOUND : ERR_UNCONFIGURED;
 					} else {
 						platform->clear_messages();
-						err = platform->export_project(export_preset, export_defer.debug, export_path);
+						err = ExportSteps::export_project(export_preset, export_defer.debug, export_path);
 					}
 				}
 				if (err != OK) {

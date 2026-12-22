@@ -168,6 +168,17 @@ func run() -> void:
 			break
 	await get_tree().create_timer(0.3).timeout
 	await check(tree, tree.get_root().get_child(1).get_child(0))
+	# Shared scripts appear on the page of every platform.
+	await select(tree.get_root().get_child(0))
+	var scripts := find("TextEdit").filter(func(edit): return edit.accessibility_name.begins_with("Run "))
+	result["script fields"] = scripts.size()
+	scripts[-2].text = "res://step.py before {path}"
+	scripts[-2].text_changed.emit()
+	scripts[-1].text = "res://step.py after {path}"
+	scripts[-1].text_changed.emit()
+	await get_tree().create_timer(0.3).timeout
+	await select(tree.get_root().get_child(0).get_child(0))
+	result["steps"] = find("Label").filter(func(label): return label.text.contains("Export for ")).map(func(label): return label.text)
 	result["several"] = await export_to("dir_selected", "../out/several")
 	result["log"] = find("RichTextLabel").map(func(label): return label.get_parsed_text())
 	print("WINDOW:", JSON.stringify(result))
@@ -231,12 +242,28 @@ class Workspace:
         (directory / "export_presets.cfg").write_text(text, encoding="utf-8")
         return directory
 
-    def export(self, project, preset, output, mode="release", timeout=300):
+    def export(self, project, preset, output, mode="release", timeout=300, environment=None):
         output.parent.mkdir(parents=True, exist_ok=True)
         result = subprocess.run([str(self.editor), "--headless", "--path", str(project), f"--export-{mode}", preset, str(output)],
-                                capture_output=True, timeout=timeout)
+                                capture_output=True, timeout=timeout, env={**os.environ, **(environment or {})})
         return result.returncode, (result.stdout + result.stderr).decode("utf-8", "replace")
 
+
+# Records how it was started, then does what the test asks for.
+STEP_SCRIPT = """import json, os, sys
+from pathlib import Path
+when, path = sys.argv[1], Path(sys.argv[2])
+folder = Path(__file__).resolve().parent
+with (folder / "calls.txt").open("a", encoding="utf-8") as stream:
+    stream.write(json.dumps({"when": when, "arguments": sys.argv[2:], "exported": path.exists(),
+        "environment": {key: value for key, value in os.environ.items() if key.startswith("GODOT_EXPORT_")}}) + "\\n")
+print("SCRIPT", when, "ü", flush=True)
+if when == "after":
+    (path.parent / "added").mkdir()
+    (path.parent / "added" / os.environ.get("TEST_FILE", "first.txt")).write_text(path.name)
+if os.environ.get("TEST_FAIL") == when:
+    sys.exit("This step failed on purpose")
+"""
 
 CANCEL_SCRIPT = """@tool
 extends EditorPlugin
@@ -371,11 +398,12 @@ class Tests:
         folder.mkdir(parents=True)
         (folder / "plugin.cfg").write_text(PLUGIN, encoding="utf-8")
         (folder / "plugin.gd").write_text(WINDOW_SCRIPT, encoding="utf-8")
+        (project / "step.py").write_text(STEP_SCRIPT, encoding="utf-8")
         with (project / "project.godot").open("a", encoding="utf-8") as stream:
             stream.write('[editor_plugins]\nenabled=PackedStringArray("res://addons/export_window/plugin.cfg")\n')
         command = [str(workspace.editor), "--headless", "--editor", "--path", str(project)]
         try:
-            result = subprocess.run(command, capture_output=True, timeout=60)
+            result = subprocess.run(command, capture_output=True, timeout=60, env={**os.environ, "PYTHON": sys.executable})
             log = (result.stdout + result.stderr).decode("utf-8", "replace")
         except subprocess.TimeoutExpired as error:
             log = ((error.stdout or b"") + (error.stderr or b"")).decode("utf-8", "replace")
@@ -399,6 +427,12 @@ class Tests:
         folders = sorted(path.parent.name for path in (workspace.root / "out/several").glob("*/App.exe"))
         expect(folders == sorted(name for name in presets if name.endswith("Windows")) and len(folders) == 2
                and window["several"]["asked"][0] == 2, f"Two platforms were not exported to their own folders: {window}")
+
+        steps = window["steps"][0] if len(window["steps"]) == 1 else ""
+        expect(window["script fields"] == 2 and 0 <= steps.find("step.py before") < steps.find("Export for Windows") < steps.find("step.py after"),
+               f"The window does not list the steps: {window}")
+        calls = [json.loads(line)["when"] for line in (project / "calls.txt").read_text(encoding="utf-8").splitlines()]
+        expect(calls == ["before", "after"], f"The window did not run the scripts once: {calls}")
 
         output = workspace.root / "out/by name/App.exe"
         code, log = workspace.export(project, "Renamed Windows", output)
@@ -484,6 +518,91 @@ class Tests:
         code, log = self.workspace.export(project, "Override", output, info["configuration"])
         expect(code != 0 and "Cancelled by a plugin" in log and not list(output.parent.iterdir()),
                f"The export was not cancelled: exit {code}:\n{log[-2000:]}")
+
+    def test_steps(self):
+        """Run scripts around an export, keep files unchanged and never damage the previous export"""
+        name, info, preset, extension = self.small()
+        workspace = Workspace(self.root / "steps", self.source)
+        project = workspace.project("project ü", [("Steps", preset, self.preset_options(info))])
+        (project / "tools").mkdir()
+        (project / "tools/.gdignore").touch()
+        (project / "tools/step.py").write_text(STEP_SCRIPT, encoding="utf-8")
+        icon = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><!-- unchanged --></svg>'
+        (project / "icon.svg").write_text(icon, encoding="utf-8")
+        presets = project / "export_presets.cfg"
+        settings = presets.read_text(encoding="utf-8")
+
+        def configure(unchanged):
+            presets.write_text(settings.replace('exclude_filter=""\n', f'exclude_filter=""\nunchanged_filter="{unchanged}"\n'
+                'scripts_before="# A comment\n\nres://tools/step.py before {path} \\"two words\\" {mode}"\n'
+                'scripts_after="res://tools/step.py after {path}\nres://tools/step.py last {path}"\n'), encoding="utf-8")
+
+        configure("icon.svg")
+        mode = info["configuration"]
+        output = self.root / "steps/out ü" / f"app{extension}"
+        environment = {"PYTHON": sys.executable}
+
+        def export(**variables):
+            (project / "tools/calls.txt").unlink(missing_ok=True)
+            code, log = workspace.export(project, "Steps", output, mode, environment={**environment, **variables})
+            calls = project / "tools/calls.txt"
+            calls = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()] if calls.exists() else []
+            left = [path.name for path in output.parent.iterdir() if path.name.startswith(".export")]
+            expect(not left, f"Temporary folders were left: {left}\n{log[-2000:]}")
+            return code, log, calls
+
+        def contents():
+            return {path.relative_to(output.parent).as_posix(): (path.stat().st_size, path.stat().st_mtime_ns)
+                    for path in output.parent.rglob("*") if path.is_file()}
+
+        # A failed first step writes nothing.
+        code, log, calls = export(TEST_FAIL="before")
+        expect(code != 0 and "This step failed on purpose" in log and not contents() and len(calls) == 1,
+               f"The export did not stop: exit {code}, {contents()}\n{log[-2000:]}")
+
+        code, log, calls = export()
+        expect(code == 0 and output.is_file() and "SCRIPT before ü" in log, f"Export failed:\n{log[-3000:]}")
+        expect([(call["when"], call["exported"]) for call in calls] == [("before", False), ("after", True), ("last", True)], f"Wrong steps: {calls}")
+        expect(calls[0]["arguments"][1:] == ["two words", mode], f"Wrong arguments: {calls[0]}")
+        expected = {"GODOT_EXPORT_PATH": calls[0]["arguments"][0], "GODOT_EXPORT_PRESET": "Steps", "GODOT_EXPORT_MODE": mode}
+        expect(expected.items() <= calls[0]["environment"].items() and calls[0]["environment"]["GODOT_EXPORT_PLATFORM"], f"Wrong environment: {calls[0]}")
+        first = contents()
+        expect("added/first.txt" in first, f"The files of the scripts are missing: {first}")
+        data = b"".join(path.read_bytes() for path in output.parent.glob("*.pck")) if extension != ".zip" else b""
+        if extension == ".zip":
+            with zipfile.ZipFile(output) as package:
+                data = b"".join(package.read(path) for path in package.namelist() if path.endswith(".pck"))
+        expect(icon.encode() in data, "The unchanged file is not in the package")
+
+        # A failed last step keeps the previous export as it was.
+        (output.parent / "mine.txt").write_text("mine")
+        (output.parent / "added/mine.txt").write_text("mine")
+        before = contents()
+        code, log, calls = export(TEST_FAIL="last", TEST_FILE="second.txt")
+        expect(code != 0 and len(calls) == 3 and contents() == before, f"The previous export changed: exit {code}, {contents()}\n{log[-2000:]}")
+
+        # The next export removes only what the previous one made.
+        code, log, calls = export(TEST_FILE="second.txt")
+        expect(code == 0 and set(contents()) == set(before) - {"added/first.txt"} | {"added/second.txt"},
+               f"Wrong files after the second export: {sorted(contents())}\n{log[-2000:]}")
+
+        # A file that is in use must not leave half of an export.
+        if sys.platform == "win32":
+            before = contents()
+            with next(output.parent.glob("*.pck")).open("rb"):
+                code, log, calls = export(TEST_FILE="third.txt")
+            expect(code != 0 and "may still be in use" in log and contents() == before,
+                   f"A locked file damaged the export: exit {code}, {sorted(set(contents()) ^ set(before))}\n{log[-2000:]}")
+
+        # Build tools can run the scripts themselves.
+        code, log, calls = export(GODOT_SKIP_EXPORT_SCRIPTS="1")
+        expect(code == 0 and not calls and not (output.parent / "added/second.txt").exists() and (output.parent / "added/mine.txt").is_file(),
+               f"The scripts were not skipped: {calls}\n{log[-2000:]}")
+
+        configure("icon.svg,missing.svg")
+        before = contents()
+        code, log, calls = export()
+        expect(code != 0 and "missing.svg" in log and contents() == before, f"A missing file was not reported: exit {code}\n{log[-2000:]}")
 
     def test_signed_editor(self):
         """Find the runtimes in an editor that carries an Authenticode certificate table"""

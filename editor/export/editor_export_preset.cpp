@@ -113,6 +113,9 @@ void EditorExportPreset::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_export_filter"), &EditorExportPreset::get_export_filter);
 	ClassDB::bind_method(D_METHOD("get_include_filter"), &EditorExportPreset::get_include_filter);
 	ClassDB::bind_method(D_METHOD("get_exclude_filter"), &EditorExportPreset::get_exclude_filter);
+	ClassDB::bind_method(D_METHOD("get_unchanged_filter"), &EditorExportPreset::get_unchanged_filter);
+	ClassDB::bind_method(D_METHOD("get_scripts_before"), &EditorExportPreset::get_scripts_before);
+	ClassDB::bind_method(D_METHOD("get_scripts_after"), &EditorExportPreset::get_scripts_after);
 	ClassDB::bind_method(D_METHOD("get_custom_features"), &EditorExportPreset::get_custom_features);
 	ClassDB::bind_method(D_METHOD("get_patches"), &EditorExportPreset::get_patches);
 	ClassDB::bind_method(D_METHOD("get_export_path"), &EditorExportPreset::get_export_path);
@@ -404,6 +407,33 @@ void EditorExportPreset::set_export_filter(ExportFilter p_filter) {
 
 EditorExportPreset::ExportFilter EditorExportPreset::get_export_filter() const {
 	return export_filter;
+}
+
+void EditorExportPreset::set_unchanged_filter(const String &p_filter) {
+	unchanged_filter = p_filter;
+	EditorExport::singleton->save_presets();
+}
+
+String EditorExportPreset::get_unchanged_filter() const {
+	return unchanged_filter;
+}
+
+void EditorExportPreset::set_scripts_before(const String &p_commands) {
+	scripts_before = p_commands;
+	EditorExport::singleton->save_presets();
+}
+
+String EditorExportPreset::get_scripts_before() const {
+	return scripts_before;
+}
+
+void EditorExportPreset::set_scripts_after(const String &p_commands) {
+	scripts_after = p_commands;
+	EditorExport::singleton->save_presets();
+}
+
+String EditorExportPreset::get_scripts_after() const {
+	return scripts_after;
 }
 
 void EditorExportPreset::set_include_filter(const String &p_include) {

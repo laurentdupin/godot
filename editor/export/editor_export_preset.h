@@ -67,6 +67,7 @@ public:
 		SHARED_GROUP_FEATURES,
 		SHARED_GROUP_ENCRYPTION,
 		SHARED_GROUP_SCRIPTS,
+		SHARED_GROUP_STEPS,
 		SHARED_GROUP_MAX,
 	};
 
@@ -87,6 +88,9 @@ private:
 	ExportFilter export_filter = EXPORT_ALL_RESOURCES;
 	String include_filter;
 	String exclude_filter;
+	String unchanged_filter;
+	String scripts_before;
+	String scripts_after;
 	String export_path;
 
 	String exporter;
@@ -212,6 +216,16 @@ public:
 
 	void set_exclude_filter(const String &p_exclude);
 	String get_exclude_filter() const;
+
+	// Files to export with their original content, also when they are imported.
+	void set_unchanged_filter(const String &p_filter);
+	String get_unchanged_filter() const;
+
+	// Commands to run around an export, one for each line.
+	void set_scripts_before(const String &p_commands);
+	String get_scripts_before() const;
+	void set_scripts_after(const String &p_commands);
+	String get_scripts_after() const;
 
 	void add_patch(const String &p_path, int p_at_pos = -1);
 	void set_patch(int p_index, const String &p_path);

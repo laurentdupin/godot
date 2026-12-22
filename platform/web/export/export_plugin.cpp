@@ -39,6 +39,7 @@
 #include "core/os/os.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/export_steps.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/settings/editor_settings.h"
@@ -827,7 +828,11 @@ Error EditorExportPlatformWeb::_export_project(const Ref<EditorExportPreset> &p_
 	}
 
 	const String basepath = dest.path_join("tmp_js_export");
-	Error err = export_project(p_preset, true, basepath + ".html", p_debug_flags);
+	ExportSteps steps(p_preset, true, basepath + ".html");
+	Error err = steps.begin();
+	if (err == OK) {
+		err = steps.finish(export_project(p_preset, true, basepath + ".html", p_debug_flags));
+	}
 	if (err != OK) {
 		// Export generates several files, clean them up on failure.
 		DirAccess::remove_file_or_error(basepath + ".html");

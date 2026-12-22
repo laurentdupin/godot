@@ -42,6 +42,7 @@ static const char *GROUP_NAMES[EditorExportPreset::SHARED_GROUP_MAX] = {
 	"features",
 	"encryption",
 	"scripts",
+	"steps",
 };
 
 static bool is_windows_version(const StringName &p_option) {
@@ -135,7 +136,7 @@ bool EditorExportPreset::_group_matches(SharedGroup p_group, const Ref<EditorExp
 				}
 			}
 			return export_filter == p_other->export_filter && include_filter == p_other->include_filter && exclude_filter == p_other->exclude_filter &&
-					dedicated_server == p_other->dedicated_server && get_customized_files() == p_other->get_customized_files();
+					unchanged_filter == p_other->unchanged_filter && dedicated_server == p_other->dedicated_server && get_customized_files() == p_other->get_customized_files();
 		}
 		case SHARED_GROUP_PATCHING:
 			return patches == p_other->patches && patch_delta_encoding_enabled == p_other->patch_delta_encoding_enabled &&
@@ -148,6 +149,8 @@ bool EditorExportPreset::_group_matches(SharedGroup p_group, const Ref<EditorExp
 					enc_directory == p_other->enc_directory && seed == p_other->seed && script_key == p_other->script_key;
 		case SHARED_GROUP_SCRIPTS:
 			return script_mode == p_other->script_mode;
+		case SHARED_GROUP_STEPS:
+			return scripts_before == p_other->scripts_before && scripts_after == p_other->scripts_after;
 		case SHARED_GROUP_MAX:
 			break;
 	}
@@ -160,6 +163,7 @@ void EditorExportPreset::_copy_group(SharedGroup p_group, const Ref<EditorExport
 			export_filter = p_other->export_filter;
 			include_filter = p_other->include_filter;
 			exclude_filter = p_other->exclude_filter;
+			unchanged_filter = p_other->unchanged_filter;
 			dedicated_server = p_other->dedicated_server;
 			selected_files = p_other->selected_files;
 			customized_files = p_other->customized_files;
@@ -188,6 +192,10 @@ void EditorExportPreset::_copy_group(SharedGroup p_group, const Ref<EditorExport
 		} break;
 		case SHARED_GROUP_SCRIPTS: {
 			script_mode = p_other->script_mode;
+		} break;
+		case SHARED_GROUP_STEPS: {
+			scripts_before = p_other->scripts_before;
+			scripts_after = p_other->scripts_after;
 		} break;
 		case SHARED_GROUP_MAX:
 			break;

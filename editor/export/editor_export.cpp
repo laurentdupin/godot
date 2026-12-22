@@ -71,6 +71,9 @@ void EditorExport::_save_settings(const Ref<ConfigFile> &p_config, const Ref<Con
 	}
 	p_config->set_value(p_section, "include_filter", p_preset->get_include_filter());
 	p_config->set_value(p_section, "exclude_filter", p_preset->get_exclude_filter());
+	p_config->set_value(p_section, "unchanged_filter", p_preset->get_unchanged_filter());
+	p_config->set_value(p_section, "scripts_before", p_preset->get_scripts_before());
+	p_config->set_value(p_section, "scripts_after", p_preset->get_scripts_after());
 	if (!p_preset->is_shared()) {
 		p_config->set_value(p_section, "export_path", p_preset->get_export_path());
 		p_config->set_value(p_section, "shared_overrides", p_preset->get_shared_overrides());
@@ -432,6 +435,9 @@ void EditorExport::_load_settings(const Ref<ConfigFile> &p_config, const Ref<Con
 
 	p_preset->set_include_filter(p_config->get_value(p_section, "include_filter"));
 	p_preset->set_exclude_filter(p_config->get_value(p_section, "exclude_filter"));
+	p_preset->set_unchanged_filter(p_config->get_value(p_section, "unchanged_filter", ""));
+	p_preset->set_scripts_before(p_config->get_value(p_section, "scripts_before", ""));
+	p_preset->set_scripts_after(p_config->get_value(p_section, "scripts_after", ""));
 	p_preset->set_export_path(p_config->get_value(p_section, "export_path", ""));
 	p_preset->set_shared_overrides(p_config->get_value(p_section, "shared_overrides", PackedStringArray()));
 	p_preset->set_script_export_mode(p_config->get_value(p_section, "script_export_mode", EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED));

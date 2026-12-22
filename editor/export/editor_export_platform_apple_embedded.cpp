@@ -39,6 +39,7 @@
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/export_steps.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "main/main.h"
@@ -2943,7 +2944,11 @@ Error EditorExportPlatformAppleEmbedded::run(const Ref<EditorExportPreset> &p_pr
 	Device dev = devices[p_device];
 
 	// Export before sending to device.
-	Error err = _export_project_helper(p_preset, true, tmp_export_path, p_debug_flags, true, true);
+	ExportSteps steps(p_preset, true, tmp_export_path);
+	Error err = steps.begin();
+	if (err == OK) {
+		err = steps.finish(_export_project_helper(p_preset, true, tmp_export_path, p_debug_flags, true, true));
+	}
 
 	if (err != OK) {
 		CLEANUP_AND_RETURN(err);
