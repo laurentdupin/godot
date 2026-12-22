@@ -108,6 +108,21 @@ void ECSScene::_before_process(const Vector<Node *> &p_nodes) {
 	}
 }
 
+void ECSScene::_before_threads() {
+	for (const Group &group : groups) {
+		group.batch->hand_over_all();
+	}
+}
+
+// Those that stay in the main group can be in a batch again after the next look.
+void ECSScene::_thread_group_changes(const Node *p_node) {
+	for (const Group &group : groups) {
+		group.batch->leave_with(p_node);
+	}
+	refused.clear(); // It may have been the reason.
+	nodes_version = UINT64_MAX;
+}
+
 // Takes out the nodes that cannot be in a batch. This looks at everything below a
 // node, so it is only done where there are enough neighbours.
 void ECSScene::_split_runs(LocalVector<Run> &r_runs) {
@@ -172,6 +187,7 @@ void ECSScene::_split_runs(LocalVector<Run> &r_runs) {
 void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 	nodes_version = get_tree()->get_process_nodes_version();
 	next_look = UINT64_MAX;
+	looks++;
 	normal.clear();
 
 	for (Group &group : groups) {
@@ -510,6 +526,7 @@ void ECSScene::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_minimum_batch_size", "size"), &ECSScene::set_minimum_batch_size);
 	ClassDB::bind_method(D_METHOD("get_minimum_batch_size"), &ECSScene::get_minimum_batch_size);
 	ClassDB::bind_method(D_METHOD("get_status"), &ECSScene::get_status);
+	ClassDB::bind_method(D_METHOD("get_look_count"), &ECSScene::get_look_count);
 	ClassDB::bind_method(D_METHOD("step", "delta"), &ECSScene::step);
 	ClassDB::bind_method(D_METHOD("set_merge_smallest", "enabled"), &ECSScene::set_merge_smallest);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "batching"), "set_batching", "is_batching");

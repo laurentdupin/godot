@@ -93,6 +93,10 @@ struct SceneTreeGroup {
 class NodeProcessBatcher {
 public:
 	virtual void before_process(const Vector<Node *> &p_nodes) = 0;
+	// Nodes in other threads are about to run, and may read every node.
+	virtual void before_threads() = 0;
+	// This node is about to change its thread group, and with it nodes below it.
+	virtual void thread_group_changes(const Node *p_node) = 0;
 
 protected:
 	~NodeProcessBatcher() {}
@@ -133,7 +137,9 @@ private:
 	LocalVector<ProcessGroup *> local_process_group_cache; // Used when processing to group what needs to
 	uint64_t process_last_pass = 1;
 	uint64_t child_order_version = 0; // Changes when nodes move, so that nothing is known to be in order.
-	uint64_t process_nodes_version = 0; // Changes with the nodes that are processed, or their order.
+	// Changes with the nodes that are processed in the main group, or their order.
+	// Only counted for `process_batchers`, and only used on the main thread.
+	uint64_t process_nodes_version = 0;
 	LocalVector<NodeProcessBatcher *> process_batchers;
 
 	ProcessGroup default_process_group;
@@ -354,6 +360,7 @@ public:
 	void flush_transform_notifications();
 
 	void add_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.push_back(p_batcher); }
+	const LocalVector<NodeProcessBatcher *> &get_process_batchers() const { return process_batchers; }
 	void remove_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.erase(p_batcher); }
 	const Vector<Node *> &get_process_nodes(); // The main group, in the order of `_process()`.
 	void _process_node_changed(Node *p_node);

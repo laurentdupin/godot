@@ -45,6 +45,8 @@ class ECSScene : public Node3D {
 	struct Batcher : public NodeProcessBatcher {
 		ECSScene *scene = nullptr;
 		virtual void before_process(const Vector<Node *> &p_nodes) override { scene->_before_process(p_nodes); }
+		virtual void before_threads() override { scene->_before_threads(); }
+		virtual void thread_group_changes(const Node *p_node) override { scene->_thread_group_changes(p_node); }
 	};
 	Batcher batcher;
 
@@ -99,6 +101,7 @@ class ECSScene : public Node3D {
 	int minimum = 16;
 	uint64_t frame = 0;
 	uint64_t next_look = 0;
+	int looks = 0;
 	uint64_t nodes_version = UINT64_MAX;
 	uint64_t next_message = 0;
 	bool in_tree = false;
@@ -108,6 +111,8 @@ class ECSScene : public Node3D {
 	bool _is_mine(const Node *p_node) const;
 	bool _owns(const Node *p_node) const;
 	void _before_process(const Vector<Node *> &p_nodes);
+	void _before_threads();
+	void _thread_group_changes(const Node *p_node);
 	void _split_runs(LocalVector<Run> &r_runs);
 	void _regroup(const Vector<Node *> &p_nodes);
 	void _add_failure(const Key &p_key, const String &p_reason, bool p_ran_well);
@@ -126,6 +131,8 @@ public:
 	int get_minimum_batch_size() const { return minimum; }
 	TypedArray<Dictionary> get_status() const;
 
+	// For tests: how often it had to look at all nodes.
+	int get_look_count() const { return looks; }
 	// For tests: runs `_process()` of everything in this scene once.
 	void step(double p_delta);
 	void set_merge_smallest(bool p_enabled);

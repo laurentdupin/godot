@@ -51,6 +51,9 @@ String ECSBatchDrawing::check_node(const Node3D *p_node, bool p_is_below) {
 		return vformat("'%s', which is below it, has its own '_process()'.", String(p_node->get_name()));
 	}
 	const bool light = type == SNAME("OmniLight3D") || type == SNAME("SpotLight3D");
+	if (p_is_below && p_node->get_process_thread_group() != Node::PROCESS_THREAD_GROUP_INHERIT) {
+		return vformat("'%s' has its own thread group.", String(p_node->get_name()));
+	}
 	if (p_node->is_set_as_top_level() || p_node->is_scale_disabled() != light || p_node->is_physics_interpolated_and_enabled()) {
 		return vformat("'%s' is top level, has scaling disabled, or uses physics interpolation.", String(p_node->get_name()));
 	}

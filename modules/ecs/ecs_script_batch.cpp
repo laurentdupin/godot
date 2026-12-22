@@ -380,6 +380,23 @@ void ECSScriptBatch::leave(Node3D *p_node) {
 	_evict(row_of_id[p_node->get_process_batch_id()], false);
 }
 
+void ECSScriptBatch::leave_with(const Node *p_node) {
+	for (uint32_t i = 0; i < rows.size(); i++) {
+		const Node *node = rows[i].node;
+		if (node && (node == p_node || p_node->is_ancestor_of(node) || node->is_ancestor_of(p_node))) {
+			_evict(i, false);
+		}
+	}
+}
+
+void ECSScriptBatch::hand_over_all() {
+	for (const Row &row : rows) {
+		if (row.node) {
+			_hand_over(row.id);
+		}
+	}
+}
+
 void ECSScriptBatch::_remove_left() {
 	const bool was_mixed = mixed;
 	LocalVector<Node3D *> nodes;
@@ -523,12 +540,12 @@ void ECSScriptBatch::_arm(int p_row) {
 // with only a part of its values. So the setters of the engine are called directly,
 // and `check_object()` refuses objects that hear about moves.
 void ECSScriptBatch::_hand_over(int p_id) {
-	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "A node in an ECSScene can only be used on the main thread.");
 	const int index = row_of_id[p_id];
 	Row &row = rows[index];
 	if (row.handed_over) {
-		return;
+		return; // Thread groups get here, see `hand_over_all()`.
 	}
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "A node in an ECSScene can only be used on the main thread.");
 	row.handed_over = true;
 	handed_over.push_back(p_id);
 
@@ -594,6 +611,7 @@ String ECSScriptBatch::_take_back() {
 /* Running */
 
 bool ECSScriptBatch::_process_node(Node *p_node, uint64_t p_pass, uint32_t &r_count, Node *&r_last) {
+	ERR_FAIL_COND_V(!Thread::is_main_thread(), false);
 	if (p_pass != last_pass) {
 		last_pass = p_pass;
 		// Something in between the objects, which did not run when the batch was made,
@@ -619,9 +637,7 @@ void ECSScriptBatch::_undo() {
 			memcpy(code.columns[i].data.ptr(), backup[i].ptr(), backup[i].size());
 		}
 	}
-	for (const Row &row : rows) {
-		_hand_over(row.id);
-	}
+	hand_over_all();
 	redone_steps++;
 	redone_in_a_row++;
 	redone_reason = code.program.abandoned_reason;
@@ -660,11 +676,7 @@ bool ECSScriptBatch::_step(double p_delta) {
 	String error = _take_back();
 	if (error.is_empty() && mixed) {
 		// One that now runs by itself may be in between the others.
-		for (const Row &row : rows) {
-			if (row.node) {
-				_hand_over(row.id);
-			}
-		}
+		hand_over_all();
 		lap(usec_objects);
 		return false;
 	}

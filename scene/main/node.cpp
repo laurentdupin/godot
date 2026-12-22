@@ -1218,6 +1218,10 @@ void Node::set_process_thread_group(ProcessThreadGroup p_mode) {
 		return;
 	}
 
+	for (NodeProcessBatcher *batcher : data.tree->get_process_batchers()) {
+		batcher->thread_group_changes(this);
+	}
+
 	_remove_tree_from_process_thread_group();
 	if (data.process_thread_group != PROCESS_THREAD_GROUP_INHERIT) {
 		_remove_process_group();

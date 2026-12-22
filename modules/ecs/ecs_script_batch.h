@@ -150,6 +150,8 @@ public:
 	bool update(const LocalVector<Node3D *> &p_nodes);
 	void set_asleep(const LocalVector<ObjectID> &p_nodes) { asleep = p_nodes; }
 	void leave(Node3D *p_node); // The node still runs, but no longer in this batch.
+	void leave_with(const Node *p_node); // Every object that is this node, above it or below it.
+	void hand_over_all(); // All objects are up to date until the next step.
 	bool has(const Node *p_node) const { return p_node->get_process_batch() == &turn; }
 	bool needs_update() const { return !active || mixed || touched || left > 0; }
 	// Whether nothing changed for these nodes, which start with one of its own.

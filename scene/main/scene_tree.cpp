@@ -1190,7 +1190,12 @@ bool SceneTree::is_suspended() const {
 	return suspended;
 }
 
+// Nodes of other thread groups change themselves in their own thread, at the same
+// time as others. Those can never be in a batch, so nothing here is for them.
 void SceneTree::_process_node_changed(Node *p_node) {
+	if (process_batchers.is_empty() || p_node->data.process_thread_group_owner) {
+		return;
+	}
 	process_nodes_version++;
 	if (NodeProcessBatch *batch = p_node->get_process_batch()) {
 		batch->node_changed();
@@ -1269,6 +1274,7 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 
 	uint32_t node_count = nodes_copy.size();
 	Node **nodes_ptr = (Node **)nodes_copy.ptr(); // Force cast, pointer will not change.
+	const bool may_use_batches = p_group == &default_process_group; // Always on the main thread.
 
 	for (uint32_t i = 0; i < node_count; i++) {
 		Node *n = nodes_ptr[i];
@@ -1294,7 +1300,7 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 				n->notification(Node::NOTIFICATION_INTERNAL_PROCESS);
 			}
 			if (n->is_processing()) {
-				NodeProcessBatch *batch = n->get_process_batch();
+				NodeProcessBatch *batch = may_use_batches ? n->get_process_batch() : nullptr;
 				uint32_t count = 0;
 				Node *last = nullptr;
 				if (likely(!batch) || !batch->process_node(n, process_last_pass, count, last)) {
@@ -1384,6 +1390,11 @@ void SceneTree::_process(bool p_physics) {
 				}
 
 				if (using_threads) {
+					if (!local_process_group_cache.is_empty()) {
+						for (NodeProcessBatcher *batcher : process_batchers) {
+							batcher->before_threads();
+						}
+					}
 					WorkerThreadPool::GroupID id = WorkerThreadPool::get_singleton()->add_template_group_task(this, &SceneTree::_process_groups_thread, p_physics, local_process_group_cache.size(), -1, true);
 					WorkerThreadPool::get_singleton()->wait_for_group_task_completion(id);
 				}
