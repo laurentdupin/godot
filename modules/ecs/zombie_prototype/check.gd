@@ -70,7 +70,37 @@ func note_of(scene: ECSScene) -> String:
 	var again := redone_steps(scene); var why := reasons(scene)
 	return "  (%d in %d batches, %d meshes drawn together%s%s)" % [batches(scene).reduce(func(sum, e): return sum + e.count, 0), batches(scene).size(), batches(scene).reduce(func(sum, e): return sum + e.timings.drawn_together, 0), ", %d steps redone" % again if again else "", "; " + why if why else ""]
 
+# How many objects ran in a batch after each step, and how many steps were done again.
+var history := []
+
+func seen(scenes: Array) -> void:
+	var entry := [0, 0]
+	for scene in scenes:
+		if not is_instance_valid(scene): continue
+		for e in batches(scene): entry[0] += e.count; entry[1] += e.timings.redone_steps
+	history.append(entry)
+
+# What the batches did. The same result alone does not tell whether a batch was tested.
+#   batch: always from the start      late: from some later step     normal: never
+#   returns: stopped, and came back   stops: stopped for good        redone: some steps were undone
+func behaviour() -> String:
+	var counts := history.map(func(e): return e[0]);
+	var first := 0
+	while first < counts.size() and counts[first] == 0: first += 1
+	if first == counts.size(): return "normal"
+	var result := "batch" if first <= 1 else "late"
+	if 0 in counts.slice(first): result = "returns" if counts[-1] > 0 else "stops"
+	return result + (" redone" if history.any(func(e): return e[1] > 0) else "")
+
+# The engine checks its batches in debug builds. The result can still be right when that fails.
+class Listener extends Logger:
+	var found := 0
+	func _log_error(_function, _file, _line, _code, rationale, _notify, _type, _traces) -> void:
+		if rationale.begins_with("A batch ran ") or rationale.begins_with("ECSScene: ") or rationale.begins_with("A node in an ECSScene "): found += 1
+var listener := Listener.new()
+
 func _initialize() -> void:
+	OS.add_logger(listener)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	seed(7)
 	game = load("res://main.tscn").instantiate()
@@ -102,6 +132,7 @@ func run() -> void:
 	if "shots" in a: await shots()
 	if "measure" in a: await measure()
 	if "bot" in a: await bot()
+	if listener.found: failed += 1; print("WRONG  the engine found %d mistakes in batches" % listener.found)
 	if failed: print("FAILED: %d" % failed)
 	quit(1 if failed else 0)
 
@@ -267,6 +298,7 @@ func language() -> void:
 	var scene := new_scene(true)
 	var node := Node3D.new(); node.set_script(load("res://vm_tests/unsupported.cgd")); scene.add_child(node)
 	scene.step(0.016); scene.step(0.016)
+	if batches(scene) or node.position.x <= 0.0: failed += 1; print("WRONG  the unsupported script did not run normally")
 	print("unsupported script: still running %s%s" % [node.position.x > 0.0, note_of(scene)])
 	scene.free()
 
@@ -313,54 +345,56 @@ func crowd() -> void:
 var failed := 0
 
 func semantics() -> void:
-	case("one bullet for everyone", "ammo", "ammo", ["ammo"], ["ammo"])
-	case("a signal changes the caller", "cb", "cb", ["health"], ["cheers", "killed"], func(o, s, _i): s.died.connect(o.on_died))
-	case("one call reads what another wrote", "score", "score", ["points"], [], func(o, s, i):
+	case("one bullet for everyone", "batch", "ammo", "ammo", ["ammo"], ["ammo"])
+	case("a signal changes the caller", "batch redone", "cb", "cb", ["health"], ["cheers", "killed"], func(o, s, _i): s.died.connect(o.on_died))
+	case("one call reads what another wrote", "batch", "score", "score", ["points"], [], func(o, s, i):
 		if i == 0: other = load("res://vm_tests/cases/shared_display.cgd").new(); other.score = s; root.add_child(other)
 		o.display = other)
-	case("the previous best value", "best", "best", ["best", "previous_best"], [], func(o, _s, i): o.distance = 10.0 - i)
-	case("return of a call without a result", "ret", "none", [], ["velocity"])
-	case("a condition that changes", "tern", "none", [], ["result", "enabled"])
-	case("a condition that changes, with &&", "and", "none", [], ["calls", "enabled"])
-	case("an argument that changes", "order", "none", [], ["result", "value"])
-	case("two variables, one array", "alias", "alias", ["observed", "first"], [])
+	case("the previous best value", "batch", "best", "best", ["best", "previous_best"], [], func(o, _s, i): o.distance = 10.0 - i)
+	case("return of a call without a result", "batch", "ret", "none", [], ["velocity"])
+	case("a condition that changes", "batch", "tern", "none", [], ["result", "enabled"])
+	case("a condition that changes, with &&", "batch", "and", "none", [], ["calls", "enabled"])
+	case("an argument that changes", "normal", "order", "none", [], ["result", "value"])
+	case("two variables, one array", "normal", "alias", "alias", ["observed", "first"], [])
 	print("(the next errors are part of the test)")
-	case("an index outside of an array", "items", "items", ["consumed"], ["health"], func(o, _s, i): o.index = i * 2)
-	case("division by zero in another branch", "div", "none", [], ["value"], func(o, _s, i): o.distance = i)
-	case("a rare branch the batch cannot run", "rare", "none", [], ["steps", "value", "child_count"], Callable(), 6)
-	case("a signal in the middle of a step", "player", "player", ["health", "hits", "log"], ["steps", "position"], Callable(), 6)
-	case("a signal removes an object", "player", "player", ["health", "hits", "log"], ["steps", "position"], func(o, s, i):
+	case("an index outside of an array", "batch redone", "items", "items", ["consumed"], ["health"], func(o, _s, i): o.index = i * 2)
+	case("division by zero in another branch", "batch", "div", "none", [], ["value"], func(o, _s, i): o.distance = i)
+	case("a rare branch the batch cannot run", "batch redone", "rare", "none", [], ["steps", "value", "child_count"], Callable(), 6)
+	case("a signal in the middle of a step", "batch redone", "player", "player", ["health", "hits", "log"], ["steps", "position"], Callable(), 6)
+	case("a signal removes an object", "batch redone", "player", "player", ["health", "hits", "log"], ["steps", "position"], func(o, s, i):
 		if i == 2: s.hit.connect(o.free), 6)
-	case("an object is removed between steps", "player", "player", ["health", "hits"], ["steps", "position"], func(_o, s, _i): s.limit = -1, 6, func(h, step): if step == 2: h.get_child(1).free())
-	case("a value changed from outside", "player", "player", ["health", "hits"], ["steps"], func(_o, s, _i): s.limit = -1, 6, func(h, step): if step == 3: h.get_child(0).shared.shielded = true)
-	case("each follows the one before", "chain", "none", [], ["position"], func(o, s, i): o.leader = s if i == 0 else o.get_parent().get_child(i - 1), 3)
+	case("an object is removed between steps", "batch", "player", "player", ["health", "hits"], ["steps", "position"], func(_o, s, _i): s.limit = -1, 6, func(h, step): if step == 2: h.get_child(1).free())
+	case("a value changed from outside", "batch", "player", "player", ["health", "hits"], ["steps"], func(_o, s, _i): s.limit = -1, 6, func(h, step): if step == 3: h.get_child(0).shared.shielded = true)
+	case("each follows the one before", "normal", "chain", "none", [], ["position"], func(o, s, i): o.leader = s if i == 0 else o.get_parent().get_child(i - 1), 3)
 	sizes = [1]
-	case("its own child", "part", "none", [], ["seen", "position"], func(o, _s, _i): o.part = Node3D.new(); o.add_child(o.part), 3)
+	case("its own child", "normal", "part", "none", [], ["seen", "position"], func(o, _s, _i): o.part = Node3D.new(); o.add_child(o.part), 3)
 	sizes = [3, 300]
 	# In a real scene, where Godot decides the order.
 	for place in 4:
 		for removed in [false, true]:
 			var a: Array = await in_scene(false, place, removed)
 			var b: Array = await in_scene(true, place, removed)
-			result("in the scene, shield at %d, removal %s" % [place, removed], a, b)
+			result("in the scene, shield at %d, removal %s" % [place, removed], a, b, "batch")
 	print("semantics: %d failed" % failed)
 
-func result(title: String, a: Array, b: Array) -> void:
+func result(title: String, a: Array, b: Array, expected: String) -> void:
+	var did := behaviour(); history = []
 	if a.is_empty() or b.is_empty(): failed += 1; print("WRONG  %s stopped with an error" % title); return
 	var same := str(a[0]) == str(b[0]) and var_to_bytes(a[0]) == var_to_bytes(b[0])
-	if not same: failed += 1
-	print("%s  %s%s" % ["same " if same else "WRONG", title, b[1]])
+	if not same or did != expected: failed += 1
+	print("%s  %s  [%s]%s" % ["same " if same and did == expected else "WRONG", title, did, b[1]])
+	if did != expected: print("   the batches should have been: %s" % expected)
 	if not same: print("   normal %s\n   batch  %s" % [a[0], b[0]])
 
 var other: Node
 var sizes := [3, 300]
 
-func case(title: String, object: String, shared: String, shared_values: Array, values: Array, prepare := Callable(), steps := 1, between := Callable()) -> void:
+func case(title: String, expected: String, object: String, shared: String, shared_values: Array, values: Array, prepare := Callable(), steps := 1, between := Callable()) -> void:
 	for n in sizes:
 		for merge in [true, false]:
 			var a := play_case(false, n, merge, object, shared, shared_values, values, prepare, steps, between)
 			var b := play_case(true, n, merge, object, shared, shared_values, values, prepare, steps, between)
-			result("%s, %d objects, merge %s" % [title, n, merge], a, b)
+			result("%s, %d objects, merge %s" % [title, n, merge], a, b, expected)
 
 func play_case(batched: bool, n: int, merge: bool, object: String, shared: String, shared_values: Array, values: Array, prepare: Callable, steps: int, between: Callable) -> Array:
 	var holder := new_scene(batched, merge)
@@ -372,6 +406,7 @@ func play_case(batched: bool, n: int, merge: bool, object: String, shared: Strin
 	for step in steps:
 		if between.is_valid(): between.call(holder, step)
 		holder.step(0.1)
+		if batched: seen([holder])
 	var note := note_of(holder)
 	var all := []
 	for value in shared_values: all.append(s.get(value))
@@ -396,6 +431,7 @@ func in_scene(batched: bool, place: int, removed: bool) -> Array:
 		player.shielded = false
 		if removed and i == 2: enemies[1].free()
 		await process_frame
+		if batched: seen([holder])
 	var all := [player.health, player.hits]
 	for o in enemies:
 		if is_instance_valid(o): all.append([o.steps, o.position])
@@ -428,6 +464,13 @@ func covered_pixels(a: Image) -> int:
 			if a.get_pixel(x, y) != empty: count += 1
 	return count
 
+const TOGETHER := {
+	"child": 6, "hidden child": 6, "shown again": 6, "new child": 4, "added": 4, "removed": 2, "child has its own batch": 9,
+	"skewed": 2, "transparent later": 2, "uneven scale": 1, "visibility parent": 1, "visibility parent after a read": 1, "visibility parent goes": 2, "visibility parent again": 1,
+	"transparent": 0, "material becomes transparent": 0, "material gets a pass": 0, "shader code changes": 0, "shader replaced": 0, "render mode changes": 0,
+	"matrix in fragment": 0, "matrix in a function": 0, "matrix in a macro": 0, "matrix in an include": 0, "unknown render mode": 0,
+}
+
 func looks() -> void:
 	game.free()
 	var camera := Camera3D.new(); root.add_child(camera); camera.position = Vector3(0, 0, 14); camera.current = true
@@ -436,12 +479,24 @@ func looks() -> void:
 	var paint := StandardMaterial3D.new(); paint.albedo_color = Color(0.1, 0.8, 0.2)
 	var shader := Shader.new(); shader.code = "shader_type spatial; instance uniform float glow = 0.3; /* instance */ uniform vec3 tint = vec3(1.0);\nvoid fragment() { ALBEDO = tint * glow; }"
 	var glowing := ShaderMaterial.new(); glowing.shader = shader
-	var titles := ["large", "parent", "hidden", "plain", "moved", "turned", "child", "new child", "skewed", "hidden child", "shown again", "other mesh", "other material", "transparent", "transparent later", "removed", "added", "uneven scale", "lamp", "label", "instance parameter", "changed parameter", "changed tint", "layers", "material becomes transparent", "material gets a pass", "surface material changes", "shader code changes", "shader replaced", "render mode changes", "child has its own batch", "visibility parent"]
+	var titles := ["large", "parent", "hidden", "plain", "moved", "turned", "child", "new child", "skewed", "hidden child", "shown again", "other mesh", "other material", "transparent", "transparent later", "removed", "added", "uneven scale", "lamp", "label", "instance parameter", "changed parameter", "changed tint", "layers", "material becomes transparent", "material gets a pass", "surface material changes", "shader code changes", "shader replaced", "render mode changes", "child has its own batch", "visibility parent", "visibility parent after a read", "visibility parent goes", "visibility parent again", "matrix in a varying", "matrix in fragment", "matrix in a function", "matrix in a macro", "matrix in an include", "matrix in vertex", "unknown render mode"]
+	# How many meshes the batch draws together at the moment of the picture. What is not
+	# listed is all of them. The Mobile and Compatibility renderers draw each by itself.
+	var matrix := "vec3(fract(%s[3].x * 0.3 + 0.2), 0.5, 0.1)"
+	var codes := {
+		"matrix in a varying": "varying mat4 place;\nvoid vertex() { place = MODEL_MATRIX; }\nvoid fragment() { ALBEDO = " + matrix % "place" + "; }",
+		"matrix in fragment": "void fragment() { ALBEDO = " + matrix % "MODEL_MATRIX" + "; }",
+		"matrix in a function": "vec3 paint(mat4 place) { return " + matrix % "place" + "; }\nvoid fragment() { ALBEDO = paint(MODEL_MATRIX); }",
+		"matrix in a macro": "#define PLACE MODEL_MATRIX\nvoid fragment() { ALBEDO = " + matrix % "PLACE" + "; }",
+		"matrix in an include": "#include \"res://vm_tests/review/place.gdshaderinc\"\nvoid fragment() { ALBEDO = " + matrix % "PLACE" + "; }",
+		"matrix in vertex": "void vertex() { VERTEX += vec3(0.0, sin((MODEL_MATRIX * vec4(VERTEX, 1.0)).x), 0.0); }\nvoid fragment() { ALBEDO = vec3(0.1, 0.5, 0.9); }",
+		"unknown render mode": "render_mode shadow_to_opacity;\nvoid fragment() { ALBEDO = vec3(0.1, 0.5, 0.9); }",
+	}
 	# In these, a wrong order of drawing is visible.
 	var behind := ["transparent", "material becomes transparent", "material gets a pass", "shader code changes", "shader replaced", "render mode changes"]
 	for title in titles:
 		if left_out(title): continue
-		var pictures := []; var note := ""
+		var pictures := []; var note := ""; var drawn := 0
 		for batched in [false, true]:
 			var holder := new_scene(batched); var box := BoxMesh.new()
 			glowing.set_shader_parameter("tint", Vector3.ONE)
@@ -449,8 +504,10 @@ func looks() -> void:
 			var own_box := BoxMesh.new(); own_box.material = StandardMaterial3D.new()
 			var code := "shader_type spatial;\nvoid fragment() { ALBEDO = abs(NORMAL); }"
 			var coded := ShaderMaterial.new(); coded.shader = Shader.new(); coded.shader.code = code
+			if title in codes: coded.shader.code = "shader_type spatial;\n" + codes[title]
 			for i in 3:
 				var o = load("res://vm_tests/cases/mesh.cgd").new(); o.mesh = box
+				if title in codes: o.material_override = coded
 				o.position = Vector3(i * 3 - 3, 0, 0); holder.add_child(o)
 				if title in ["child", "hidden child", "shown again"]:
 					var part := MeshInstance3D.new(); part.mesh = box; part.position.y = 2.0; o.add_child(part)
@@ -508,14 +565,28 @@ func looks() -> void:
 			if title == "child has its own batch":
 				for o in holder.get_children(): o.position.y = -1.0; o.rotation.z = 0.3 * o.get_index()
 			if title == "visibility parent": middle.visibility_parent = middle.get_path_to(holder.get_child(0))
+			if title.begins_with("visibility parent "):
+				# The nearest one hides what depends on it when it is close enough. Reading the
+				# place first gives the object its values back, so only the drawing is still shared.
+				var first: MeshInstance3D = holder.get_child(0); first.visibility_range_begin = 5.0
+				var parent := middle.get_path_to(first)
+				if title != "visibility parent after a read": middle.visibility_parent = parent
+				if title != "visibility parent after a read": await process_frame; await process_frame
+				middle.position.y += middle.position.x + 1.0
+				if title == "visibility parent after a read": middle.visibility_parent = parent
+				else: middle.visibility_parent = NodePath()
+				if title == "visibility parent again": middle.position.y += 0.5; middle.visibility_parent = parent
 			if title == "layers": middle.layers = 2; camera.cull_mask = 1
 			await RenderingServer.frame_post_draw
+			if batched: drawn = batches(holder).reduce(func(sum, e): return sum + e.timings.drawn_together, 0)
 			pictures.append(root.get_texture().get_image()); note = note_of(holder)
 			camera.cull_mask = 0xFFFFF; holder.free()
 		# Several lamps on one object are added up in any order by the Mobile renderer. Two
 		# normal scenes then differ by one step of 255 as well.
 		var rounding := 1.5 / 255.0 if title == "lamp" and RenderingServer.get_current_rendering_method() == "mobile" else 0.0
 		var different := different_pixels(pictures[0], pictures[1], rounding); var covered := covered_pixels(pictures[0])
+		var expected: int = TOGETHER.get(title, 3) if RenderingServer.get_current_rendering_method() == "forward_plus" else 0
+		if drawn != expected: failed += 1; print("WRONG  '%s' draws %d together, not %d" % [title, drawn, expected])
 		if different:
 			failed += 1
 			for i in 2: pictures[i].save_png("user://%s_%s.png" % [title.replace(" ", "_"), ["normal", "batch"][i]])
@@ -576,7 +647,7 @@ func outside() -> void:
 				if step in [3, 4]: answers.append(list[title].call(objects[1]))
 			var a := play_outside(false, 5, 7, use_it); var b := play_outside(true, 5, 7, use_it)
 			if title != "other reference" and not b[2]: failed += 1; print("WRONG  the batch stopped")
-			result(title, a, b)
+			result(title, a, b, "batch")
 	# Everything mixed. Objects that nothing asked for must be right at the end too.
 	for amount in [1, 20, 300]:
 		var use_many := func(objects: Array, step: int, answers: Array) -> void:
@@ -584,10 +655,10 @@ func outside() -> void:
 			for i in amount: answers.append(ways.values()[dice.randi() % ways.size()].call(objects[dice.randi() % objects.size()]))
 		var a := play_outside(false, 300, 60, use_many); var b := play_outside(true, 300, 60, use_many)
 		if not b[2]: failed += 1; print("WRONG  the batch stopped")
-		result("%d random uses in each of 60 steps, 300 objects" % amount, a, b)
+		result("%d random uses in each of 60 steps, 300 objects" % amount, a, b, "batch")
 	# Other steps of the engine on the same objects, with the real frame loop.
-	result("_physics_process on the same objects, and a tween", await in_steps(false), await in_steps(true))
-	result("two batches that read each other", in_pairs(false), in_pairs(true))
+	result("_physics_process on the same objects, and a tween", await in_steps(false), await in_steps(true), "batch")
+	result("two batches that read each other", in_pairs(false), in_pairs(true), "batch")
 	print("outside: %d failed" % failed)
 
 func new_outside(holder: Node, shared: Node, i: int) -> Node3D:
@@ -605,6 +676,7 @@ func play_outside(batched: bool, n: int, steps: int, use_it: Callable) -> Array:
 	for step in steps:
 		use_it.call(objects, step, answers)
 		holder.step(0.1)
+		if batched: seen([holder])
 		for entry in batches(holder): most = maxi(most, entry.timings.used_outside)
 	var still := batches(holder).size() > 0
 	var note := note_of(holder) + ("  %d handed over at most" % most if batched else "")
@@ -621,6 +693,7 @@ func in_pairs(batched: bool) -> Array:
 		for o in holders[h].get_children(): o.other = holders[1 - h].get_child(7)
 	for step in 40:
 		for h in 2: holders[h].step(0.1)
+		if batched: seen(holders)
 	var note := note_of(holders[0]) + note_of(holders[1]); var all := []
 	for h in 2:
 		for o in holders[h].get_children(): all.append([o.seen, o.speed, o.position])
@@ -636,7 +709,9 @@ func in_steps(batched: bool) -> Array:
 	var objects := holder.get_children()
 	var tween := create_tween(); tween.tween_property(objects[2], "position:z", 5.0, 0.05); tween.set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 	var from: int = objects[0].ticks
-	while objects[0].ticks < from + 20: await physics_frame
+	while objects[0].ticks < from + 20:
+		await physics_frame
+		if batched: seen([holder])
 	var all := []
 	# How many frames fit between two ticks is up to the clock, so compare per frame and per tick.
 	for o in objects: all.append([o.ticks - from, o.position.y, o.position.z, is_equal_approx(o.value, 1.0 + o.steps * 0.5), o.steps == objects[0].steps, o.steps > 0])
@@ -662,12 +737,13 @@ func members(real := false) -> void:
 	# This comparison must fail: the objects start in another order.
 	var first := await play_members(false, 1, 30, true); shapes.reverse(); var second := await play_members(true, 2, 30, true); shapes.reverse()
 	if first[0] == second[0]: failed += 1; print("WRONG  the comparison finds no difference")
+	if in_batches * 5 < of * 4: failed += 1; print("WRONG  too few objects ran in a batch")
 	print("members: %d failed. %d of %d turns of objects ran in a batch" % [failed, in_batches, of])
 	if real: return
 	for removed in [false, true]:
-		result("queue_free with the real frame loop, removal %s" % removed, await members_in_frames(false, removed), await members_in_frames(true, removed))
+		result("queue_free with the real frame loop, removal %s" % removed, await members_in_frames(false, removed), await members_in_frames(true, removed), "batch")
 	for what in ["a scene in a scene", "freed in a frame", "switched in a frame", "freed before", "tree paused", "inner scene removed"]:
-		result(what, await whole_scene(false, what), await whole_scene(true, what))
+		result(what, await whole_scene(false, what), await whole_scene(true, what), "batch")
 
 # The same through the frame loop of the engine, with the changes made during a frame.
 #   godot --headless --fixed-fps 60 --path . --script check.gd -- frames seed=1 count=20
@@ -676,14 +752,29 @@ func frames() -> void: await members(true)
 func check_fixed_time() -> void:
 	if not is_equal_approx(root.get_process_delta_time(), 1.0 / 60.0): failed += 1; print("WRONG  start this with --fixed-fps 60")
 
-# One test for each point of the second review.
+# What the batches do, where that is not "batch".
+const REVIEWED := {
+	# The code is made again, or the objects run by themselves, after the change.
+	"holder loses its script": "returns", "holder gets another script": "stops", "holder gets another layout": "returns", "reference changes": "returns", "level goes as its batch stops": "returns",
+	"holder gets another function": "returns", "holder gets another constant": "returns", "holder gets a getter": "returns", "holder gets a signal": "returns", "holder is reloaded": "returns", "own script is reloaded": "returns",
+	"level is disabled": "returns", # Nothing runs for a while.
+	"holder is reloaded without its file": "stops",
+	"getter is not called": "normal", "getter appears later": "stops",
+	"soldiers start later": "stops", "one soldier starts later": "stops", # At the end none of them processes, or they are not neighbours.
+}
+
+# One test for each point of the second review, and of the third.
 func review() -> void:
 	check_fixed_time()
 	for what in ["holder loses its script", "holder gets another script", "holder gets another layout", "reference changes", "engine properties", "getter is not called", "getter appears later",
 			"squads and soldiers", "squads start later", "squads come later", "soldiers start later", "one soldier starts later", "shield starts in a frame", "shield starts by its parent", "disabled attacker starts in a frame", "pause ends in a frame",
-			"own _set and _get", "numbers", "script replaced in a frame", "freed in a frame", "read by a debugger"]:
+			"own _set and _get", "numbers", "script replaced in a frame", "freed in a frame", "read by a debugger",
+			# The third review.
+			"holder gets another function", "holder gets another constant", "holder gets a getter", "holder gets a signal", "holder is reloaded", "holder is reloaded without its file", "own script is reloaded",
+			"level goes as its batch stops", "shield starts internally", "internal processing of an object", "level is disabled", "level has another priority", "an object is interpolated", "a sprite starts to play"]:
 		for early in [true, false]:
-			if not left_out(what): result("%s, %s" % [what, "from a script" if early else "between frames"], await play_review(false, what, early), await play_review(true, what, early))
+			if left_out(what): continue
+			result("%s, %s" % [what, "from a script" if early else "between frames"], await play_review(false, what, early), await play_review(true, what, early), REVIEWED.get(what, "batch"))
 
 func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 	var dir := "res://vm_tests/review/"
@@ -699,11 +790,30 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 	if "shield" in what or "attacker" in what or "pause" in what: kind = "attacker"
 	if "_set" in what: kind = "hears"
 	if what == "numbers": kind = "numbers"
+	if what == "a sprite starts to play": kind = "sprite"
+	if what in ["holder gets another function", "holder gets another constant", "holder gets a getter", "holder gets a signal", "holder is reloaded", "holder is reloaded without its file", "own script is reloaded"]: kind = "calls"
+	# Scripts with a file of their own, which can change.
+	var files := []
+	if "reloaded" in what:
+		for name in ["controller", "calls"]:
+			var path := "user://%s_%d_%d.gd" % [name, OS.get_process_id(), loop_scripts]; loop_scripts += 1; files.append(path)
+			write(path, FileAccess.get_file_as_string(dir + name + ".gd").replace("class_name ReviewController\n", ""))
+		controller.set_script(load(files[0])); controller.settings = settings
+	var reload := func(path: String, from: String, to: String, with_file: bool):
+		var script: GDScript = load(path); var text := script.source_code.replace(from, to)
+		if with_file: write(path, text)
+		script.source_code = text; script.reload(true)
+	var pictures := SpriteFrames.new(); pictures.add_animation("walk"); pictures.set_animation_speed("walk", 30.0)
+	for i in 6: pictures.add_frame("walk", PlaceholderTexture2D.new())
+	var asked := [0]; var level: Node3D = scene
+	if "level" in what: level = Node3D.new(); scene.add_child(level)
+	var levels := []
 	for i in amount:
-		var o = load(dir + kind + ".gd").new(); o.number = i
+		var o = load(files[1] if files else dir + kind + ".gd").new(); o.number = i
 		if "shared" in o: o.shared = shared
 		if kind == "reads_property":
 			o.plain = settings; o.target = getter
+		if kind == "sprite": o.sprite_frames = pictures
 		if kind == "numbers": o.step = i % 3 - 1; o.distance = i % 4 - 1.0
 		objects.append(o)
 		if kind == "squad":
@@ -715,15 +825,41 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 			shield = load(dir + "shield.gd").new(); shield.shared = shared; shield.process_mode = Node.PROCESS_MODE_DISABLED
 			if what == "shield starts by its parent" or what == "pause ends in a frame": shield.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
 	if what in ["engine properties", "getter appears later"]: getter.set_script(null)
-	for o in objects: scene.add_child(o)
+	for o in objects: level.add_child(o)
 	if shield: scene.add_child(shield); scene.move_child(shield, 8); extra.append(shield)
 	if what == "soldiers start later" or what == "one soldier starts later":
 		for soldier in extra: soldier.set_process(what == "one soldier starts later" and soldier.number % 10 != 3)
 	if what == "squads start later": for o in objects: o.set_process(false)
 	if what == "disabled attacker starts in a frame": objects[12].process_mode = Node.PROCESS_MODE_DISABLED
+	if what == "an object is interpolated": for o in objects + [scene]: o.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if what == "pause ends in a frame" or what == "shield starts by its parent": scene.process_mode = Node.PROCESS_MODE_ALWAYS
 	var change := func(step: int):
 		match what:
+			"holder gets another function", "holder gets another constant", "holder gets a getter", "holder gets a signal":
+				var name: String = {"holder gets another function": "method", "holder gets another constant": "constant", "holder gets a getter": "getter", "holder gets a signal": "signal"}[what]
+				if step == 9: controller.set_script(load(dir + "controller_" + name + ".gd")); controller.settings = settings; if name == "signal": controller.asked.connect(func(number): asked[0] += number)
+				if step == 17: controller.set_script(load(dir + "controller.gd")); controller.settings = settings
+			"holder is reloaded", "holder is reloaded without its file":
+				if step == 9: reload.call(files[0], "number * FACTOR", "number * FACTOR * 2.0 + 0.5", what == "holder is reloaded")
+			"own script is reloaded":
+				if step == 9: reload.call(files[1], "* delta", "* delta * 3.0", true)
+			"level goes as its batch stops":
+				# The batch notices the first line when it runs, and stops. `after` then frees the level.
+				if step == 9: controller.settings = faster
+			"internal processing of an object":
+				if step == 9: objects[6].set_process_internal(true)
+				if step == 15: objects[6].set_process_internal(false)
+			"level is disabled":
+				if step == 9: level.process_mode = Node.PROCESS_MODE_DISABLED
+				if step == 15: level.process_mode = Node.PROCESS_MODE_INHERIT
+			"a sprite starts to play":
+				if step == 9: objects[6].play("walk"); objects[7].play("walk")
+				if step == 18: objects[6].stop()
+				all.append([objects[6].frame, objects[7].frame, objects[8].frame])
+			"an object is interpolated":
+				if step == 9: physics_interpolation = true; objects[6].physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+			"level has another priority":
+				if step == 9: for o in objects.slice(0, 10): o.process_priority = 2
 			"holder loses its script":
 				if step == 5: controller.set_script(null)
 				if step == 7: controller.set_script(load(dir + "controller.gd")); controller.settings = settings
@@ -749,6 +885,10 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 					var o = load(dir + "squad.gd").new(); o.number = 50 + step; objects.append(o)
 					for n in 6: var soldier = load(dir + "soldier.gd").new(); soldier.number = 500 + step * 10 + n; soldier.shared = shared; soldier.mesh = shapes[0]; soldier.process_priority = 1; o.add_child(soldier); extra.append(soldier)
 					scene.add_child(o); scene.move_child(o, step)
+			"shield starts internally":
+				# Runs nothing, but has a turn in between the others.
+				if step == 5: shield.set_process(false); shield.set_process_internal(true); shield.process_mode = Node.PROCESS_MODE_INHERIT
+				if step == 12: shield.set_process_internal(false)
 			"shield starts in a frame":
 				if step == 5 or step == 15: shield.process_mode = Node.PROCESS_MODE_INHERIT
 				if step == 10: shield.process_mode = Node.PROCESS_MODE_DISABLED
@@ -763,20 +903,38 @@ func play_review(batched: bool, what: String, in_frame: bool) -> Array:
 			"read by a debugger":
 				if step > 3: all.append(inst_to_dict(objects[step % objects.size()]).values().map(func(v): return v if typeof(v) != TYPE_OBJECT else 0)); all.append(objects[3].get_property_list().size())
 	var most := 0
+	var late := Actor.new(); late.process_priority = 5; root.add_child(late)
+	var after := func(step: int):
+		if what != "level goes as its batch stops" or step != 9: return
+		for o in objects: all.append([o.number, o.steps, o.position])
+		level.free(); objects.clear()
+		# Some of these are likely to be where the old one was in memory.
+		for n in 60:
+			var next := Node3D.new(); levels.append(next); scene.add_child(next)
+			for i in 4: var o = load(dir + "follow.gd").new(); o.number = n * 10 + i; o.shared = shared; next.add_child(o); objects.append(o)
 	await process_frame
-	for step in 24:
+	# A script that was refused is tried again later and later.
+	for step in 48 if what.begins_with("holder gets a") else 24:
+		late.action = func(): after.call(step)
 		if in_frame: actor.action = func(): change.call(step)
 		else: change.call(step)
 		await process_frame
 		all.append([shared.sum, shared.hits, shared.blocked, shared.protect, getter.calls if "calls" in getter else -1])
-		if batched: most = maxi(most, batches(scene).reduce(func(sum, e): return sum + e.count, 0))
+		if batched: seen([scene]); most = maxi(most, batches(scene).reduce(func(sum, e): return sum + e.count, 0))
 		if step % 4 == 3:
 			for o in objects + extra: all.append([o.number, o.steps, o.transform, o.global_transform])
 	for o in objects: for name in ["heard", "total", "index"]: if name in o: all.append(o.get(name))
-	paused = false
+	paused = false; all.append(asked[0])
+	if what == "an object is interpolated":
+		if batched and not "physics interpolation" in reasons(scene): failed += 1; print("WRONG  the interpolated object is still in a batch")
+		physics_interpolation = false
 	var why := reasons(scene)
-	for node in [scene, shared, actor]: node.free()
+	for node in [scene, shared, actor, late]: node.free()
+	for path in files: DirAccess.remove_absolute(path)
 	return [all, "  (at most %d in batches%s)" % [most, "; " + why if why else ""] if batched else ""]
+
+func write(path: String, text: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE); file.store_string(text); file.close()
 
 func new_member(shared: Node, number: int, health: float) -> Node3D:
 	var o = load("res://vm_tests/cases/object_member.cgd").new(); o.shared = shared; o.number = number; o.health = health; o.mesh = shapes[number % 2]
@@ -874,6 +1032,7 @@ func whole_scene(batched: bool, what: String) -> Array:
 	for frame in 12:
 		await process_frame
 		all.append([shared.sum, shared.total])
+		if batched: seen([outer, inner, second])
 		if frame == 3: note = note_of(outer) + note_of(inner) + note_of(second)
 	for scene in [outer, second]:
 		if is_instance_valid(scene): all.append(scene.find_children("*", "MeshInstance3D", true, false).map(func(o): return [o.number, o.steps]))
@@ -891,6 +1050,7 @@ func members_in_frames(batched: bool, removed: bool) -> Array:
 		if removed: scene.get_child(3).free()
 		for i in 4: scene.add_child(new_member(shared, 100 + frame * 4 + i, 1000.0))
 		await process_frame
+		if batched: seen([scene])
 		all.append([shared.sum, shared.total, scene.get_child_count()]); note = note_of(scene)
 	for o in scene.get_children(): all.append([o.number, o.steps])
 	scene.free(); shared.free(); return [all, note]
@@ -959,11 +1119,15 @@ func loops() -> void:
 	for i in numbers.count:
 		dice.seed = numbers.seed * 100000 + i
 		play_loop("random script %d" % dice.seed, random_script(), [3, 256, 300][i % 3], i % 2 == 0, false)
+	if tally[0] < numbers.count: failed += 1; print("WRONG  a random script did not run in a batch")
 	print("loops: %d failed. Of %d random scripts, %d ran as a batch to the end, %d with steps redone, %d were refused" % [failed, numbers.count, tally[0], tally[1], tally[2]])
 
 var tally := [0, 0, 0]
 var loop_scripts := 0
 var dice := RandomNumberGenerator.new()
+
+# Loops with something that the batch leaves to the normal scripts. All others run in it.
+const UNDONE := {"an index outside of an array": "4 of 4 steps redone", "something the batch cannot do": "3 of 4 steps redone", "something the batch can never do": "4 of 4 steps redone"}
 
 func play_loop(title: String, source: String, n: int, merge: bool, show: bool) -> void:
 	# Every process has its own files, so that several can run at once.
@@ -991,6 +1155,7 @@ func play_loop(title: String, source: String, n: int, merge: bool, show: bool) -
 		results.append(var_to_bytes(all)); holder.free(); shared.free()
 	DirAccess.remove_absolute(path)
 	if results[0] != results[1]: failed += 1; print("WRONG  %s, %d objects, merge %s (%s)\n%s" % [title, n, merge, note, source])
+	elif show and note != UNDONE.get(title, "batch") and not (n < 300 and title == "something the batch cannot do"): failed += 1; print("WRONG  %s, %d objects, merge %s: %s" % [title, n, merge, note])
 	elif show and n == 300 and merge: print("same   %s  (%s)" % [title, note])
 
 func pick(list: Array): return list[dice.randi() % list.size()]

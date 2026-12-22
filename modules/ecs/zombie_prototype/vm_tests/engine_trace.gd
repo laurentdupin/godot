@@ -15,10 +15,18 @@ class Item extends Node3D:
 		if what in [NOTIFICATION_PAUSED, NOTIFICATION_UNPAUSED, NOTIFICATION_DISABLED, NOTIFICATION_ENABLED, NOTIFICATION_CHILD_ORDER_CHANGED, NOTIFICATION_INTERNAL_PROCESS]: main.note(number, what)
 		if what == NOTIFICATION_DISABLED and leave_when_disabled and get_parent(): get_parent().remove_child(self); main.away.append(self)
 
-# Runs in its own thread group, so it only counts.
-class Threaded extends Node:
+# Runs in its own thread group, so it only changes and counts what is its own.
+class Counter extends Node:
 	var count := 0
 	func _process(_delta): count += 1
+
+class Threaded extends Counter:
+	func _process(_delta):
+		count += 1
+		for child in get_children():
+			child.process_mode = (count + child.get_index()) % 5
+			if count % 3 == 0: child.set_process(not child.is_processing())
+			if count % 4 == 0: child.process_priority = (count + child.get_index()) % 3
 
 var dice := RandomNumberGenerator.new()
 var log := PackedInt32Array()
@@ -89,6 +97,7 @@ func run() -> void:
 	var threaded := []
 	for i in 4:
 		var node := Threaded.new(); node.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD; node.process_mode = Node.PROCESS_MODE_ALWAYS; root.add_child(node); threaded.append(node)
+		for n in 5: var child := Counter.new(); node.add_child(child); threaded.append(child)
 	for frame in 600:
 		log.append(-1); await process_frame
 		if dice.randf() < 0.3: paused = false
