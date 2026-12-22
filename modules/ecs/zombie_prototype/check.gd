@@ -559,7 +559,7 @@ func looks() -> void:
 			if title == "material gets a pass":
 				var outline := StandardMaterial3D.new(); outline.grow = true; outline.grow_amount = 0.2; outline.cull_mode = BaseMaterial3D.CULL_FRONT; changing.next_pass = outline
 			if title == "surface material changes": own_box.material = paint
-			if title == "shader code changes": coded.shader.code = code.replace("abs(NORMAL)", "vec3(float(INSTANCE_ID) * 0.4, 0.5, 0.1)")
+			if title == "shader code changes": coded.shader.code = code.replace("abs(NORMAL)", "vec3(fract(NODE_POSITION_WORLD.x * 0.37), 0.5, 0.1)")
 			if title == "shader replaced": coded.shader = Shader.new(); coded.shader.code = code.replace("ALBEDO", "ALPHA = 0.4; ALBEDO")
 			if title == "render mode changes": coded.shader.code = code.replace("spatial;", "spatial; render_mode depth_test_disabled;")
 			if title == "child has its own batch":
