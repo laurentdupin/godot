@@ -1,6 +1,6 @@
-# ECS scenes in Godot: draft plan (revision 1)
+# ECS scenes in Godot: draft plan (revision 2)
 
-Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
+Status: draft for review. Nothing is implemented. Revision 2 makes the integration with nodes and HCSR a central part of the design (2.3, 7.5, 7.6) and tests it from M2. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
 Audience: the project owner, and Astra as reviewer. The reviewer needs no other document. Section 13 lists the decisions where a second opinion matters most.
 
@@ -15,7 +15,7 @@ Each claim about existing code was read in the source or measured. Proposals and
 **Proposal in brief**
 
 1. An ECS scene is a new resource (`.ecscn`), edited in the Godot editor with the usual tree, inspector and 3D view. At run time no `Node` is created for its objects.
-2. An ECS scene runs inside a normal Godot scene through one host node, `EcsWorld3D`. UI, cameras, audio and HCSR stay as nodes at first.
+2. An ECS scene runs inside a normal Godot scene through one host node, `EcsWorld3D`. Existing nodes and HCSR documents stay what they are, and are connected to the data by bindings that send only what changed (7.5, 7.6).
 3. Systems are written in `.cgd` files and compiled to native code by the CGD pipeline the fork already has. C++, or any language with a C ABI, can register the same systems.
 4. The schedule is a dependency graph built once from the declared reads and writes. Conflicting systems run in written order. Everything else may overlap.
 5. All work finishes before the frame is drawn. There is no added latency and no asynchronous rendering.
@@ -23,7 +23,7 @@ Each claim about existing code was read in the source or measured. Proposals and
 
 **Why the engine must change too.** On the test PC, the prototype updates 206,671 animated hierarchical objects in 3.8 ms. Extrapolating a measurement at 20,000 objects, Godot's renderer would then need about 25 ms on one thread just to accept that many new transforms, if each were a separate render instance. The simulation is not the bottleneck. The hand-over to the engine is.
 
-**First decision point.** Milestones M0 to M2 build only the runtime and the rendering hand-over. If they miss the targets in section 11, the project stops before any language or editor work.
+**First decision point.** Milestones M0 to M2 build only the runtime and its connection to rendering, nodes and HCSR. If they miss the targets in section 11, the project stops before any language or editor work.
 
 ---
 
@@ -68,11 +68,33 @@ Editor build `7adddbabd`, temporary project, medians of 30 to 40 frames except w
 
 **Limits of these numbers.** One run on one PC, with the user's own Godot editor open. The script is GDScript, so script-side costs are inflated, including the pool figure. "Renderer accepts" comes from the engine's own CPU setup timer and excludes script cost. The boxes were falling freely, so contacts are not represented. The physics figures come from Godot's monitor, which reports a one-second maximum. M0 replaces all of this with a repeatable benchmark.
 
-### 2.3 What follows
+### 2.3 HCSR and controls
+
+Same PC and build. One `HTMLView` of 1280x720 on Vulkan, with absolutely positioned boxes each holding a number. Medians of 20 to 30 frames. "Prepare" is HCSR's own timer for one frame of one document, on the main thread.
+
+| Elements in the document | Change 1 text | Move 1 element |
+|---:|---:|---:|
+| 25 | 0.6 ms | 0.14 ms |
+| 125 | 1.4 ms | 0.18 ms |
+| 500 | 5.4 ms | 0.41 ms |
+| 1,000 | 10.7 ms | 0.82 ms |
+| 2,000 | 25.4 ms | 1.6 ms |
+
+- **An unchanged document costs nothing.** Its frame is reused.
+- **Document size matters more than the number of changes.** With 1,000 elements, the whole frame takes 13.4 ms for 1 changed text and 16.1 ms for 100.
+- **It is not layout.** For one changed text, HCSR's profile shows no layout calls: about 4 ms applying the change and 7 ms rebuilding the draw data of the whole document. A move skips that rebuild.
+- **CSS grouping does not help.** Fixed panels, `contain: strict` and `overflow: hidden` gave the same time.
+- **Splitting into views helps only if they do not all change.** Eight views of 125 elements, one text changed in each, take 12.0 ms in total because they are prepared one after another.
+- **Sending many changes has a cost that grows faster than their number:** 0.2 ms for 100 and 15.7 ms for 1,000. Each change searches the document from the start for its `id` (`SceneModel.cs:259`).
+
+For comparison, 1,000 Godot `Label` nodes: moving all of them does not measurably change the frame time. Changing all their texts adds about 9 ms, and changing 100 adds 0.2 ms.
+
+### 2.4 What follows
 
 - Moving separate render instances costs about 0.12 µs each and cannot use more cores today.
 - For many copies of a mesh, a batched path is about 60 times cheaper to submit than separate instances when the bounds are supplied.
 - Synchronising physics bodies to nodes costs about 0.5 µs per body per tick here, more than twice the simulation itself.
+- The existing UI is not slow to *talk to*. It is slow when a large document is touched every frame. The integration must therefore control what is touched, not only how.
 - Splitting work costs in the order of 16 µs. Work shorter than about 50 µs should stay on one thread.
 
 ---
@@ -209,6 +231,7 @@ Hooks follow the order of `Main::iteration` and `SceneTree::process`:
 | `fixed_results` | Start of the next tick, where nodes get physics results | Read moved bodies |
 | `update` | Each frame, after the nodes' `_process` | Animation, visual effects |
 | `transforms` | After `update` | World transforms from the hierarchy |
+| `present` | After `update`, alongside `transforms` and `extract` | Send changed values to nodes, prepare HCSR documents |
 | `extract` | Last, before `RenderingServer::draw` | Fill the render buffers |
 
 Every phase finishes before the main loop continues, and the main thread works on jobs while it waits. What is drawn is therefore always the current frame, so HCSR and OpenXR keep the same-frame behaviour they have now. The plan does not use or need Godot's separate render thread.
@@ -272,6 +295,7 @@ A panel in the editor, extending the prototype's text output, answers three ques
 | `servers/server_wrap_mt_common.h:267` | A server call from another thread is copied into a shared queue | Workers must not call servers per object |
 | `mesh_storage.cpp:2154` | A MultiMesh needs a complete `Vector<float>`, and computes bounds from all rows when none are given | An extra copy and a serial loop |
 | MultiMesh in general | One bounding box for all rows | No culling inside the group |
+| `html_render_surface.cpp:711` | HTML documents are prepared one after another on the main thread | Costs add up |
 | `jolt_body_3d.cpp:1076` | Each moved body calls a script-style callback with a `Variant` | About 0.5 µs per body |
 
 ### 7.2 Rendering
@@ -352,14 +376,87 @@ A body is ordinary C or C++ working on plain structs. It has no access to nodes,
 
 **Targets.** Windows, Linux, macOS and Android, the ones CGD native supports. Web is not covered.
 
-### 7.5 Working with nodes
+### 7.5 Working with existing nodes
 
-- `EcsWorld3D` is the host node. Pausing, visibility and removal follow it.
-- **Node follows object:** `EcsAttachment3D`, for a camera on an ECS vehicle.
-- **Object follows node:** a `FollowNode` component, copied on the main thread before `update`.
-- **Script to ECS:** `world.send(...)`, `world.spawn(...)`, applied at the next phase.
-- **ECS to script:** messages marked `export` arrive as signals on the main thread, in batches.
-- **HCSR and UI** stay as nodes and read ECS results through the same calls, after `update` and before drawing.
+A game is mostly existing nodes: cameras, lights, audio, particles, animated characters, controls. The ECS must drive them, not replace them.
+
+**Principle.** Nodes and documents are *outputs* and *inputs* of the data, never part of it. Systems never touch a node. They write components, and the engine carries changes across at one point in the frame.
+
+**Which side an object belongs to**
+
+| Object | Where it lives |
+|---|---|
+| Many similar things: units, bullets, leaves, props | ECS object, drawn by the ECS |
+| Something that needs a node's features: a character with a skeleton, a light, a sound, particles | ECS object with a *companion node* |
+| One-off things: camera, environment, menus, level logic | Node, connected by a binding if needed |
+
+**Companion nodes.** An object type can name a normal `.tscn`, for example `companion "res://enemy_visual.tscn"`. The engine creates it on the main thread, reuses it from a pool, and removes it with the object. The skeleton, animation tree, sounds and particles inside work unchanged.
+
+**Bindings** connect a component field to a node property, and are set in the inspector or in code:
+
+```c
+bind Enemy.Transform      -> companion.global_transform;
+bind Enemy.Health.value   -> companion/Bar.value;
+```
+
+1. A system writes `Health`. That marks the page as changed.
+2. In `present`, workers compare changed pages with the last value sent and collect real differences.
+3. The main thread applies that short list through the setter's direct pointer, without `Variant` conversion where the type allows it.
+
+So 10,000 enemies of which 30 were hit cause 30 property writes. The main-thread cost follows the number of *visible changes*. If every companion moves every frame, there is still a cost per node (about 0.25 µs for a plain mesh node, from 2.2), which is why large crowds should be drawn by the ECS.
+
+**The other direction**
+
+- Signals become messages: a button's `pressed` or an area's `body_entered` can be bound to a message type.
+- A `FollowNode` component copies a node's transform into the data before `update`.
+- Scripts use `world.spawn(...)`, `world.send(...)` and `world.get(...)` on the main thread.
+- Messages marked `export` arrive as signals, in one batch per frame.
+- Pausing, visibility and removal follow the host node.
+
+### 7.6 HCSR
+
+HCSR already has the right shape: changes are queued, and each document is prepared once per frame just before drawing (`frame_pre_draw`). What is missing is control over how much is touched, and use of more than one core. There are four parts, in order of importance.
+
+**1. Bind values, and send only visible changes.**
+
+```c
+bind Player.Health.value -> hud "#hp"    text "%d";
+bind Player.Speed.value  -> hud "#speed" text "%.0f km/h" every 0.1s;
+bind Player.Heading      -> hud "#arrow" rotate;
+```
+
+The formatted result is compared, not the raw value, so speed going from 87.31 to 87.34 sends nothing. Several writes to one element in a frame become one. `every` limits values nobody can read at 120 Hz. Formatting and comparing run on workers. Everything goes to HCSR in one native call, without the array of dictionaries scripts use today. Elements are found once and kept as handles, which removes the search measured in 2.3.
+
+Movement, rotation, scale and opacity use transforms and never a layout property. That is the cheap path in 2.3.
+
+**2. Prepare documents on workers, in the same frame.** HCSR's interface documents that different scenes may be stepped at the same time, and each view here already has its own runtime. Today they run one after another on the main thread. The proposal:
+
+- after all scripts and `update` are finished, each changed document becomes a job;
+- these jobs run *alongside* `transforms` and `extract`, on other cores;
+- all of them finish before drawing starts.
+
+The picture contains this frame's data, as it does now. No latency is added and rendering stays synchronous. A 5 ms document would then cost frame time only if it takes longer than the ECS work beside it. The cost of a frame becomes that of the slowest document instead of the sum.
+
+This has not been tried. Points to verify: text shaping calls back into Godot, and `hcsr_newest_text.cpp` holds a shared font lock in places, which could limit the gain. Image loading callbacks and view signals must stay on the main thread. A script that edits a document from its own `frame_pre_draw` handler would miss the cut-off, so views opt in.
+
+**3. Split documents by how often they change.** A static menu, a HUD and a scoreboard should be separate views, because cost follows the size of a document that changed. The editor can warn when a large document changes every frame, and name the binding responsible.
+
+**4. Do not use one document element per world object.** For 500 health bars or name tags above units, moving elements one by one is the wrong tool. Instead, HCSR draws a *template* once into a texture and the ECS draws it as instanced quads, with position, fill amount and colour from components. The author keeps designing in HTML and CSS. Limit: parts that differ per object must be simple values such as a fill, a colour, a number from a digit strip, or one of a set of prepared images.
+
+**Lists** such as an inventory or a scoreboard bind a query to a parent element and a row template. Rows are matched by object handle, so the engine sends only insertions, removals, moves and changed cells. Only visible rows exist in the document.
+
+**Input.** HCSR reports the element that was clicked. Bound rows and templates know their object, so a click becomes a message with that object's handle. Clicks on instanced templates are found by an ECS query, since HCSR does not know their positions.
+
+**A possible fix in HCSR itself.** The largest single gain is probably there: rebuild only the draw data of changed elements instead of the whole document. It would help every project using HCSR, with or without ECS, and is separate work. This plan does not depend on it. Finding elements through an index is a much smaller fix of the same kind.
+
+**Example budget: a HUD of 125 elements changing every frame, two static menus, and 300 health bars**
+
+| Part | Cost on this PC | Basis |
+|---|---:|---|
+| Two unchanged menus | about 0 | Measured |
+| HUD, several texts per frame | 1.4 to 2.1 ms, on a worker beside other jobs | Time measured on the main thread. Worker use is untested |
+| 300 health bars | One instanced batch | Batch cost measured with cubes, not with this template |
+| Same content as one large document | about 5 to 11 ms on the main thread | Measured for 500 to 1,000 elements |
 
 ---
 
@@ -401,7 +498,7 @@ The editor view previews static data. Systems run only when the game runs, or on
 
 ## 10. Out of scope for version 1
 
-Adding components at run time, networking, skeletal animation and `AnimationPlayer` on ECS objects, navigation agents, particles, audio sources as objects, 2D, script systems on workers, GPU simulation, worlds running concurrently with each other, and conversion of existing node scenes. An object needing one of these can be paired with a node (7.5).
+Adding components at run time, networking, skeletal animation and `AnimationPlayer` on ECS objects, navigation agents, particles, audio sources as objects, 2D, script systems on workers, GPU simulation, worlds running concurrently with each other, and conversion of existing node scenes. An object needing one of these uses a companion node (7.5).
 
 ---
 
@@ -413,8 +510,9 @@ Each one ends with something measurable. Later ones are not started if an earlie
 |---|---|---|
 | **M0** | Repeatable benchmark in the repository: moving instances, hierarchy, physics, spawn and destroy. Node version, *best hand-written version* (MultiMesh plus CGD native), and prototype | Numbers reproduce within 10% over 5 runs, on the PC and the Quest 3S |
 | **M1** | `modules/ecs`: tables, handles, commands, messages, graph, runners. Systems in C++ only, no rendering | Tree workload within 10% of the prototype at 1, 8 and 16 workers. A randomised test shows identical data for 1 to 16 workers over 10,000 generated schedules. D1 to D5 each have a test |
-| **M2** | Rendering path A, and the host node | 200,000 moving objects: main-thread submission under 1 ms and whole CPU frame under 8 ms on the PC. Image comparison with the node version. Same-frame check with HCSR and OpenXR |
-| | **Go or no-go** | At least 3 times faster than nodes, *and* no slower than the hand-written version |
+| **M2a** | Rendering path A, and the host node | 200,000 moving objects: main-thread submission under 1 ms and whole CPU frame under 8 ms on the PC. Image comparison with the node version. Same-frame check with HCSR and OpenXR |
+| **M2b** | Bindings, companion nodes, HCSR preparation on workers (C++ interface only) | The scene of M2a plus a changing HUD of 125 elements, 300 HTML-designed health bars and 200 companion nodes. The UI adds under 1 ms to the frame. Every displayed value belongs to the current frame, checked for each frame. HCSR image tests unchanged |
+| | **Go or no-go** | At least 3 times faster than nodes, *and* no slower than the hand-written version, *with the UI and companion nodes running* |
 | **M3** | CGD declarations, math header, diagnostics, export on all four targets | The tree demo is written only in `.cgd`, and is shorter than the prototype's `tree3d.c` without its GL code |
 | **M4** | Scene file, proxies, inspector, main scene support | Create, edit, undo, save, reopen, run and export an ECS scene without writing setup code |
 | **M5** | Jolt bodies, contacts, ray batches | 4,000 bodies: cost beyond the physics step itself under 0.2 ms per tick |
@@ -433,6 +531,7 @@ The comparison with the hand-written version matters. MultiMesh plus one native 
 |---|---|---|
 | Batching loses culling or changes the image | Fast demo, unusable in real scenes | M2 includes a wide scene with most objects off-screen. Path B remains available |
 | Real games have hundreds of objects, not 200,000 | Little gain for the added concept | The small-work rule keeps overhead low. M0 includes a 500-object case, where ECS must not be slower than nodes |
+| HCSR does not scale across workers because of shared font or memory locks | A large HUD stays a main-thread cost | Measure first in M2b with two views. Fallbacks: smaller documents, and the draw-data fix in HCSR |
 | Memory bandwidth limits scaling | More cores bring no gain | Small components, page skipping by version. Seen already: 8 to 16 workers gained only 25% |
 | Quest has few cores and heat limits | PC targets do not transfer | Measure there from M0, and tune the job sizes per device |
 | Fork maintenance | Conflicts at each Godot update | Keep the code in `modules/ecs`. Engine edits are limited to new functions and a few hooks |
@@ -443,7 +542,7 @@ The comparison with the hand-written version matters. MultiMesh plus one native 
 
 ## 13. Questions for Astra
 
-Current recommendation first. Objections are most useful on 1 to 4.
+Current recommendation first. Objections are most useful on 1 to 4, 10 and 11.
 
 1. **Fixed object types.** Is dropping "add component at run time", with an enabled bit instead, an acceptable limit, or will real gameplay code run into it quickly?
 2. **Batches in spatial cells (7.2).** Is that the right default, or should bulk separate instances come first because they keep Godot's exact rendering behaviour?
@@ -454,7 +553,9 @@ Current recommendation first. Objections are most useful on 1 to 4.
 7. **Pages of 1,024 rows for every type.** Or a fixed byte size per page, so that large and small components behave alike?
 8. **ECS `update` after nodes' `_process`.** Scripts then see their own changes applied in the same frame, but see ECS results one frame later unless they read after `update`. Is the opposite order better?
 9. **Is anything in section 6.3 classified wrongly?**
-10. **Is the go or no-go test in section 11 strict enough?**
+10. **HCSR on workers (7.6).** Is starting the documents beside `extract` and joining before drawing sound, or does something in Godot's frame order prevent it?
+11. **Bindings.** Is a declared link from field to property enough for real UI code, or will people need custom code between them so often that a main-thread `present` task should be the main tool?
+12. **Is the go or no-go test in section 11 strict enough?**
 
 ---
 
