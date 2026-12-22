@@ -110,6 +110,11 @@ func export_to(answer: String, path: String) -> Dictionary:
 			file_dialog.hide()
 			file_dialog.emit_signal(answer, ProjectSettings.globalize_path("res://").path_join(path).simplify_path())
 			await get_tree().create_timer(2.0).timeout
+	# The report blocks the window until it is closed.
+	for report in find("AcceptDialog"):
+		if report.visible and report.title == "Project Export":
+			state["report"] = true
+			report.hide()
 	return state
 
 func run() -> void:
