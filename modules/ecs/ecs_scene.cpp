@@ -153,7 +153,8 @@ void ECSScene::_split_runs(LocalVector<Run> &r_runs) {
 		part.key = run.key;
 		part.asleep = run.asleep;
 		for (Node3D *node : run.nodes) {
-			if (!_owns(node)) {
+			// One of its own may have started internal processing, which nothing else tells.
+			if (!_owns(node) || node->is_processing_internal()) {
 				const Refusal *known = refused.getptr(node->get_instance_id());
 				Refusal refusal;
 				if (known) {
