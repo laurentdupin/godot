@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 16)
+# ECS scenes in Godot: draft plan (revision 17)
 
 Status: draft for review. A first version of the scene type exists (2.8). It runs on one thread: workers are not implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 16 follows a second review, which looked for damage to ordinary projects (14.1). Revision 15 added the scene type, `ECSScene` (2.8). It is an ordinary `.tscn` file with that node as its root, so the separate `.ecscn` format is gone (6.1). Revision 14 added loops (2.7). Revision 13 added references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 17 follows a third review, which looked at threads, scripts that change, and what the tests prove (14.2). Revision 16 followed a second review, which looked for damage to ordinary projects (14.1). Revision 15 added the scene type, `ECSScene` (2.8). It is an ordinary `.tscn` file with that node as its root, so the separate `.ecscn` format is gone (6.1). Revision 14 added loops (2.7). Revision 13 added references: other scripts always see the current values (2.7). Revision 12 followed Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -218,7 +218,7 @@ The normal version should only get slower down this table. That it does not show
 
 The last two are the weak cases. In the last one, every object of a block is computed again for each turn that a single one needs. Packing the remaining objects together, as 5.2 proposes, would help there. A shared sum of decimal numbers must keep its order, so it cannot become much faster.
 
-**Limits of references.** A node in a batch can only be used on the main thread. From another thread, it reports an error and gives an old value. Refused: physics interpolation, a script with `_notification`, and a reference from an object to one of its own children or to another object of the same batch.
+**Limits of references.** A node in a batch can only be used on the main thread and from other thread groups. For those, the batch gives all values back in every frame before they run. From any other thread, it reports an error and gives an old value. Refused: physics interpolation, a script with `_notification`, and a reference from an object to one of its own children or to another object of the same batch.
 
 **Limits.** One PC, one run of each, in an editor build. The normal version is unsteady: 12 to 21 ms at 5,000 in most runs, and 35 ms in one. The value above is the highest of three repeats. The versions also draw differently, so the table compares whole solutions, not only the VM. No workers. Supported: numbers, vectors, `if`, early returns, script functions, packed arrays and a few maths functions. Not supported yet: loops over objects or other arrays, whole-number division and `%`, strings, creating objects inside a batched script, references that differ per object or point into the same batch, and scripts that extend a script. Objects are ordinary nodes that hand their work over, so they still cost their memory and loading time.
 
@@ -230,7 +230,7 @@ The last two are the weak cases. In the last one, every object of a block is com
 - **Drawing needs no setup.** Objects with the same mesh, material, layers and shadows are drawn together. `instance uniform` values, such as those of the health bars, are converted without a second shader. What cannot be drawn together safely, such as transparent or unevenly scaled objects, keeps its own instance.
 - **The debugger has an "ECS" tab.** It lists each script with its number of nodes, whether it runs as a batch, its time, and the reason if it does not.
 
-**Same results** with and without batches (`check.gd -- members`): 60 steps each of hundreds of random scenes, in which objects are added, removed, moved, hidden, paused, given another script, mesh or parent, or get another script in between. A shared sum shows whether the order is still the same. 32 pictures are identical in the Forward+ and Mobile renderers. The earlier tests (2.7) pass as well.
+**Same results** with and without batches (`check.gd -- members`): 60 steps each of hundreds of random scenes, in which objects are added, removed, moved, hidden, paused, given another script, mesh or parent, or get another script in between. A shared sum shows whether the order is still the same. 42 pictures are identical in the Forward+ and Mobile renderers. The earlier tests (2.7) pass as well.
 
 **Speed.** Median time of the whole frame, drawing included:
 
@@ -813,6 +813,40 @@ Found while testing: a mesh that others use as their visibility parent was drawn
 | Windows exports of both and of the zombie game, debug and release | They export, start and quit. The scripts of both projects that package their own libraries were left out |
 | Memory for each node | 8 bytes more, 24 for a `Node3D`, 40 for a `MeshInstance3D` or a `Node3D` with a script: 0.2 to 3% |
 | Time in a scene of 20,000 nodes | 0 to 4% more, close to what changes from run to run |
+
+### 14.2 Third review: threads, changing scripts and the tests
+
+It read the commits up to `3298f2d654`. Again, each defect marked as fixed was reproduced first, except for the first two, which were found by reading: their effect depends on memory and timing.
+
+| Finding | Outcome |
+|---|---|
+| A batch that stops keeps a pointer to its parent, which may be freed before the next frame | Fixed. The parent is kept as an ID |
+| `set_process_mode()` in sub-thread groups changes a shared counter from several threads | Fixed. Nodes of other groups no longer touch anything that belongs to batches. The second counter, for moved children, was not affected: Godot only allows that on the main thread |
+| An object that changes its thread group keeps its batch | Fixed. It leaves its batch on the main thread before it moves, and so do objects above and below the node that changes. Batches only run for the main group |
+| Another script with the same layout keeps the old code | Fixed, and worse than described: other functions, constants, getters, signals and a reloaded script all gave wrong results. A batch now remembers each script it was made from and how often it was compiled. If the text of a script differs from its file, it runs normally |
+| Nothing checks the nodes that a batch skips | Added in debug builds. It found a real defect at once: an object whose internal processing starts between two frames, such as an `AnimatedSprite3D` that starts to play, stayed in its batch. Fixed |
+| A visibility parent set after the object was used is not noticed | Fixed. The picture was wrong |
+| `MODEL_MATRIX` hidden in a function, macro or include | Not a defect. Godot does not allow the word in other functions, and the check sees the code after macros and includes. All the same, only words and render modes known to be safe are now accepted, so what Godot adds later is refused |
+| Tests do not show whether a batch was used | Fixed. Each test states whether objects run in a batch, fall back, have steps undone or come back, and how many meshes are drawn together |
+
+Found while testing:
+
+- **Threads that read objects of a batch** got old values and an error. Godot allows such reads, so batches now give all values back before other groups run. This costs time in each frame, but only in scenes that have both.
+- **Godot itself could rotate a matrix twice** when several thread groups asked for it at once. In the engine from before this work, up to 24% of the matrices in the test were wrong. Fixed for all scenes.
+- **Physics interpolation** switched on for an object in a batch was not noticed. Fixed.
+
+Known limit: a constant that a script takes from another script is read again when the batch is made again. The normal VM keeps the old one until the script itself is reloaded. This only matters when scripts are reloaded while the game runs.
+
+**Ordinary projects, before and after.** Compared again with the engine from before this work (`258e83e743`):
+
+- 36 random scenes, now with nodes in other thread groups that change their own children: every call is the same, with and without an `ECSScene`.
+- 137 HCSR pages: identical, byte for byte. The same-frame test passes on OpenGL, Vulkan and D3D12.
+- 116 HCSR tests on each of the three drivers, 99 unit tests of ExtractAndTranslate, 148 tests of DeepDesktop, and 84 tests with a window from both: the same results. Many fail in both engines, for example because a test is made for another driver, so those prove little. Three HCSR tests differed while the PC was busy, in both directions. Alone, they passed in the new engine three times out of three.
+- Time: nine runs of each engine in turn. The medians of the new engine are between 2.4% faster and 0.7% slower. Two halves of the runs of the old engine differ by up to 3.8% from each other, so no cost can be measured. The "0 to 4%" of 14.1 was within this noise too. A `Node3D` takes 24 bytes more (2%).
+
+The zombie game in batches takes 1.8 ms per frame for 5,000 and 10,000 zombies, 2.8 ms for 20,000 and 7.5 ms for 50,000. The last was 5.9 ms in 2.8. The new checks of debug builds may be the reason, but that was not measured.
+
+The last fix, for internal processing, came after the comparison of pages, tests and projects. It only changes code of `ECSScene`. The random scenes, the times and all ECS tests ran with it.
 
 ## 15. Decision for the owner
 
