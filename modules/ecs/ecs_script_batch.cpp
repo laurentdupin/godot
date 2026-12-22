@@ -592,22 +592,13 @@ void ECSScriptBatch::_hand_over(int p_id) {
 // Before a step. Returns why that is not possible.
 String ECSScriptBatch::_take_back() {
 	used_outside = handed_over.size();
-	const Node3D *first = nullptr;
 	for (int id : handed_over) {
 		const int index = row_of_id[id];
 		const Node3D *node = rows[index].node;
 		if (!node) {
 			continue;
 		}
-		if (!first) {
-			first = node;
-			for (const ECSBatchVariable &variable : code.variables) {
-				if (variable.member >= 0 && ECSProgram::find_member(rows[index].node, variable.name) != variable.member) {
-					return "The script has changed.";
-				}
-			}
-		}
-		if (node->get_rotation_order() != rotation_order || node->is_set_as_top_level() || node->is_scale_disabled() || _is_skewed(node) || !_is_same_reference(node) || (rows[index].changed && !_look(index).is_empty())) {
+		if (node->get_rotation_order() != rotation_order || !_check_settings(node).is_empty() || !_is_same_reference(node) || (rows[index].changed && !_look(index).is_empty())) {
 			_evict(index, false);
 		}
 	}
@@ -679,7 +670,10 @@ bool ECSScriptBatch::_step(double p_delta) {
 			}
 		}
 	}
-	String error = _take_back();
+	String error = code.has_same_scripts() ? String() : String("A script that the batch was made from has changed.");
+	if (error.is_empty()) {
+		error = _take_back();
+	}
 	if (error.is_empty() && mixed) {
 		// One that now runs by itself may be in between the others.
 		hand_over_all();

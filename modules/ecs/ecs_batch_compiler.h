@@ -54,15 +54,26 @@ struct ECSReference {
 	ObjectID value;
 };
 
+// An object whose script was used while compiling. The code holds a copy of its
+// functions, constants and the way to its variables, so it is only valid as long
+// as the object has the same script, and that was not compiled again.
+struct ECSUsedScript {
+	ObjectID holder; // None for the objects of the batch, which come and go.
+	ObjectID script; // None when the object had no script.
+	uint64_t compile_count = 0;
+};
+
 struct ECSBatchCode {
 	LocalVector<ECSColumn> columns;
 	LocalVector<ECSBatchVariable> variables;
 	LocalVector<int> self_references; // Script variables that hold the same object in the whole batch.
 	LocalVector<ECSReference> references;
+	LocalVector<ECSUsedScript> used_scripts;
 	int free_column = -1; // Set for the objects that called `queue_free()` in this step.
 	ECSProgram program;
 
 	int find_variable(const StringName &p_name) const;
+	bool has_same_scripts() const;
 	// Everything outside of the batch that the code uses.
 	void get_shared_objects(HashSet<ObjectID> &r_ids) const;
 };
@@ -146,7 +157,7 @@ private:
 	// compiling once, so the code is compiled again when a new one is found.
 	HashSet<String> written;
 	bool found_written = false;
-	HashMap<String, Script *> scripts;
+	HashMap<ObjectID, Script *> scripts;
 	LocalVector<Script *> owned_scripts;
 	HashMap<int, int> column_slots;
 	HashMap<int, int> real_source; // FLOAT slot -> the REAL slot it was made from.
@@ -162,6 +173,7 @@ private:
 	bool _failed() const { return !error.is_empty(); }
 
 	Script *_get_script(Object *p_object, const P::Node *p_node);
+	void _use_script(Object *p_object);
 
 	int _new_slot(ECSValueType p_type);
 	int _emit(ECSOp p_op, ECSValueType p_type, int p_a, int p_b = -1, int p_c = -1);

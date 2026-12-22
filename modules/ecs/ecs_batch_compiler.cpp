@@ -74,7 +74,46 @@ void ECSBatchCompiler::_fail(const P::Node *p_node, const String &p_message) {
 
 /* Scripts */
 
+static uint64_t _get_compile_count(const Object *p_script) {
+	const GDScript *script = Object::cast_to<GDScript>(p_script);
+	return script ? script->get_compile_count() : 0;
+}
+
+bool ECSBatchCode::has_same_scripts() const {
+	for (const ECSUsedScript &used : used_scripts) {
+		if (used.holder.is_valid()) {
+			const Object *holder = ObjectDB::get_instance(used.holder);
+			if (!holder) {
+				return false;
+			}
+			const Ref<Script> script = holder->get_script();
+			if ((script.is_valid() ? script->get_instance_id() : ObjectID()) != used.script) {
+				return false;
+			}
+		}
+		if (_get_compile_count(ObjectDB::get_instance(used.script)) != used.compile_count) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void ECSBatchCompiler::_use_script(Object *p_object) {
+	const Ref<GDScript> script = p_object->get_script();
+	ECSUsedScript used;
+	used.holder = members.has(p_object) ? ObjectID() : p_object->get_instance_id();
+	used.script = script.is_valid() ? script->get_instance_id() : ObjectID();
+	used.compile_count = _get_compile_count(script.ptr());
+	for (const ECSUsedScript &other : batch->used_scripts) {
+		if (other.holder == used.holder && other.script == used.script) {
+			return;
+		}
+	}
+	batch->used_scripts.push_back(used);
+}
+
 ECSBatchCompiler::Script *ECSBatchCompiler::_get_script(Object *p_object, const P::Node *p_node) {
+	_use_script(p_object);
 	Ref<GDScript> script = p_object->get_script();
 	if (script.is_null() || !p_object->get_script_instance() || p_object->get_script_instance()->is_placeholder()) {
 		_fail(p_node, "the object has no CGD or GDScript script.");
@@ -84,21 +123,26 @@ ECSBatchCompiler::Script *ECSBatchCompiler::_get_script(Object *p_object, const 
 		_fail(p_node, "scripts that extend another script, and inner classes, are not supported yet.");
 		return nullptr;
 	}
-	const String path = script->get_script_path();
-	if (HashMap<String, Script *>::Iterator found = scripts.find(path)) {
+	if (HashMap<ObjectID, Script *>::Iterator found = scripts.find(script->get_instance_id())) {
 		return found->value;
 	}
+	const String path = script->get_script_path();
 	Error err = OK;
 	Ref<GDScriptParserRef> parser = GDScriptCache::get_parser(path, GDScriptParserRef::FULLY_SOLVED, err);
 	if (err != OK || parser.is_null()) {
 		_fail(p_node, vformat("cannot read the script '%s'.", path));
 		return nullptr;
 	}
+	// The parser reads the file. The script that runs may be from an older or newer text.
+	if (parser->get_source_hash() != script->get_source_hash()) {
+		_fail(p_node, vformat("the script '%s' is not the same as its file.", path));
+		return nullptr;
+	}
 	Script *result = memnew(Script);
 	result->path = path;
 	result->parser = parser;
 	result->tree = parser->get_parser()->get_tree();
-	scripts[path] = result;
+	scripts[script->get_instance_id()] = result;
 	owned_scripts.push_back(result);
 	return result;
 }
@@ -370,6 +414,7 @@ int ECSBatchCompiler::_get_cell(Object *p_object, const StringName &p_name, int 
 ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const StringName &p_name, const P::Node *p_node) {
 	Object *object = p_base.kind == Value::SELF ? (*objects)[0] : p_base.object;
 	if (p_base.kind == Value::SHARED && !p_base.object->get_script_instance()) {
+		_use_script(p_base.object);
 		return _engine_property(p_base, p_name, p_node);
 	}
 	Script *script = _get_script(object, p_node);
