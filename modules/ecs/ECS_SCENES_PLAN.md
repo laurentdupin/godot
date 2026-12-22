@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 11)
+# ECS scenes in Godot: draft plan (revision 12)
 
 Status: draft for review. A first batch VM exists as a test (2.7). The scene type, workers and editor parts are not implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 11 adds a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 12 follows Astra's review. The five rules, which could change how a game behaves, are replaced by one: the same result as a normal scene (4). Objects keep a real `Node` (7). Correctness and references now come before workers (11). Revision 11 added a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -23,7 +23,7 @@ Claims about existing code were read in the source or measured. Everything about
 3. The script compiler sees what each function reads and changes. From that, the engine works out what can overlap and spreads the work over the cores.
 4. A function that cannot be proven safe runs as it does today: on the main thread, one object at a time. The editor says why.
 
-Point 4 is what makes this transparent. **The default is correct behaviour. Speed is added where it can be proven.**
+**The result is always the same as in a normal scene.** The engine may change the order of work only when nobody can notice.
 
 **Order of execution** comes from Godot's existing steps: `_ready`, `_physics_process`, `_process` and so on. There is no schedule to write. The prototype needed one only because it had no engine around it.
 
@@ -150,7 +150,7 @@ With zombies standing still and their scripts off, the node version also takes 1
 
 **What it teaches**
 
-- **"The closest one" is not covered by the rules of section 4** (solved in 2.7). Every zombie calls `horde.moved(self, distance)`, which keeps the smallest distance. As a recorded call this means 5,000 calls on one thread. The compiler must recognise *smallest*, *largest* and *count* like it does sums, or the engine must offer them as functions.
+- **"The closest one" needs special care** (solved in 2.7). Every zombie calls `horde.moved(self, distance)`, which keeps the smallest distance. Called one by one, this means 5,000 calls on one thread. The compiler must recognise *smallest*, *largest* and *count* like it does sums, or the engine must offer them as functions.
 - **Drawing one HTML page many times works** (8.3). A page holds a bar for each value from 0 to 100, and each zombie shows one. It fits values with few variants, not free text such as names.
 - One value per node for a shader (`instance uniform`) stops at 4,096 objects with Godot's default settings. An ECS scene must not depend on it.
 
@@ -158,31 +158,35 @@ With zombies standing still and their scripts off, the node version also takes 1
 
 `ECSScriptBatch`, in `modules/ecs`, takes over nodes that share a script and runs their `_process` as a batch, on one thread. It starts from the syntax tree of the normal analyzer. The zombie game uses it as a third version. `zombie.cgd`, `horde.cgd` and `player.cgd` did not change.
 
-**Same results.** Both VMs ran the same 900 steps, with moving, shooting, kills and bites. Player health, kills, the closest zombie, the crowd map, positions and rotations are identical bit for bit, for 1, 255, 256, 257 and 3,000 zombies. A second script, with uneven branches, early returns and values that each object reads from the one before, is also identical. A script using `randf()` is refused with its line, and keeps running normally.
+**Same results.** Both VMs ran the same 900 steps, with moving, shooting, kills and bites. Player health, kills, the closest zombie and a fingerprint of the crowd map are compared after every step, positions and rotations every 30 steps. All are identical, for 1, 255, 256, 257 and 3,000 zombies. A second script, with uneven branches, early returns and values that each object reads from the one before, is identical too.
+
+**The examples of Astra's review.** The first version got ten of the cases tried wrong: wrong results, a freed object still in use, and a large object that disappeared. They are now permanent tests (`check.gd -- semantics` and `looks`), with 3 and 300 objects, and with the merging of instructions on and off. Each one now gives the same result, or the batch refuses it and says why. The tests cover shared decisions, signals, conditions that change while in use, shared arrays, invalid indexes, objects removed during a step, a script that runs in between, and pictures of large, hidden and moved objects.
 
 **Speed.** Median time of the whole frame, drawing included:
 
-| Zombies | Normal scripts | Batch VM | C by hand | Batch VM: script + recorded calls | C loop |
+| Zombies | Normal scripts | Batch VM | C by hand | Batch VM: script | C loop |
 |---:|---:|---:|---:|---:|---:|
-| 1,000 | 2.8 ms | 1.9 ms | 2.0 ms | 0.05 ms | 0.03 ms |
-| 5,000 | 21.1 ms | 1.9 ms | 2.0 ms | 0.24 ms | 0.06 ms |
-| 10,000 | 32.9 ms | 1.9 ms | 1.9 ms | 0.49 ms | 0.10 ms |
-| 20,000 | 85.7 ms | 2.3 ms | 2.1 ms | 0.99 ms | 0.25 ms |
-| 50,000 | not measured | 6.6 ms | 2.7 ms | 2.88 ms | 1.02 ms |
+| 1,000 | 3.6 ms | 1.9 ms | 1.9 ms | 0.08 ms | 0.03 ms |
+| 5,000 | 13.1 ms | 1.9 ms | 1.9 ms | 0.29 ms | 0.06 ms |
+| 10,000 | 44.3 ms | 1.9 ms | 1.9 ms | 0.57 ms | 0.10 ms |
+| 20,000 | 94.1 ms | 2.5 ms | 1.9 ms | 1.13 ms | 0.26 ms |
+| 50,000 | not measured | 6.2 ms | 2.5 ms | 3.05 ms | 1.03 ms |
 
-- **Up to 10,000 zombies the frame is as fast as with the hand-written C.** The batch VM itself is 2 to 5 times slower than C, which does not show in the frame until about 20,000. Filling the buffer for the renderer costs another 0.12 ms at 5,000 and 2.7 ms at 50,000.
-- With 2,157 zombies biting a player who stands still, the frame stays at 1.9 ms, against 15.6 ms with normal scripts. These bites run in the normal VM, because `take_damage` emits a signal, and take 0.5 ms.
-- **The script with uneven branches gains 4.8 times** for 5,000 objects (5.48 to 1.15 ms), just under the target of M1. Its branches are not the problem: they take 0.14 ms. The rest is one shared function in which every object needs the result of the one before, so the VM must go one object at a time.
+- **Keeping the exact order costs about 0.05 ms at 5,000 zombies**, and the frame is as fast as before. The first version took 0.24 ms for the script.
+- **Up to 10,000 zombies the frame is as fast as with the hand-written C.** The batch VM itself is 3 to 6 times slower than C. The C loop is not a translation of the script: it was written by hand, stores the direction directly and adds up the damage. Filling the buffer for the renderer costs another 0.13 ms at 5,000 and 2.6 ms at 50,000.
+- **Undoing a step costs one ordinary frame.** With a crowd of 5,000 around the player, the frame in which the player dies takes 13.1 ms. All others take 1.9 ms.
+- A crowd biting a player who stands still takes 1.9 ms, against 17.2 ms with normal scripts. The bites no longer go through the normal VM.
+- **The script with uneven branches gains 4.2 times** for 5,000 objects (5.4 to 1.3 ms), below the target of 5 in M1. Its two shared functions need the result of the object before, so 99 of its 221 instructions run one object at a time.
 
 **What it teaches**
 
-- **Recorded calls must be compiled too.** `horde.moved()` is called by every zombie. The caller being fast is not enough.
-- **"The closest one" needs no new rule.** The compiler finds the instructions that depend on the object before, and runs only those one object at a time. `counts[cell] += 1` and "keep the smallest" are recognised as single instructions, so the zombie game has none left.
-- **Calls to different functions are grouped.** All `moved()` calls run before all `take_damage()` calls. The compiler keeps the original order when it sees two calls using the same variable. It cannot see that for a call left to the normal VM, unless both change the same object.
-- **References are the weak point.** Another script can only use a zombie as a normal object. The test copies the values of each zombie that was ever handed out, in both directions, on every step. That is cheap for 20 and not for 5,000. Native objects need references that read the columns directly.
+- **Calls belong at their place in the script.** Saving them up and running them after the script caused most of the wrong results. Copied into the caller, they are both correct and fast.
+- **"The closest one" needs no new rule.** The compiler finds the instructions that depend on the object before, and runs only those one object at a time. `counts[cell] += 1` and "keep the smallest" are recognised as single instructions. In the zombie game 17 of 131 instructions are left, all for the player's health.
+- **A rare effect does not need a slow script.** Undoing the step is enough (4).
+- **References are the weak point.** Another script can only use a zombie as a normal object. The test copies the values of each zombie that was ever handed out, in both directions, on every step. That is cheap for 20 and not for 5,000. Native objects need references that read the columns directly. Until then, a script that finds a zombie another way, such as `get_children()`, reads old values unless it calls `sync_to_nodes()`. **This is the one known case where the test version does not keep the rule of section 4.**
 - **One shader value per node does not carry over to a batch.** The health bar needed a second shader, chosen by hand. The engine must do this itself.
 
-**Limits.** One PC, one run of each, in an editor build. The normal version varied from 12 to 21 ms at 5,000 between runs. No workers. Supported: numbers, vectors, `if`, early returns, script functions, packed arrays and a few maths functions. Not supported yet: loops, strings, creating or removing objects during play, references that differ per object, and scripts that extend a script. Objects are ordinary nodes that hand their work over, so they still cost their memory and loading time.
+**Limits.** One PC, one run of each, in an editor build. The normal version is unsteady: 12 to 21 ms at 5,000 in most runs, and 35 ms in one. The value above is the highest of three repeats. The versions also draw differently, so the table compares whole solutions, not only the VM. No workers. A batch stops, and its nodes run normally, when one of them is removed or hidden. It does not notice every later change, such as another mesh, or another node that starts processing in between. Supported: numbers, vectors, `if`, early returns, script functions, packed arrays and a few maths functions. Not supported yet: loops, strings, creating or removing objects during play, references that differ per object, and scripts that extend a script. Objects are ordinary nodes that hand their work over, so they still cost their memory and loading time.
 
 ### 2.8 What follows
 
@@ -233,30 +237,40 @@ Tree, inspector, prefabs, signals, groups, `get_node`, `instantiate` and `queue_
 
 ---
 
-## 4. The rules that make it safe
+## 4. The one rule
 
-Running objects in parallel means some effects cannot be instant. These rules are the whole contract:
+> **An ECS scene gives the same result as a normal scene that runs the same scripts in Godot's own order.** The engine may group, reorder and overlap work only where it knows that the result stays the same.
 
-| # | Situation | What happens |
+Revisions 3 to 11 had five rules instead. They said when a change to another object becomes visible. Astra's review showed ordinary scripts that they break, and running those on both VMs confirmed it:
+
+| Script | Normal scene | Under the five rules |
 |---|---|---|
-| 1 | A script changes **its own** variables | Immediate, as today |
-| 2 | A script reads **another** object | It sees the latest finished value. For objects running the same script, that is the value from the start of the step |
-| 3 | A script changes **another** object, or calls a method on it without using the result | Applied as soon as this script's step ends, in scene order. Several `+=` or `-=` add up, so no hit is lost |
-| 4 | A script creates or removes objects | Applied at the end of the step. `queue_free` already works this way |
-| 5 | The script compiler cannot prove that rules 1 to 4 give the expected result | The function runs on the main thread, in tree order, with today's exact behaviour |
+| `if (supply.ammo > 0) { supply.consume_one(); ammo += 1; }`, with one bullet left and 3 enemies | One enemy gets it | All 3 get it |
+| `target.take_damage(10.0); if (killed) { ... }`, where a signal sets `killed` | Reacts at once | Reacts one frame late |
+| `score.add_point(); display.capture_score();` | Total 6 | Total 0 |
 
-In the example, 500 enemies can hit the player in the same frame. Each subtracts from `target.health`, and the engine adds up the subtractions. The author did not have to think about it.
+A chain of followers would also have moved one link per frame instead of all at once.
 
-**Rule 5 is applied when a function, for example:**
+**How the engine keeps the rule**
 
-- changes another object, then reads back the value it changed;
-- uses the result of another object's method when that method also changes something;
-- uses `await`, untyped values or a `Dictionary`;
-- calls native code (5.4), or an engine function not marked as safe for this use.
+| Situation | What it does |
+|---|---|
+| Each object uses its own values, and reads others that nobody changes meanwhile | Runs as a batch, and can be split over cores |
+| An object needs what the one before it wrote, such as `supply.ammo` | Runs only those instructions one object at a time, in scene order (2.7) |
+| Many objects change one value in a way that allows it: counting, smallest, largest | One instruction. On several cores each worker keeps its own part, joined in scene order |
+| A **rare** branch does something the batch cannot, such as emitting a signal | **Undoes the step for this batch and runs it the normal way.** See below |
+| Every object does something the batch cannot | Runs the function normally: main thread, one object at a time |
+| Two scripts share data and their objects are mixed in the scene | Keeps the mixed order: A1 A2, B1, A3 A4. Large batches remain when the scripts share nothing |
 
-**One difference from a normal scene remains.** Godot runs nodes in tree order, so different scripts are interleaved: A1, B1, A2, B2. Here all A run, then all B. A script relying on the order between individual objects may behave differently. `process_priority` is respected, and a scene or script can be switched to *tree order*, which means main thread.
+**Undoing a step.** `take_damage()` emits `died` when the player has no health left. Refusing the whole script for this would lose the speed on every frame, for something that happens once. Instead, the batch runs until an object really gets to the signal. Nothing outside of the columns has changed at that point, so the engine restores the columns and runs all objects of the batch normally. The signal is then emitted at the right moment, by the right object. That one frame costs as much as today. If it happens on many steps in a row, the script stays with the normal VM.
 
-**Check mode.** The one-object-at-a-time VM still exists, so the editor can run the same scene both ways with the same input and report the first difference. This tests the batch VM, and gives the author a way to trust it.
+This only works as long as a batch has no effect that cannot be undone. Native calls, files and sound are therefore never part of a batch.
+
+**Sums of `float` values are not reordered**, because `(a + b) + c` can round differently from `a + (b + c)`. They run in scene order.
+
+**Not promised:** the order between scripts that share no data, and how much is gained. Neither can be seen in the result.
+
+**Check mode.** The one-object-at-a-time VM still exists, so the editor can run the same scene both ways with the same input and report the first difference. Scripts that save files or send messages must not do so twice, so those calls are left out of the second run.
 
 ---
 
@@ -278,9 +292,9 @@ In the example, 500 enemies can hit the player in the same frame. Each subtracts
 | Data | Access | Consequence |
 |---|---|---|
 | own `position`, `health`, `speed`, `target` | read or write own row | Safe to split over cores |
-| `Player.position` | read other | Must run after anything that moves the player earlier in the step |
-| `Player.health` | subtract on other | Recorded per job, added up afterwards |
-| `queue_free` | remove | Recorded |
+| `Player.position` | read other | The same for all enemies, as long as nothing moves the player between them |
+| `Player.health` | subtract on other | These instructions run in scene order |
+| `queue_free` | remove | The object is marked at once and removed at the end of the frame, as today |
 
 **Running it.** Today the VM runs all instructions for object 1, then all for object 2. The batch VM runs instruction 1 for a block of objects, then instruction 2 for the same block:
 
@@ -299,7 +313,7 @@ Each line is a small typed loop written once in the engine and compiled with it.
 
 **Branches and loops** are the difficult part, because objects in a block may go different ways:
 
-- `if`: the block is split into the objects that take each side, and each side runs for its own list. A side with no objects is skipped.
+- `if`: both sides run with a mask of the objects that take them. A side with no objects is skipped. Calculations that are only valid for some objects must not harm the others.
 - `for` and `while`: objects leave the list when their loop ends.
 - Very uneven code gains less. The worst case is close to running objects one by one, but still on packed data and several cores.
 
@@ -320,10 +334,11 @@ A factor of two on the script itself rarely decides a frame, since handing resul
 
 ### 5.3 Running the work
 
-- Each function of each script is a system. Within one Godot step, the engine works out from the lists above which systems depend on each other. If two conflict, the lower `process_priority` runs first, then the script that appears first in the scene tree. Otherwise they may overlap.
+- The engine starts from the exact order in which Godot would run the objects. Neighbours with the same script form a batch. Batches of one script are joined when nothing between them shares data with them. Each batch then waits only for earlier batches that it shares data with, including those that have not started yet.
 - A system is split into jobs of whole pages. Job size comes from measured time per object. Under about 50 µs in total, it is not split.
 - Jobs run on Godot's existing worker threads. Every pool task takes one shared lock, and waiting for a group makes the caller sleep. So the engine starts one runner per worker for each step, and runners share jobs through atomic counters. The main thread helps instead of waiting.
-- Results do not depend on the number of cores, because recorded changes are applied in scene order.
+- Results do not depend on the number of cores. Parts that need scene order run in it, one job after another.
+- The compiled program does not change while it runs. Everything that changes, such as temporary values, belongs to the worker. The first version does not separate them yet.
 
 ### 5.4 Native code
 
@@ -357,8 +372,6 @@ void _process(float delta) {
 }
 ```
 
-When the result of a native call is not used, the engine could record the call and run it on the main thread after the step, so that the function stays parallel. That changes *when* the call happens, so it is not automatic. It is a possible later option.
-
 **Opting in.** A pure calculation in C can be marked:
 
 ```c
@@ -383,7 +396,7 @@ A script line such as `rotate_y(0.1)` or `global_position` calls engine code. Th
 - It does not say *which* data is read or changed.
 - `const` does not mean that nothing is written. `Node3D` keeps the same transform in several forms (`node_3d.h:113`): local, global, and Euler rotation with scale. All are `mutable`, with bits marking which are out of date. Reading `rotation` or `global_transform` can therefore recompute and **write** the stored value. Reading a global transform can also do this for every parent (`node_3d.cpp:640`).
 
-**A new representation for native objects**
+**A new representation for the values of native objects**
 
 | Column | Contains | Written by |
 |---|---|---|
@@ -395,7 +408,7 @@ A script line such as `rotate_y(0.1)` or `global_position` calls engine code. Th
 - Position and orientation are separate, so a script that turns objects does not conflict with one that reads positions.
 - Names in scripts do not change. `position`, `rotation`, `transform`, `global_position` and the others become views on these columns. Setting `transform` writes the first two. Setting `global_position` reads the parent's global transform and writes the position.
 
-**Global transforms.** After scripts change local values, the engine recomputes the affected global transforms, parents first, in parallel. It does this before drawing, and also between two scripts when the second one reads global values that the first may have changed. Inside a function, an object's own `global_position` is computed from its parent's global transform and its own current local values, so reading it after a move gives the new value, as today. If the parent runs the same script, rule 2 applies: its value from the start of the step is used. That differs from a normal scene.
+**Global transforms.** A script always sees the current value, as today. After scripts change local values, the engine recomputes the affected global transforms, parents first, in parallel. It does this before drawing, and also between two scripts when the second one reads global values that the first may have changed. Inside a function, an object's own `global_position` is computed from its parent's global transform and its own current local values, so reading it after a move gives the new value, as today. If the parent runs the same script, the parents must run before their children, so the batch is split by depth.
 
 **Each engine function declares its access.** For example:
 
@@ -409,7 +422,7 @@ A script line such as `rotate_y(0.1)` or `global_position` calls engine code. Th
 
 Today `look_at` sets the whole global transform (`node_3d.cpp:1250`), so it also writes back the same position with possible rounding. The new version would leave the position untouched.
 
-Native types have no `Node`, so their functions need a new version that works on columns in any case. The declaration is written with that version. In test builds, the columns a function does not declare are made inaccessible to it, so a wrong declaration fails a test instead of causing a rare race. A function without a declaration is handled as in 5.6.
+The functions of native types need a version that works on columns. The declaration is written with that version. In test builds, the columns a function does not declare are made inaccessible to it, so a wrong declaration fails a test instead of causing a rare race. A function without a declaration is handled as in 5.6.
 
 **Values are simpler.** `Vector3`, `Basis` and `Transform3D` are copied in Godot scripts. `var t = transform; t.origin.x = 5` changes only the copy. `transform.origin.x = 5` is compiled as read, change, write back, so the write is visible to the script compiler. `Array` and `Dictionary` are shared by reference, and are treated as changed when passed to code that is not known.
 
@@ -423,7 +436,7 @@ Everything a script can do must have one of these labels. The system depends on 
 |---|---|---|
 | **Pure** | Uses only its arguments | `Vector3` math, `sin`, `str` of a number |
 | **Columns** | Reads or changes the listed columns | `position`, `rotate_y` |
-| **Recorded** | Noted now, done later in scene order | `queue_free`, HUD text, changing a material, calling a method on another object |
+| **Recorded** | Noted now, done later in scene order. Only for functions that return nothing, call no scripts, and whose effect no script can see before the end of the step | Changing a material, HUD text that nobody reads back |
 | **Main thread** | Known not to touch scene data | Some system calls |
 | **No label** | Unknown | Main thread, and nothing else runs until it returns |
 
@@ -435,9 +448,9 @@ Everything a script can do must have one of these labels. The system depends on 
 - A new or changed engine function has no label until someone adds one. Merging a new Godot version therefore cannot silently create a wrong label for a new function. For functions whose code changed, a stored fingerprint of the source marks the label for review.
 - Check mode compares results with the ordinary VM.
 
-**Recorded calls are a step of their own.** Each script has two parts: the loop, then applying what it recorded. Each part has its own access list. Another script can overlap with the loop even if it must wait for the second part.
+**Anything that could show the difference applies the record first**, for example reading back the HUD text. Calls to script functions are never recorded. They are compiled into the caller, at their own place.
 
-**Signals** can call anything connected at run time, so `emit` is *Recorded*. The connected functions run on the main thread when the record is applied, unless all of them are scripts whose access is known.
+**Signals** can call anything connected at run time, so `emit` is not part of a batch unless every connected function is a script whose access is known. A rare `emit` undoes the step (4).
 
 **How many functions**
 
@@ -474,7 +487,7 @@ The scene plugs into the steps Godot already runs, in their present order:
 
 | Godot step | Script function |
 |---|---|
-| Scene enters the tree | `_enter_tree`, `_ready` (children before parents, as today) |
+| Scene enters the tree | `_enter_tree` (parents first), `_ready` (children first), as today |
 | Input | `_input`, `_unhandled_input` |
 | Start of each physics tick | `body_entered` and similar signals, from the previous physics step |
 | Each physics tick, before the physics step | `_physics_process` |
@@ -488,12 +501,12 @@ Pausing uses Godot's `process_mode`, as today.
 
 ### 6.3 Order inside a step
 
-If `Player._process` and `Enemy._process` both exist, the engine decides:
+The order is Godot's: `process_priority`, then the position of **each object** in the scene tree.
 
-- **They share no changing data:** they may run at the same time.
-- **They do:** the one with the lower `process_priority` runs first, then the one that appears first in the scene tree.
+- **Scripts that share no changing data** may run at the same time.
+- **Scripts that do** keep that order, object by object where they are mixed.
 
-The author does nothing. To force an order, `process_priority` works as it does now. The profiler shows the resulting order, and why one script waited for another. It is a view, not something to edit.
+The author does nothing, and `process_priority` works as it does now. The profiler shows the resulting order, and why one script waited for another. It is a view, not something to edit.
 
 ---
 
@@ -503,14 +516,20 @@ The author does nothing. To force an order, `process_priority` works as it does 
 
 | Kind | How it works | First version |
 |---|---|---|
-| **Native** | Built-in properties are columns. No `Node` exists | `Node3D`, `MeshInstance3D`, then `RigidBody3D`, `CharacterBody3D`, `Area3D`, `CollisionShape3D` |
+| **Native** | The node is real, but its values are kept in columns | `Node3D`, `MeshInstance3D`, then `RigidBody3D`, `CharacterBody3D`, `Area3D`, `CollisionShape3D` |
 | **Hosted** | The engine keeps the real node behind the object. Script variables are still columns, and the script can still be parallel. Changes to built-in properties are collected, compared, and applied once on the main thread | Everything else: cameras, lights, sounds, particles, skeletons, animation, controls, `HTMLView`, add-ons |
 
 So an ECS scene can contain any node from the start. Types become native one by one, chosen by profiling.
 
 Scripts in C# or GDExtension run as they do today, on hosted objects, on the main thread and alone (5.4).
 
-**The hard part.** Engine code and add-ons hold direct pointers to `Node`. A native object has none. If something outside these scripts asks for one, the object must switch to hosted, or be represented by a temporary node. How often this happens decides how fast real projects get. M0 measures it.
+**Every object keeps a real `Node`.** Earlier revisions removed it for native objects and planned temporary nodes for add-ons. That cannot work well: signals, groups, paths, animations and add-ons may keep a pointer for as long as they like. Now the node stays, and it no longer holds the values itself. It knows its table and row.
+
+- The batch VM uses the columns directly.
+- A script or add-on that reads `enemy.health` or `enemy.position` goes through the node to the same column. There is no second copy to keep up to date.
+- Engine functions that use internal values of `Node3D` must follow the same path. This is the largest change to existing engine code, and M2 starts with it.
+
+The cost is memory and loading time per object, as today. The zombie game reaches its frame times with every node still in place, so removing them is not needed for speed so far. It can be reconsidered if measurements ask for it.
 
 ---
 
@@ -597,9 +616,9 @@ scripts (parallel, columns only) -> transforms (parallel) -> one hand-over -> re
 | Renderer: moved instances | One new call that takes many transforms. Bounds are computed in parallel, then the existing update runs on one thread | Small |
 | Renderer: batches of equal objects | New, uses the existing MultiMesh | Medium |
 | Lights, cameras, particles, probes, decals | None. Hosted nodes | - |
-| Physics | Read moved bodies in bulk, create bodies without a node | Medium |
+| Physics | Read moved bodies in bulk, keep the node and its Godot body at first | Large |
 | `Node3D` and mesh types | New versions on columns: 310 functions | Large |
-| Scene tree: groups, signals, paths, `instantiate` | New version for objects without a node | Large |
+| Scene tree: groups, signals, paths, `instantiate` | Unchanged. The nodes are real | Small |
 | Script VM | New batch execution (5.2) | Large |
 | HCSR | Collected calls, documents prepared on workers | Medium |
 
@@ -611,7 +630,7 @@ The sizes are estimates from reading the code.
 
 ## 9. Editor and debugging
 
-- Opening an ECS scene shows normal nodes in the tree, the 3D view and the inspector, so existing tools work. Saving writes `.ecscn`. Running does not create nodes for native objects. Scenes with many thousands of hand-placed objects have today's editing cost.
+- Opening an ECS scene shows normal nodes in the tree, the 3D view and the inspector, so existing tools work. Saving writes `.ecscn`. Scenes with many thousands of hand-placed objects have today's editing cost.
 - A breakpoint in a script makes that script run one object at a time for the debugging session.
 - Changed scripts are swapped between frames. Variables are kept by name.
 - The profiler lists each script function with total time, time per object, and what it waited for.
@@ -630,7 +649,10 @@ The sizes are estimates from reading the code.
 |---|---|---|
 | **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. It also lists which engine functions the projects call and how often, and how many objects share each script. DeepDesktop has a first rough scan (2.5). The zombie game (2.6) is the second subject. **If most code of that game is in the "neither" group, the design changes before anything is built** |
 | **M1**, started (2.7) | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
-| **M2** | Tables, rules 1 to 5, ordering, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
+| **M1a**, done (2.7) | The same result as a normal scene for everything the batch VM accepts | Each example of the review gives the same result or is refused, with and without optimizations (2.7) |
+| **M1b** | References: real nodes whose values live in columns | Scripts, signals and add-ons see the current value without copying. Speed measured with 0 to 100% of the objects used from outside |
+| **M1c** | Loops | Same results with uneven counts, nested loops, `break`, `continue` and `return` |
+| **M2** | Tables, ordering between scripts, creating and removing objects, then workers: first independent work, then shared counts and smallest values. `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
 | **M3** | Scene file, editor, conversion, hosted nodes including `HTMLView` | An existing scene with a HUD, sounds and an animated character is converted, plays the same, and can be edited, saved and exported |
 | **M4** | Order view in the profiler | For each script function it shows when it ran, on how many workers, and what it waited for |
@@ -648,8 +670,9 @@ M0 and M1 are small enough to stop after, if the results disappoint.
 |---|---|
 | **The batch VM must match today's VM exactly**, including number conversion and errors | Start with a small typed subset. Everything else falls back to today's VM. Compare both automatically |
 | **Branching scripts gain little** | Measured in 2.7: uneven branches are cheap. Functions where each object needs the one before are what costs |
-| **Real scripts mostly need the main thread**, because they call nodes all the time | M0 measures it first. Collected calls (rule 3) cover the usual case, which is setting something without reading a result |
-| **The rules surprise people**: a value changed on another object is not visible at once | Reading it back is detected and handled by rule 5. Check mode finds the rest |
+| **Real scripts mostly need the main thread**, because they call nodes all the time | M0 measures it first. Rare calls only undo a step (4) |
+| **A game silently behaves differently** | One rule (4): the same result, or the normal VM. Every known example is a permanent test. Check mode finds the rest |
+| **Undoing a step makes one frame slow** | It costs about as much as a frame today. The profiler names the line. A script that does it often stays with the normal VM |
 | **Speed is hard to predict**, because one line can move a function to the main thread | The mark and reason are shown while typing |
 | **Add-ons and engine code need real nodes** | Hosted objects |
 | **A function marked `@parallel_safe` is not** | Off by default. Check mode runs it both ways, which finds some mistakes but not all |
@@ -660,24 +683,34 @@ M0 and M1 are small enough to stop after, if the results disappoint.
 
 ## 13. Why not simply improve normal scenes?
 
-A faster VM alone would help normal scenes, but the test in 2.4 shows it needs packed data to work on. That needs a different scene, because a `Node` is a separate object with its own memory, reachable by any code at any time. That prevents both columns and safe parallel execution. A new scene type can state the five rules without breaking existing projects.
+A faster VM alone would help normal scenes, but the test in 2.4 shows it needs packed data to work on. That needs a different scene, because a `Node` is a separate object with its own memory, reachable by any code at any time. That prevents both columns and safe parallel execution. A new scene type lets the engine keep values in columns and choose the order of work without touching existing projects. Since the result is now the same as in a normal scene, parts of it may later help normal scenes too.
 
 ---
 
-## 14. Questions for Astra
+## 14. Astra's review
 
-1. **The five rules.** Are they enough to feel like normal scripting, and is there a common gameplay pattern where they give a wrong result that rule 5 does not catch?
-2. **Script by script instead of tree order (section 4).** Right default, or should the engine detect scripts that depend on the order?
-3. **Batch VM or C (5.2).** The first batch VM is 2 to 5 times slower than C, but the frame is equal up to 10,000 zombies (2.7). Is that enough to stay with it? Loops are still untested.
-4. **Native code (5.4).** Is it right that a CGD `native` function may overlap with other scripts, while GDExtension and C# must run alone?
-5. **Hand-over to the renderer (8.4).** Is keeping the renderer on one thread right, or will the instance update have to become parallel?
-6. **Transforms (5.5).** Is computing global values between scripts right, or should scripts see the value from the start of the step unless they ask for a new one?
-7. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
-8. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
-9. **Native objects with no `Node`.** What should happen when an add-on asks for one?
-10. **Order inside a step (6.3).** Is `process_priority`, then position in the scene tree, enough when many scripts share data?
-11. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
-12. **Are the go or no-go targets strict enough?**
+Astra reviewed revision 11 by reading the code. Its examples were then run on both VMs. All that could be tested were real, except one: a division by zero in a skipped branch already gave the right result.
+
+| Subject | Outcome |
+|---|---|
+| The five rules | Replaced by one: the same result (4) |
+| Script by script, or tree order | Tree order, object by object where scripts share data (6.3) |
+| Batch VM or C | Batch VM. C stays possible later, on export |
+| Native code | As planned (5.4). Calls to add-ons are barriers |
+| Renderer on one thread | Yes. Prepare the data in parallel, hand it over once |
+| Global transforms | Always the current value (5.5) |
+| Hosted nodes | Yes. Measure the time spent going between hosted and batched code |
+| Objects without a `Node` | Dropped. Every object keeps its node, with its values in columns (7) |
+| Whole functions | Splitting one is worth it later |
+| Order of work | Correctness, references, loops, then workers (11) |
+
+**Not followed.** Astra would run a function normally whenever it calls something with unknown effects. That puts `zombie.cgd` back on the slow path, because `take_damage()` can emit a signal. Undoing the step in the rare case keeps both the exact result and the speed (4, 2.7).
+
+**Still open**
+
+1. Is undoing a step sound in every case, or is there an effect that escapes it?
+2. How much of `Node3D` has to change so that every reader finds the values in the columns (7)?
+3. Do loops keep enough of the gain (M1c)?
 
 ## 15. Decision for the owner
 
@@ -695,6 +728,6 @@ Defects found, to avoid in the new runtime:
 |---|---|---|---|
 | D1 | **Conflicting systems can run in the wrong order.** Launch only checks what is running *now*, not what is still waiting earlier in the list. | Reproduced. Systems A (writes X), B (reads X, writes Y), C (reads Y): C ran before B in 100 of 100 frames. `scheduler.c:241`. `Tree3D` has the same shape: `ComputeWorld` can run before `Animate`, giving transforms one frame late. The README promises declaration order. | Build a fixed graph: for each conflicting pair, the earlier one points to the later one. |
 | D2 | **A full job queue silently loses jobs, and the step then waits forever.** | By reading. `q_push` returns 0 at 4,096 entries, both callers ignore it and still count the job. A `parallel_for` over more than about one million rows can reach it. | Jobs are index ranges claimed from a counter, so there is no queue to fill. |
-| D3 | **A system can race with itself.** Writing component T while also using `QUERY(T)` or `LOOKUP(T)` is accepted. One chunk then reads rows another chunk is writing. | By reading. The load check in `world.c:618` only rejects the `_MUT` forms. | Reject at load. Here the compiler does it (rule 2). |
+| D3 | **A system can race with itself.** Writing component T while also using `QUERY(T)` or `LOOKUP(T)` is accepted. One chunk then reads rows another chunk is writing. | By reading. The load check in `world.c:618` only rejects the `_MUT` forms. | Here the compiler finds it and keeps scene order (4). |
 | D4 | **Creating objects can move the slot table while other workers read it.** | By reading. `world.c:100` reallocates under `create_lock`, but `api_lookup` takes no lock. | A paged slot table whose pages never move. |
 | D5 | **`Tree3D` rebuilds its hierarchy only when the row count changes.** Reparenting, or one destroy plus one create, is missed. Depth stops at 32 without an error. | By reading. The first part is acknowledged in a comment. | A structure version number, plus cycle detection with an error. |
