@@ -1190,9 +1190,49 @@ bool SceneTree::is_suspended() const {
 	return suspended;
 }
 
+void SceneTree::_process_node_changed(Node *p_node) {
+	process_nodes_version++;
+	if (NodeProcessBatch *batch = p_node->get_process_batch()) {
+		batch->node_changed();
+	}
+}
+
+// Usually only a few nodes were added to a list that is in order.
+template <typename C>
+static void _sort_process_nodes(Vector<Node *> &r_nodes) {
+	constexpr int64_t FEW = 32;
+	const C is_before;
+	const int64_t count = r_nodes.size();
+	const Node *const *nodes = r_nodes.ptr();
+	int64_t sorted = MIN(count, (int64_t)1);
+	while (sorted < count && !is_before(nodes[sorted], nodes[sorted - 1])) {
+		sorted++;
+	}
+	if (count - sorted > FEW) {
+		r_nodes.sort_custom<C>();
+		return;
+	}
+	for (; sorted < count; sorted++) {
+		Node **out = r_nodes.ptrw();
+		Node *added = out[sorted];
+		int64_t low = 0;
+		int64_t high = sorted;
+		while (low < high) {
+			const int64_t middle = (low + high) / 2;
+			if (is_before(added, out[middle])) {
+				high = middle;
+			} else {
+				low = middle + 1;
+			}
+		}
+		memmove(out + low + 1, out + low, (sorted - low) * sizeof(Node *));
+		out[low] = added;
+	}
+}
+
 const Vector<Node *> &SceneTree::get_process_nodes() {
 	if (default_process_group.node_order_dirty) {
-		default_process_group.nodes.sort_custom<Node::ComparatorWithPriority>();
+		_sort_process_nodes<Node::ComparatorWithPriority>(default_process_group.nodes);
 		default_process_group.node_order_dirty = false;
 	}
 	return default_process_group.nodes;
@@ -1211,12 +1251,12 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 
 	if (p_physics) {
 		if (p_group->physics_node_order_dirty) {
-			nodes.sort_custom<Node::ComparatorWithPhysicsPriority>();
+			_sort_process_nodes<Node::ComparatorWithPhysicsPriority>(nodes);
 			p_group->physics_node_order_dirty = false;
 		}
 	} else {
 		if (p_group->node_order_dirty) {
-			nodes.sort_custom<Node::ComparatorWithPriority>();
+			_sort_process_nodes<Node::ComparatorWithPriority>(nodes);
 			p_group->node_order_dirty = false;
 		}
 		if (p_group == &default_process_group) {
@@ -1438,7 +1478,7 @@ void SceneTree::_remove_node_from_process_group(Node *p_node, Node *p_owner) {
 	ProcessGroup *pg = p_owner ? (ProcessGroup *)p_owner->data.process_group : &default_process_group;
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
-		process_nodes_version++;
+		_process_node_changed(p_node);
 		bool found = pg->nodes.erase(p_node);
 		ERR_FAIL_COND(!found);
 	}
@@ -1454,7 +1494,7 @@ void SceneTree::_add_node_to_process_group(Node *p_node, Node *p_owner) {
 	ProcessGroup *pg = p_owner ? (ProcessGroup *)p_owner->data.process_group : &default_process_group;
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
-		process_nodes_version++;
+		_process_node_changed(p_node);
 		pg->nodes.push_back(p_node);
 		pg->node_order_dirty = true;
 	}

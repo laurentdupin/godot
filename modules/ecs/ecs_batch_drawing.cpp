@@ -46,7 +46,8 @@ String ECSBatchDrawing::check_node(const Node3D *p_node) {
 	if ((plain && p_node->is_transform_notification_enabled()) || p_node->is_local_transform_notification_enabled() || (p_node->get_script_instance() && p_node->get_script_instance()->has_method(SNAME("_notification")))) {
 		return vformat("'%s' has a script with '_notification()', or asked to hear about every move.", String(p_node->get_name()));
 	}
-	if (p_node->is_set_as_top_level() || p_node->is_scale_disabled() || p_node->is_physics_interpolated_and_enabled()) {
+	const bool light = type == SNAME("OmniLight3D") || type == SNAME("SpotLight3D");
+	if (p_node->is_set_as_top_level() || p_node->is_scale_disabled() != light || p_node->is_physics_interpolated_and_enabled()) {
 		return vformat("'%s' is top level, has scaling disabled, or uses physics interpolation.", String(p_node->get_name()));
 	}
 	return String();
@@ -75,12 +76,16 @@ String ECSBatchDrawing::find_nodes(Node3D *p_object, LocalVector<Node3D *> &r_fo
 			part.node = visual;
 			part.local = current.local;
 			part.has_offset = current.has_offset;
+			part.is_unscaled = visual->is_scale_disabled();
 			part.visible = visual->is_visible_in_tree();
 			r_parts.push_back(part);
 		}
 		for (int i = current.node->get_child_count() - 1; i >= 0; i--) {
 			// Anything that is not a Node3D does not move with the object.
 			if (Node3D *child = Object::cast_to<Node3D>(current.node->get_child(i))) {
+				if (current.node->is_scale_disabled()) {
+					return "Something below a light is not supported yet.";
+				}
 				const Transform3D place = child->get_transform();
 				open.push_back({ child, current.local * place, current.has_offset || place != Transform3D() });
 			}
@@ -461,7 +466,11 @@ void ECSBatchDrawing::draw(const Vector<float> &p_transforms, const AABB &p_plac
 		if (entry.part->has_offset) {
 			transform = transform * entry.part->local;
 		}
-		rs->instance_set_transform(entry.part->node->get_instance(), p_parent * transform);
+		transform = p_parent * transform;
+		if (entry.part->is_unscaled) {
+			transform.basis.orthonormalize();
+		}
+		rs->instance_set_transform(entry.part->node->get_instance(), transform);
 	}
 	for (Drawing &drawing : drawings) {
 		const int count = drawing.entries.size();

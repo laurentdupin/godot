@@ -58,6 +58,8 @@ public:
 	// round of processing from the next. After running the whole batch, it may set
 	// how many nodes that were, and the last one, so that they can be skipped.
 	virtual bool process_node(Node *p_node, uint64_t p_pass, uint32_t &r_count, Node *&r_last) = 0;
+	// One of its nodes started or stopped processing, or changed its settings for it.
+	virtual void node_changed() = 0;
 
 protected:
 	~NodeProcessBatch() {}

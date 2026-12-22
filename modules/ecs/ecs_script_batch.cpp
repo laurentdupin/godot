@@ -33,7 +33,6 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
-#include "scene/main/scene_tree.h"
 #include "scene/resources/3d/world_3d.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -176,6 +175,19 @@ bool ECSScriptBatch::start(const LocalVector<Node3D *> &p_nodes) {
 	return update(p_nodes);
 }
 
+bool ECSScriptBatch::is_same(Node *const *p_nodes, int p_count) const {
+	const int count = objects.size();
+	if (needs_update() || touched || p_count < count || count == 0) {
+		return false;
+	}
+	for (int i = 0; i < count; i++) {
+		if (p_nodes[i] != objects[i]) {
+			return false;
+		}
+	}
+	return true;
+}
+
 bool ECSScriptBatch::update(const LocalVector<Node3D *> &p_nodes) {
 	ERR_FAIL_COND_V(!active, false);
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
@@ -187,9 +199,7 @@ bool ECSScriptBatch::update(const LocalVector<Node3D *> &p_nodes) {
 	if (!same) {
 		_arrange(p_nodes);
 	}
-	if (active) {
-		nodes_version = p_nodes[0]->get_tree()->get_process_nodes_version();
-	}
+	touched = false;
 	usec_update = OS::get_singleton()->get_ticks_usec() - start;
 	return active;
 }
@@ -405,6 +415,7 @@ void ECSScriptBatch::release() {
 }
 
 void ECSScriptBatch::_stop_with(const String &p_reason) {
+	stopped_count = get_count();
 	_let_go();
 	failure = p_reason;
 }
@@ -617,12 +628,12 @@ bool ECSScriptBatch::_step(double p_delta) {
 	steps++;
 
 	// Other scripts may have switched objects off since the scene looked.
-	const uint64_t version = SceneTree::get_singleton()->get_process_nodes_version();
-	if (version != nodes_version) {
-		nodes_version = version;
+	if (touched) {
 		for (uint32_t i = 0; i < rows.size(); i++) {
 			const Node3D *node = rows[i].node;
-			if (node && (!node->is_processing() || node->is_processing_internal() || !node->can_process())) {
+			if (node && (!node->is_processing() || !node->can_process())) {
+				_evict(i, true); // It has no turn in this step.
+			} else if (node && node->is_processing_internal()) {
 				_evict(i, false);
 			}
 		}
@@ -820,6 +831,13 @@ Dictionary ECSScriptBatch::get_timings() const {
 	result["script"] = usec_script / 1000.0;
 	result["redo"] = usec_redo / 1000.0;
 	result["drawing"] = usec_drawing / 1000.0;
+	int together = 0;
+	for (const Row &row : rows) {
+		for (const ECSDrawnPart &part : row.parts) {
+			together += part.drawing >= 0;
+		}
+	}
+	result["drawn_together"] = together;
 	result["update"] = usec_update / 1000.0;
 	result["used_outside"] = used_outside;
 	result["redone_steps"] = redone_steps;

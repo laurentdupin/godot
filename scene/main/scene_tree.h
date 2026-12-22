@@ -353,6 +353,7 @@ public:
 	void add_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.push_back(p_batcher); }
 	void remove_process_batcher(NodeProcessBatcher *p_batcher) { process_batchers.erase(p_batcher); }
 	const Vector<Node *> &get_process_nodes(); // The main group, in the order of `_process()`.
+	void _process_node_changed(Node *p_node);
 	uint64_t get_process_nodes_version() const { return process_nodes_version; }
 
 	bool is_accessibility_enabled() const;

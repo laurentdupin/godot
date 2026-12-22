@@ -31,9 +31,9 @@
 #include "scene_create_dialog.h"
 
 #include "core/io/dir_access.h"
-#include "core/object/class_db.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/gui/create_dialog.h"

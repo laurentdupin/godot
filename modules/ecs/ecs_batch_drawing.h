@@ -44,6 +44,7 @@ struct ECSDrawnPart {
 	VisualInstance3D *node = nullptr;
 	Transform3D local; // Its place relative to the object.
 	bool has_offset = false;
+	bool is_unscaled = false; // Lights ignore the scale of what they belong to.
 	bool visible = true;
 	int drawing = -1; // -1: it cannot be drawn together with others, so it keeps its own instance.
 	float parameters[4] = {}; // Instance shader parameters.

@@ -58,6 +58,7 @@ class ECSScriptBatch : public RefCounted {
 	struct Turn : public NodeProcessBatch {
 		ECSScriptBatch *batch = nullptr;
 		virtual bool process_node(Node *p_node, uint64_t p_pass, uint32_t &r_count, Node *&r_last) override { return batch->_process_node(p_node, p_pass, r_count, r_last); }
+		virtual void node_changed() override { batch->touched = true; }
 	};
 	Values values;
 	Turn turn;
@@ -94,8 +95,9 @@ class ECSScriptBatch : public RefCounted {
 
 	uint64_t last_pass = 0;
 	bool ran_in_pass = false;
-	uint64_t nodes_version = 0;
+	bool touched = false; // Objects may have stopped processing.
 	int steps = 0;
+	int stopped_count = 0;
 
 	LocalVector<LocalVector<uint8_t>> backup; // Of the columns, to undo a step.
 	int redone_in_a_row = 0;
@@ -147,14 +149,16 @@ public:
 	bool update(const LocalVector<Node3D *> &p_nodes);
 	void leave(Node3D *p_node); // The node still runs, but no longer in this batch.
 	bool has(const Node *p_node) const { return p_node->get_process_batch() == &turn; }
-	bool needs_update() const { return !active || mixed || left > 0; }
+	bool needs_update() const { return !active || mixed || touched || left > 0; }
+	// Whether nothing changed for these nodes, which start with one of its own.
+	bool is_same(Node *const *p_nodes, int p_count) const;
 	int get_steps() const { return steps; }
 
 	void set_test_delta(double p_delta) { test_delta = p_delta; }
 
 	void release();
 	bool is_active() const { return active; }
-	int get_count() const { return (int)rows.size() - left; }
+	int get_count() const { return active ? (int)rows.size() - left : stopped_count; }
 	String get_failure() const { return failure; }
 	String get_report() const;
 	Dictionary get_timings() const;

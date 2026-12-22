@@ -712,7 +712,7 @@ void Node::set_process_mode(ProcessMode p_mode) {
 	}
 
 	_propagate_process_owner(data.process_owner, pause_notification, enabled_notification);
-	data.tree->process_nodes_version++;
+	data.tree->_process_node_changed(this);
 
 #ifdef TOOLS_ENABLED
 	// This is required for the editor to update the visibility of disabled nodes

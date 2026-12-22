@@ -1,4 +1,4 @@
-extends Node3D;
+extends ECSScene;
 class_name Game;
 
 const int START_COUNT = 5000;
@@ -18,7 +18,6 @@ bool finished = false;
 Player player;
 Horde horde;
 PackedZombies packed_zombies;
-ECSScriptBatch batch;
 Camera3D camera;
 HTMLView hud;
 MeshInstance3D beam;
@@ -42,13 +41,9 @@ void _ready() {
     horde.player = player;
     horde.zombie_mesh = zombie_mesh;
     horde.bar_mesh = _bar_mesh("res://shaders/health_bar_node.gdshader", bars.get_texture());
-    batch = ECSScriptBatch.new();
-    horde.add_sibling(batch);  // It runs at the same point in the frame as the zombies.
     packed_zombies.player = player;
     packed_zombies.zombie_mesh = zombie_mesh;
     packed_zombies.bar_mesh = _bar_mesh("res://shaders/health_bar_packed.gdshader", bars.get_texture());
-    // Godot cannot yet turn a shader parameter per node into one per batch instance.
-    batch.set_batch_mesh(horde.bar_mesh, packed_zombies.bar_mesh, "health");
 
     _build_world();
     restart();
@@ -75,17 +70,13 @@ PackedFloat32Array _new_state(int amount) {
 }
 
 void _show_zombies(PackedFloat32Array state) {
-    batch.release();
+    batching = version == BATCH;  // This is an ECSScene. The rest happens by itself.
     if (version == PACKED) {
         horde.clear();
         packed_zombies.load_state(state);
     } else {
         packed_zombies.clear();
         horde.load_state(state);
-        if (version == BATCH && !batch.take_over(horde.get_children())) {
-            push_error("The batch VM cannot run zombie.cgd: " + batch.get_failure());
-            version = NORMAL;
-        }
     }
     hud.set_element_text("mode", NAMES[version]);
     hud.set_element_text("zombies", str(state.size() / 4));

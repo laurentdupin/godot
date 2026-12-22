@@ -1,0 +1,10 @@
+extends Node3D;
+class_name CaseObjectOther;
+// Runs in between the objects of another script and uses the same sum.
+CaseSharedLoop shared;
+int number = 0;
+int steps = 0;
+void _process(float _delta) {
+    steps += 1;
+    shared.sum = shared.sum * 0.25 - number;
+}

@@ -1,0 +1,22 @@
+extends MeshInstance3D;
+class_name CaseObjectMember;
+// For objects that come and go. The shared sum depends on the order of all objects.
+CaseSharedLoop shared;
+int number = 0;
+int steps = 0;
+float health = 5.0;
+
+void _process(float delta) {
+    steps += 1;
+    health -= delta;
+    position.x += number * delta;
+    shared.sum = shared.sum * 0.5 + number;
+    if (position.x < shared.best) {
+        shared.best = position.x;
+        shared.best_owner = self;
+    }
+    if (health <= 0.0) {
+        queue_free();
+        shared.total += 1;
+    }
+}

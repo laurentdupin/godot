@@ -61,6 +61,7 @@ class ECSScene : public Node3D {
 	};
 	struct Group {
 		Key key;
+		ObjectID parent_id; // The pointer in the key may be old.
 		Ref<ECSScriptBatch> batch;
 		bool claimed = false;
 	};
@@ -68,6 +69,7 @@ class ECSScene : public Node3D {
 		Key key;
 		LocalVector<Node3D *> nodes;
 		int group = -1;
+		bool is_same = false; // Exactly the nodes of that batch.
 	};
 	// A script that did not work in a batch. Tried again later and later.
 	struct Failure {

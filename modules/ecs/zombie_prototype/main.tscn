@@ -6,7 +6,7 @@
 [ext_resource type="Script" path="res://packed_zombies.cgd" id="4"]
 [ext_resource type="Script" path="res://health_bars.cgd" id="5"]
 
-[node name="Game" type="Node3D"]
+[node name="Game" type="ECSScene"]
 script = ExtResource("1")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]

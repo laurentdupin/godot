@@ -117,7 +117,8 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 	bool open = false; // Whether the next node can still join the last run.
 	const Node *last_parent = nullptr;
 	bool last_is_mine = false;
-	for (Node *node : p_nodes) {
+	for (int64_t index = 0; index < p_nodes.size(); index++) {
+		Node *node = p_nodes[index];
 		if (node->get_parent() != last_parent) {
 			last_parent = node->get_parent();
 			last_is_mine = _is_mine(node);
@@ -125,6 +126,34 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 		if (!last_is_mine) {
 			open = false;
 			continue;
+		}
+		if (node->get_process_batch() && node->is_processing() && node->can_process()) {
+			// Usually nothing changed, and there may be thousands of nodes.
+			int same = -1;
+			for (uint32_t i = 0; i < groups.size() && same < 0; i++) {
+				if (groups[i].batch->has(node) && groups[i].batch->is_same(p_nodes.ptr() + index, p_nodes.size() - index)) {
+					same = i;
+				}
+			}
+			if (same >= 0) {
+				const Key &same_key = groups[same].key;
+				if (!open || !(runs[runs.size() - 1].key == same_key)) {
+					Run run;
+					run.key = same_key;
+					run.group = same;
+					run.is_same = true;
+					runs.push_back(run);
+					open = true;
+				}
+				Run &run = runs[runs.size() - 1];
+				const int count = groups[same].batch->get_count();
+				run.is_same = run.is_same && run.nodes.is_empty();
+				for (int i = 0; i < count; i++) {
+					run.nodes.push_back(static_cast<Node3D *>(p_nodes[index + i]));
+				}
+				index += count - 1;
+				continue;
+			}
 		}
 		Key key;
 		key.parent = node->get_parent();
@@ -154,7 +183,16 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 			runs.push_back(run);
 			open = true;
 		}
-		runs[runs.size() - 1].nodes.push_back(object);
+		Run &run = runs[runs.size() - 1];
+		run.nodes.push_back(object);
+		run.is_same = false;
+	}
+	for (Run &run : runs) {
+		if (run.is_same) {
+			groups[run.group].claimed = true;
+		} else {
+			run.group = -1;
+		}
 	}
 
 	// Which batch goes on with which nodes.
@@ -180,6 +218,9 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 		}
 	}
 	for (const Run &run : runs) {
+		if (run.is_same) {
+			continue;
+		}
 		for (Node3D *node : run.nodes) {
 			if (node->get_process_batch() && (run.group < 0 || !groups[run.group].batch->has(node))) {
 				for (Group &group : groups) {
@@ -196,6 +237,9 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 		amounts[_get_failure_key(run.key)] += run.nodes.size();
 	}
 	for (Run &run : runs) {
+		if (run.is_same) {
+			continue;
+		}
 		const String failure_key = _get_failure_key(run.key);
 		if (run.group >= 0) {
 			ECSScriptBatch &batch = **groups[run.group].batch;
@@ -220,6 +264,7 @@ void ECSScene::_regroup(const Vector<Node *> &p_nodes) {
 		}
 		Group group;
 		group.key = run.key;
+		group.parent_id = run.key.parent->get_instance_id();
 		group.claimed = true;
 		group.batch.instantiate();
 		group.batch->set_merge_smallest(merge);
@@ -324,15 +369,17 @@ void ECSScene::_notification(int p_what) {
 TypedArray<Dictionary> ECSScene::get_status() const {
 	TypedArray<Dictionary> result;
 	for (const Group &group : groups) {
-		if (!group.batch->is_active()) {
-			continue;
-		}
+		const Node *parent = ObjectDB::get_instance<Node>(group.parent_id);
 		Dictionary entry;
 		entry["script"] = group.key.script->get_path();
-		entry["parent"] = String(get_path_to(group.key.parent));
+		entry["parent"] = parent && parent->is_inside_tree() ? String(get_path_to(parent)) : String();
 		entry["count"] = group.batch->get_count();
-		entry["batch"] = true;
-		entry["reason"] = String();
+		entry["batch"] = group.batch->is_active();
+		entry["reason"] = group.batch->get_failure();
+		if (!group.batch->is_active()) {
+			result.push_back(entry); // It just stopped.
+			continue;
+		}
 		entry["timings"] = group.batch->get_timings();
 		entry["report"] = group.batch->get_report();
 		result.push_back(entry);
