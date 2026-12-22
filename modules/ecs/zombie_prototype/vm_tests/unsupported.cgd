@@ -1,0 +1,6 @@
+extends Node3D;
+
+// The batch VM does not know randf(), so it must refuse this script.
+void _process(float delta) {
+    position.x += randf() * delta;
+}

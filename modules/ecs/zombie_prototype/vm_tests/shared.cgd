@@ -1,0 +1,58 @@
+extends Node3D;
+class_name VMTestShared;
+
+// The one object that all test objects change.
+
+int total = 0;
+float largest = -INF;
+VMTestObject largest_owner;
+Vector3 sum_of_positions = Vector3.ZERO;
+float running = 1.0;
+PackedInt32Array counts;
+PackedFloat32Array values;
+PackedVector3Array points;
+
+void _ready() {
+    counts.resize(16);
+    values.resize(16);
+    points.resize(16);
+}
+
+float scaled(float value, int kind) {
+    if (kind == 0) {
+        return value * 2.0;
+    } else if (kind == 1) {
+        if (value > 0.5) {
+            return -value;
+        }
+        value += 3.0;
+    } else {
+        value = value * value;
+        if (value > 0.25) {
+            if (value > 0.5) {
+                return 7.0;
+            }
+            value -= 1.0;
+        }
+    }
+    return value + 0.125;
+}
+
+// Every object reads what the one before it wrote, so the order matters.
+void report(VMTestObject object, float value, int slot) {
+    total += slot;
+    running = running * 0.5 + value;
+    if (value >= largest) {
+        largest = value;
+        largest_owner = object;
+    }
+    if (slot > 7) {
+        values[slot] = values[slot] * 0.5 + running;
+    } else {
+        counts[slot] = counts[slot] + 2;
+    }
+    counts[-1] += 1;
+    points[slot] += object.position;
+    sum_of_positions += object.position;
+    sum_of_positions.y = minf(sum_of_positions.y, 50.0);
+}

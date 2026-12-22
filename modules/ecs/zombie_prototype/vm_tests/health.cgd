@@ -1,0 +1,17 @@
+extends Node3D;
+class_name VMTestHealth;
+
+// Two functions that change the same value. Their calls must stay in order,
+// so the batch VM leaves both to the normal VM.
+
+float health = 1000.0;
+
+void hurt(float amount) {
+    health -= amount;
+}
+
+void heal(float amount) {
+    if (health < 500.0) {
+        health += amount;
+    }
+}

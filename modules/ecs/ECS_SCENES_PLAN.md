@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 10)
+# ECS scenes in Godot: draft plan (revision 11)
 
-Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
+Status: draft for review. A first batch VM exists as a test (2.7). The scene type, workers and editor parts are not implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 10 adds a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 11 adds a first batch VM that runs the zombie script unchanged (2.7). Revision 10 added a playable test game (2.6). Revision 9 added a scan of a real project (2.5). Revision 8 added the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -150,11 +150,41 @@ With zombies standing still and their scripts off, the node version also takes 1
 
 **What it teaches**
 
-- **"The closest one" is not covered by the rules of section 4.** Every zombie calls `horde.moved(self, distance)`, which keeps the smallest distance. As a recorded call this means 5,000 calls on one thread. The compiler must recognise *smallest*, *largest* and *count* like it does sums, or the engine must offer them as functions.
+- **"The closest one" is not covered by the rules of section 4** (solved in 2.7). Every zombie calls `horde.moved(self, distance)`, which keeps the smallest distance. As a recorded call this means 5,000 calls on one thread. The compiler must recognise *smallest*, *largest* and *count* like it does sums, or the engine must offer them as functions.
 - **Drawing one HTML page many times works** (8.3). A page holds a bar for each value from 0 to 100, and each zombie shows one. It fits values with few variants, not free text such as names.
 - One value per node for a shader (`instance uniform`) stops at 4,096 objects with Godot's default settings. An ECS scene must not depend on it.
 
-### 2.7 What follows
+### 2.7 A first batch VM, running `zombie.cgd` unchanged
+
+`ECSScriptBatch`, in `modules/ecs`, takes over nodes that share a script and runs their `_process` as a batch, on one thread. It starts from the syntax tree of the normal analyzer. The zombie game uses it as a third version. `zombie.cgd`, `horde.cgd` and `player.cgd` did not change.
+
+**Same results.** Both VMs ran the same 900 steps, with moving, shooting, kills and bites. Player health, kills, the closest zombie, the crowd map, positions and rotations are identical bit for bit, for 1, 255, 256, 257 and 3,000 zombies. A second script, with uneven branches, early returns and values that each object reads from the one before, is also identical. A script using `randf()` is refused with its line, and keeps running normally.
+
+**Speed.** Median time of the whole frame, drawing included:
+
+| Zombies | Normal scripts | Batch VM | C by hand | Batch VM: script + recorded calls | C loop |
+|---:|---:|---:|---:|---:|---:|
+| 1,000 | 2.8 ms | 1.9 ms | 2.0 ms | 0.05 ms | 0.03 ms |
+| 5,000 | 21.1 ms | 1.9 ms | 2.0 ms | 0.24 ms | 0.06 ms |
+| 10,000 | 32.9 ms | 1.9 ms | 1.9 ms | 0.49 ms | 0.10 ms |
+| 20,000 | 85.7 ms | 2.3 ms | 2.1 ms | 0.99 ms | 0.25 ms |
+| 50,000 | not measured | 6.6 ms | 2.7 ms | 2.88 ms | 1.02 ms |
+
+- **Up to 10,000 zombies the frame is as fast as with the hand-written C.** The batch VM itself is 2 to 5 times slower than C, which does not show in the frame until about 20,000. Filling the buffer for the renderer costs another 0.12 ms at 5,000 and 2.7 ms at 50,000.
+- With 2,157 zombies biting a player who stands still, the frame stays at 1.9 ms, against 15.6 ms with normal scripts. These bites run in the normal VM, because `take_damage` emits a signal, and take 0.5 ms.
+- **The script with uneven branches gains 4.8 times** for 5,000 objects (5.48 to 1.15 ms), just under the target of M1. Its branches are not the problem: they take 0.14 ms. The rest is one shared function in which every object needs the result of the one before, so the VM must go one object at a time.
+
+**What it teaches**
+
+- **Recorded calls must be compiled too.** `horde.moved()` is called by every zombie. The caller being fast is not enough.
+- **"The closest one" needs no new rule.** The compiler finds the instructions that depend on the object before, and runs only those one object at a time. `counts[cell] += 1` and "keep the smallest" are recognised as single instructions, so the zombie game has none left.
+- **Calls to different functions are grouped.** All `moved()` calls run before all `take_damage()` calls. The compiler keeps the original order when it sees two calls using the same variable. It cannot see that for a call left to the normal VM, unless both change the same object.
+- **References are the weak point.** Another script can only use a zombie as a normal object. The test copies the values of each zombie that was ever handed out, in both directions, on every step. That is cheap for 20 and not for 5,000. Native objects need references that read the columns directly.
+- **One shader value per node does not carry over to a batch.** The health bar needed a second shader, chosen by hand. The engine must do this itself.
+
+**Limits.** One PC, one run of each, in an editor build. The normal version varied from 12 to 21 ms at 5,000 between runs. No workers. Supported: numbers, vectors, `if`, early returns, script functions, packed arrays and a few maths functions. Not supported yet: loops, strings, creating or removing objects during play, references that differ per object, and scripts that extend a script. Objects are ordinary nodes that hand their work over, so they still cost their memory and loading time.
+
+### 2.8 What follows
 
 - **Layout and batch execution come first, parallelism second.** Even one core gains a lot, which matters on Quest.
 - Handing results to the engine then becomes the bottleneck: about 0.12 µs per separate render instance, on one thread.
@@ -263,7 +293,7 @@ add            position[0..1023] = position, tmp1
 
 Each line is a small typed loop written once in the engine and compiled with it.
 
-**What can be reused.** The tokenizer, parser, analyzer, and the walk through the syntax tree. `GDScriptCodeGenerator` is already an abstract interface with one implementation, for today's bytecode. The batch VM would add a second one.
+**What can be reused.** The tokenizer, parser, analyzer, and the walk through the syntax tree. The first version (2.7) walks the analyzed syntax tree itself instead of adding a second `GDScriptCodeGenerator`, because it must copy called functions into the caller and know which object each value belongs to.
 
 **What must be new.** The execution part. Today's instructions work on `Variant` values, which carry a type and are reached through one object's pointers. For example, reading a built-in property goes through a lookup by name in `ClassDB` (`gdscript_vm.cpp:1299`). Batch instructions need plain typed columns. So this is a second VM beside the current one, sharing its front end, not a small change to it.
 
@@ -599,7 +629,7 @@ The sizes are estimates from reading the code.
 | # | Content | Done when |
 |---|---|---|
 | **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. It also lists which engine functions the projects call and how often, and how many objects share each script. DeepDesktop has a first rough scan (2.5). The zombie game (2.6) is the second subject. **If most code of that game is in the "neither" group, the design changes before anything is built** |
-| **M1** | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
+| **M1**, started (2.7) | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
 | **M2** | Tables, rules 1 to 5, ordering, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
 | **M3** | Scene file, editor, conversion, hosted nodes including `HTMLView` | An existing scene with a HUD, sounds and an animated character is converted, plays the same, and can be edited, saved and exported |
@@ -617,7 +647,7 @@ M0 and M1 are small enough to stop after, if the results disappoint.
 | Risk | Response |
 |---|---|
 | **The batch VM must match today's VM exactly**, including number conversion and errors | Start with a small typed subset. Everything else falls back to today's VM. Compare both automatically |
-| **Branching scripts gain little** | Tested in M1, before anything depends on it |
+| **Branching scripts gain little** | Measured in 2.7: uneven branches are cheap. Functions where each object needs the one before are what costs |
 | **Real scripts mostly need the main thread**, because they call nodes all the time | M0 measures it first. Collected calls (rule 3) cover the usual case, which is setting something without reading a result |
 | **The rules surprise people**: a value changed on another object is not visible at once | Reading it back is detected and handled by rule 5. Check mode finds the rest |
 | **Speed is hard to predict**, because one line can move a function to the main thread | The mark and reason are shown while typing |
@@ -638,7 +668,7 @@ A faster VM alone would help normal scenes, but the test in 2.4 shows it needs p
 
 1. **The five rules.** Are they enough to feel like normal scripting, and is there a common gameplay pattern where they give a wrong result that rule 5 does not catch?
 2. **Script by script instead of tree order (section 4).** Right default, or should the engine detect scripts that depend on the order?
-3. **Batch VM or C (5.2).** Is a batch VM the right first step, and how badly will uneven branches and loops in real gameplay code hurt it?
+3. **Batch VM or C (5.2).** The first batch VM is 2 to 5 times slower than C, but the frame is equal up to 10,000 zombies (2.7). Is that enough to stay with it? Loops are still untested.
 4. **Native code (5.4).** Is it right that a CGD `native` function may overlap with other scripts, while GDExtension and C# must run alone?
 5. **Hand-over to the renderer (8.4).** Is keeping the renderer on one thread right, or will the instance update have to become parallel?
 6. **Transforms (5.5).** Is computing global values between scripts right, or should scripts see the value from the start of the step unless they ask for a new one?

@@ -2,16 +2,17 @@
 
 A small game to judge the [ECS scene plan](../ECS_SCENES_PLAN.md). Reach the green light. The closest zombie loses health all the time, and every zombie has an HTML health bar.
 
-**ECS scenes do not exist yet.** The game holds the same zombies twice:
+**ECS scenes do not exist yet.** The game has three versions of the same zombies:
 
 | Version | File | What it is |
 |---|---|---|
 | Normal scripts | `zombie.cgd` | One node and one ordinary script per zombie, plus a node for the bar |
-| Packed data | `packed_zombies.cgd` | The same rules written by hand in C over packed values, on one core. It stands in for what an ECS scene would prepare by itself |
+| Batch VM | `zombie.cgd`, the same file | `ECSScriptBatch` runs that script for all zombies at once and draws them together. A first test of how an ECS scene would run scripts |
+| Hand-written C | `packed_zombies.cgd` | The same rules written by hand in C over packed values, on one core. It shows how fast the batch VM could become |
 
 Keys: WASD or arrows to run, TAB to switch version during play, + and - for the number of zombies, R to restart.
 
-The native part needs a C compiler that CGD can find.
+The batch VM needs an engine built with `modules/ecs`. The native part needs a C compiler that CGD can find.
 
 ## Health bars
 
@@ -20,9 +21,13 @@ The native part needs a C compiler that CGD can find.
 ## Checks
 
 ```
+godot --path . --script check.gd -- report
+godot --path . --script check.gd -- exact
+godot --path . --script check.gd -- language
 godot --path . --script check.gd -- compare
 godot --path . --script check.gd -- measure
+godot --path . --script check.gd -- crowd
 godot --path . --script check.gd -- bot
 ```
 
-`compare` runs both versions from the same start. `measure` turns vertical sync off. `bot` lets two simple players try to escape.
+`report` tells how `zombie.cgd` was compiled. `exact` runs it in the normal VM and in the batch VM and compares every bit. `language` does the same for the scripts in `vm_tests`. `compare` compares with the C version, which rounds differently. `crowd` measures a player who is being bitten. `measure` turns vertical sync off. `bot` lets two simple players try to escape.

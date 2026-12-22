@@ -1,6 +1,6 @@
 extends SceneTree
 # Test run without a keyboard: compares the versions, measures them, and saves pictures.
-#   godot --path . --script check.gd -- [report] [exact] [compare] [measure] [shots] [bot]
+#   godot --path . --script check.gd -- [report] [exact] [language] [crowd] [compare] [measure] [shots] [bot]
 const NAMES := ["scripts  ", "batch VM ", "C by hand"]
 const NORMAL := 0
 const BATCH := 1
@@ -23,7 +23,9 @@ func run() -> void:
 	await wait(5)
 	if "report" in a: report()
 	if "exact" in a: exact()
+	if "language" in a: language()
 	if "compare" in a: compare()
+	if "crowd" in a: await crowd()
 	if "shots" in a: await shots()
 	if "measure" in a: await measure()
 	if "bot" in a: await bot()
@@ -34,8 +36,11 @@ func use(version: int, state: PackedFloat32Array) -> void:
 	game._show_zombies(state)
 
 func report() -> void:
-	use(BATCH, game._new_state(5000))
-	print(game.batch.get_report())
+	for merge in [true, false]:
+		game.batch.merge_smallest = merge
+		use(BATCH, game._new_state(5000))
+		print("merge %s\n%s" % [merge, game.batch.get_report()])
+	game.batch.merge_smallest = true
 
 # Runs zombie.cgd with the normal VM and with the batch VM, from the same start and
 # with the shooting, the kills and the bites. Every value must be the same bit for bit.
@@ -45,24 +50,28 @@ func exact() -> void:
 		for n in [1, 255, 256, 257, 3000]:
 			var first := play(NORMAL, n)
 			var second := play(BATCH, n)
-			var at := -1
-			for i in first.size():
-				if first[i] != second[i]:
-					at = i
-					break
+			var at := first_difference(first, second)
 			print("%d zombies, merge %s: %s (%d kills, %d bites run by the normal VM)" % [n, merge, "IDENTICAL after 900 steps" if at < 0 else "DIFFERENT from step %d: %s / %s" % [at + 1, first[at].slice(0, 5), second[at].slice(0, 5)], second[-1][1], bites])
 	game.batch.merge_smallest = true
+	# This comparison must fail: one zombie starts 0.0001 m further.
+	print("control: %s" % ("a small change is found from step %d" % (first_difference(play(NORMAL, 300), play(BATCH, 300, 0.0001)) + 1)))
+
+func first_difference(a: Array, b: Array) -> int:
+	for i in a.size():
+		if a[i] != b[i]: return i
+	return -1
 
 var bites := 0
 
 # One entry for each step: the player's health, kills, the closest zombie and all positions.
-func play(version: int, n: int) -> Array:
+func play(version: int, n: int, shift := 0.0) -> Array:
 	seed(11)
 	game.set_process(false); game.player.set_process(false); game.horde.set_process(false)
 	game.horde.kills = 0; bites = 0
 	game.player.health = 100.0; game.player.position = Vector3(3, 0, 5)
 	var state := PackedFloat32Array()
 	for i in n: state.append_array([randf_range(-40, 40), randf_range(-40, 40), randf_range(2.5, 5.5), randf_range(5, 100)])
+	state[4 * (n / 2)] += shift
 	use(version, state)
 	game.batch.set_process(false)
 	var result := []
@@ -123,7 +132,7 @@ func measure() -> void:
 			if n > 20000 and version == NORMAL: continue
 			seed(7); game.count = n; game.version = version; game.restart(); game.player.speed = 9.0
 			var frames := []; var loops := []; var parts := {}
-			var end := Time.get_ticks_msec() + 5000; var from := Time.get_ticks_msec() + 2000
+			var end := Time.get_ticks_msec() + 4000; var from := Time.get_ticks_msec() + 1500
 			while Time.get_ticks_msec() < end:
 				game.player.health = 100.0
 				var angle := Time.get_ticks_msec() * 0.0007
@@ -147,7 +156,7 @@ func shots() -> void:
 	for version in 3:
 		seed(7); game.count = 5000; game.version = version; game.restart()
 		game.player.position = Vector3(0, 0, 0); game.player.speed = 9.0
-		var end := Time.get_ticks_msec() + 9000
+		var end := Time.get_ticks_msec() + 5000
 		while Time.get_ticks_msec() < end:
 			game.player.health = 80.0
 			var angle := Time.get_ticks_msec() * 0.0012
@@ -176,3 +185,62 @@ func bot() -> void:
 				game.player.test_move = go; await process_frame
 			if game.player.is_alive(): won += 1; left.append(int(game.player.health))
 		print("bot, %s: escaped %d of 4, health left %s" % ["careful" if careful else "straight", won, left])
+
+# The same comparison for a script with uneven branches, and a script that must be refused.
+func language() -> void:
+	for n in [1, 5000]:
+		var first := play_test(false, n, true)
+		for merge in [true, false]:
+			var at := first_difference(first, play_test(true, n, merge))
+			print("test script, %d objects, merge %s: %s" % [n, merge, "IDENTICAL after 500 steps" if at < 0 else "DIFFERENT from step %d" % (at + 1)])
+	var batch := ECSScriptBatch.new(); root.add_child(batch)
+	var node := Node3D.new(); node.set_script(load("res://vm_tests/unsupported.cgd")); root.add_child(node)
+	print("unsupported script: accepted %s, still running normally %s, reason: %s" % [batch.take_over([node]), node.is_processing(), batch.get_failure()])
+	node.free(); batch.free()
+
+func play_test(batched: bool, n: int, merge: bool) -> Array:
+	seed(5)
+	var holder := Node3D.new(); root.add_child(holder)
+	var shared: Node3D = load("res://vm_tests/shared.cgd").new(); root.add_child(shared); shared.position = Vector3(1, 2, 3)
+	var health: Node3D = load("res://vm_tests/health.cgd").new(); root.add_child(health)
+	for i in n:
+		var object: Node3D = load("res://vm_tests/object.cgd").new()
+		object.kind = i % 3; object.energy = randf(); object.shared = shared; object.health = health; object.awake = i % 7 != 0
+		object.position = Vector3(randf(), randf(), randf()); holder.add_child(object); object.set_process(false)
+	var batch := ECSScriptBatch.new(); root.add_child(batch); batch.merge_smallest = merge
+	if batched:
+		if not batch.take_over(holder.get_children()): print("refused: ", batch.get_failure())
+		batch.set_process(false)
+		if n > 1: print(batch.get_report().strip_edges())
+	var result := []
+	var objects := holder.get_children(); var times := []
+	for step in 500:
+		var start := Time.get_ticks_usec()
+		if batched: batch.step(0.016)
+		else:
+			for object in objects: object._process(0.016)
+		times.append((Time.get_ticks_usec() - start) / 1000.0)
+		batch.sync_to_nodes()
+		var entry := [shared.total, shared.largest, shared.largest_owner.get_index() if shared.largest_owner else -1, shared.sum_of_positions, shared.running, health.health, hash(shared.counts), hash(shared.values), hash(shared.points)]
+		var own := []
+		for object in holder.get_children(): own.append([object.steps, object.awake, object.energy, object.drift, object.position, object.rotation])
+		entry.append(hash(own)); result.append(entry)
+	if n > 1: print("test script, %d objects, %s: %.3f ms per step, %s" % [n, "batch VM" if batched else "normal VM", median(times), batch.get_timings()])
+	batch.free(); holder.free(); shared.free(); health.free()
+	return result
+
+# A player who stands still until the crowd arrives: every bite runs in the normal VM.
+func crowd() -> void:
+	resume()
+	for version in [NORMAL, BATCH]:
+		seed(7); game.count = 5000; game.version = version; game.restart()
+		game.player.position = Vector3.ZERO; game.player.speed = 0.0
+		Engine.time_scale = 8.0; await create_timer(40.0).timeout; Engine.time_scale = 1.0
+		var frames := []; var calls := []; var amount := []
+		for i in 400:
+			game.player.health = 100.0
+			var t := Time.get_ticks_usec(); await process_frame
+			frames.append((Time.get_ticks_usec() - t) / 1000.0)
+			calls.append(game.batch.get_timings().calls); amount.append(game.batch.get_timings().vm_calls)
+		print("crowd of 5000, %s: frame %.2f ms%s" % [NAMES[version], median(frames), ", %d bites in %.3f ms" % [median(amount), median(calls)] if version == BATCH else ""])
+	game.player.speed = 9.0

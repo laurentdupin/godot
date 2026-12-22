@@ -1,0 +1,44 @@
+extends Node3D;
+class_name VMTestObject;
+
+// Uses the parts of the batch VM that zombie.cgd does not: uneven branches,
+// early returns, whole numbers, calls that must keep their order.
+
+int kind = 0;
+int steps = 0;
+bool awake = true;
+float energy = 0.5;
+Vector2 drift = Vector2(0.1, -0.2);
+VMTestShared shared;
+VMTestHealth health;
+
+void _process(float delta) {
+    steps += 1;
+    if (!awake && energy < 0.9) {
+        energy += delta;
+        return;
+    }
+    float value = shared.scaled(energy, kind);
+    int slot = clampi(int(absf(value) * 3.0) + kind * 4, 0, 14);
+    if (kind == 0 || (value > 1.0 && steps > 3)) {
+        position.x += value * delta;
+        drift = Vector2(drift.y, -drift.x) * 1.01;
+    } else if (kind == 1) {
+        position -= Vector3(drift.x, value, drift.y) * delta;
+        if (position.y < -2.0) {
+            position.y = 0.5;
+            awake = !awake;
+            health.heal(0.5);
+        }
+    } else {
+        rotation = Vector3(sin(value), cos(value), 0.0) * float(steps);
+        energy = maxf(energy - delta * 0.3, 0.05);
+        awake = position != Vector3.ZERO && steps < 400;
+        health.hurt(energy);
+        if (energy <= 0.05) {
+            return;
+        }
+    }
+    energy = clampf(energy + (position.distance_to(shared.position) - drift.length_squared()) * delta * 0.1, 0.0, 1.0);
+    shared.report(self, value + energy, slot);
+}
