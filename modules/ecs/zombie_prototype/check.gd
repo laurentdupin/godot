@@ -271,6 +271,9 @@ func semantics() -> void:
 	case("an object is removed between steps", "player", "player", ["health", "hits"], ["steps", "position"], func(_o, s, _i): s.limit = -1, 6, func(h, step): if step == 2: h.get_child(1).free())
 	case("a value changed from outside", "player", "player", ["health", "hits"], ["steps"], func(_o, s, _i): s.limit = -1, 6, func(h, step): if step == 3: h.get_child(0).shared.shielded = true)
 	case("each follows the one before", "chain", "none", [], ["position"], func(o, s, i): o.leader = s if i == 0 else o.get_parent().get_child(i - 1), 3)
+	sizes = [1]
+	case("its own child", "part", "none", [], ["seen", "position"], func(o, _s, _i): o.part = Node3D.new(); o.add_child(o.part), 3)
+	sizes = [3, 300]
 	# In a real scene, where Godot decides the order.
 	for place in 4:
 		for removed in [false, true]:
@@ -285,9 +288,10 @@ func result(title: String, a: Array, b: Array) -> void:
 	if str(a[0]) != str(b[0]): print("   normal %s\n   batch  %s" % [a[0], b[0]])
 
 var other: Node
+var sizes := [3, 300]
 
 func case(title: String, object: String, shared: String, shared_values: Array, values: Array, prepare := Callable(), steps := 1, between := Callable()) -> void:
-	for n in [3, 300]:
+	for n in sizes:
 		for merge in [true, false]:
 			var a := play_case(false, n, merge, object, shared, shared_values, values, prepare, steps, between)
 			var b := play_case(true, n, merge, object, shared, shared_values, values, prepare, steps, between)

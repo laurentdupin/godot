@@ -382,9 +382,12 @@ ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const Str
 			_fail(p_node, vformat("'%s' is null.", p_name));
 			return Value();
 		}
-		if (members.has(first)) {
-			_fail(p_node, vformat("'%s' is one of the objects in the batch, which is not supported yet.", p_name));
-			return Value();
+		// What is below an object moves with it.
+		for (Node *node = Object::cast_to<Node>(first); node; node = node->get_parent()) {
+			if (members.has(node)) {
+				_fail(p_node, vformat("'%s' is one of the objects in the batch or below one, which is not supported yet.", p_name));
+				return Value();
+			}
 		}
 		if (p_base.kind == Value::SELF) {
 			for (Object *other : *objects) {
@@ -402,11 +405,14 @@ ECSBatchCompiler::Value ECSBatchCompiler::_member(const Value &p_base, const Str
 				return Value();
 			}
 		}
-		ECSReference reference;
-		reference.holder = object->get_instance_id();
-		reference.member = member;
-		reference.value = first->get_instance_id();
-		batch->references.push_back(reference);
+		if (p_base.kind != Value::SELF) {
+			// Those of the objects themselves are in `self_references`.
+			ECSReference reference;
+			reference.holder = object->get_instance_id();
+			reference.member = member;
+			reference.value = first->get_instance_id();
+			batch->references.push_back(reference);
+		}
 		Value result;
 		result.kind = Value::SHARED;
 		result.object = first;

@@ -1,0 +1,9 @@
+extends Node3D;
+class_name CaseObjectPart;
+CaseSharedNone shared;
+Node3D part;
+float seen = 0.0;
+void _process(float _delta) {
+    position.x += 1.0;
+    seen += part.global_position.x;
+}

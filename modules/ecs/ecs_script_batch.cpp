@@ -278,7 +278,7 @@ bool ECSScriptBatch::take_over(const TypedArray<Node> &p_nodes) {
 		_arm(i);
 	}
 	for (const Follower &follower : followers) {
-		follower.node->set_external_values(this, follower.row, true);
+		follower.node->set_external_values(&values, follower.row, true);
 	}
 	for (Drawing &drawing : drawings) {
 		for (GeometryInstance3D *node : drawing.nodes) {
@@ -432,7 +432,7 @@ void ECSScriptBatch::release() {
 
 void ECSScriptBatch::_let_go() {
 	for (uint32_t i = 0; i < objects.size(); i++) {
-		hand_over(i);
+		_hand_over(i);
 	}
 	for (const Follower &follower : followers) {
 		follower.node->set_external_values(nullptr, -1);
@@ -498,16 +498,16 @@ void ECSScriptBatch::_pull(int p_row) {
 	}
 }
 
-// From now on, any use of the object first calls `hand_over()`.
+// From now on, any use of the object first calls `_hand_over()`.
 void ECSScriptBatch::_arm(int p_row) {
 	Node3D *node = static_cast<Node3D *>(objects[p_row]);
-	node->set_external_values(this, p_row);
+	node->set_external_values(&values, p_row);
 	ExternalRow &members = static_cast<GDScriptInstance *>(node->get_script_instance())->get_external_row();
-	members.owner = this;
+	members.owner = &values;
 	members.row = p_row;
 }
 
-void ECSScriptBatch::hand_over(int p_row) {
+void ECSScriptBatch::_hand_over(int p_row) {
 	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "A node in an ECSScriptBatch can only be used on the main thread.");
 	if (is_handed_over[p_row]) {
 		return;
@@ -522,7 +522,7 @@ void ECSScriptBatch::hand_over(int p_row) {
 	bool same_script = instance && !instance->is_placeholder() && instance->get_language() == GDScriptLanguage::get_singleton();
 	if (same_script) {
 		ExternalRow &members = static_cast<GDScriptInstance *>(instance)->get_external_row();
-		same_script = members.owner == this;
+		same_script = members.owner == &values;
 		members = ExternalRow();
 	}
 	for (const ECSBatchVariable &variable : code.variables) {
@@ -540,8 +540,8 @@ void ECSScriptBatch::hand_over(int p_row) {
 	}
 }
 
-void ECSScriptBatch::stop() {
-	_stop_with("Something changed that the batch cannot follow, such as the place of a child or the script itself.");
+void ECSScriptBatch::Values::stop() {
+	batch->_stop_with("Something changed that the batch cannot follow, such as the place of a child or the script itself.");
 }
 
 // Before a step. Returns why that is not possible.
@@ -603,7 +603,7 @@ void ECSScriptBatch::_redo(double p_delta) {
 		}
 	}
 	for (uint32_t i = 0; i < objects.size(); i++) {
-		hand_over(i);
+		_hand_over(i);
 	}
 	redone_steps++;
 	redone_in_a_row++;
@@ -645,7 +645,12 @@ void ECSScriptBatch::step(double p_delta) {
 	}
 	lap(usec_objects);
 
-	if (!error.is_empty() || !code.program.begin_step(p_delta, error)) {
+	const bool ready = error.is_empty() && code.program.begin_step(p_delta, error);
+	if (ready && !handed_over.is_empty()) {
+		// The step would change values in the columns that are no longer in use.
+		error = "Preparing the step used one of the objects.";
+	}
+	if (!error.is_empty()) {
 		_stop_with(error);
 		_run_pending(p_delta);
 		return;

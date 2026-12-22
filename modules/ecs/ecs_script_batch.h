@@ -46,8 +46,17 @@ class MeshInstance3D;
 // The columns hold the only current values. The first time that anything else
 // uses an object, that object gets its values back, until the next step.
 // See modules/ecs/ECS_SCENES_PLAN.md.
-class ECSScriptBatch : public Node3D, private ExternalValues {
+class ECSScriptBatch : public Node3D {
 	GDCLASS(ECSScriptBatch, Node3D);
+
+	// Not a second base class: MSVC then makes method pointers with undefined
+	// bytes in them, and comparing Callables no longer works.
+	struct Values : public ExternalValues {
+		ECSScriptBatch *batch = nullptr;
+		virtual void hand_over(int p_row) override { batch->_hand_over(p_row); }
+		virtual void stop() override;
+	};
+	Values values;
 
 	struct Drawing {
 		RID instance;
@@ -119,8 +128,7 @@ class ECSScriptBatch : public Node3D, private ExternalValues {
 	String _take_back();
 	void _draw_all();
 	void _before_frame();
-	virtual void hand_over(int p_row) override;
-	virtual void stop() override;
+	void _hand_over(int p_row);
 
 protected:
 	static void _bind_methods();
@@ -141,5 +149,6 @@ public:
 	void set_merge_smallest(bool p_enabled) { merge = p_enabled; }
 	bool is_merge_smallest() const { return merge; }
 
+	ECSScriptBatch() { values.batch = this; }
 	~ECSScriptBatch();
 };
