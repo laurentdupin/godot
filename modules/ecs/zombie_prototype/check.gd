@@ -613,6 +613,8 @@ func members() -> void:
 	print("members: %d failed. %d of %d turns of objects ran in a batch" % [failed, in_batches, of])
 	for removed in [false, true]:
 		result("queue_free with the real frame loop, removal %s" % removed, await members_in_frames(false, removed), await members_in_frames(true, removed))
+	for what in ["a scene in a scene", "freed in a frame", "switched in a frame", "freed before", "tree paused", "inner scene removed"]:
+		result(what, await whole_scene(false, what), await whole_scene(true, what))
 
 func new_member(shared: Node, number: int, health: float) -> Node3D:
 	var o = load("res://vm_tests/cases/object_member.cgd").new(); o.shared = shared; o.number = number; o.health = health; o.mesh = shapes[number % 2]
@@ -672,6 +674,39 @@ func play_members(batched: bool, value: int, amount: int, merge: bool) -> Array:
 				if o.is_queued_for_deletion(): o.free()
 	scene.free(); shared.free()
 	return [log, in_batches, of, done]
+
+# Something happens to the whole scene, from a node that runs in the middle of the frame.
+class Actor extends Node:
+	var action: Callable
+	func _process(_delta): action.call()
+
+func whole_scene(batched: bool, what: String) -> Array:
+	var shared = load("res://vm_tests/cases/shared_loop.cgd").new(); root.add_child(shared); shared.setup()
+	var outer := new_scene(batched, true, 4); var inner := ECSScene.new(); inner.minimum_batch_size = 4; inner.batching = batched
+	outer.add_child(inner)
+	for i in 40: [outer, inner][i / 20].add_child(new_member(shared, i, 1000.0))
+	var second := new_scene(batched, true, 4)
+	for i in 20: second.add_child(new_member(shared, 100 + i, 1000.0))
+	var frames := [0]; var actor := Actor.new(); var all := []; var note := ""
+	actor.action = func():
+		frames[0] += 1
+		if frames[0] != 5: return
+		match what:
+			"freed in a frame": second.free()
+			"switched in a frame": second.batching = not second.batching
+			"freed before": outer.free()
+			"tree paused": outer.process_mode = Node.PROCESS_MODE_DISABLED
+			"inner scene removed": outer.remove_child(inner); second.add_child(inner)
+	root.add_child(actor); root.move_child(actor, second.get_index())
+	for frame in 12:
+		await process_frame
+		all.append([shared.sum, shared.total])
+		if frame == 3: note = note_of(outer) + note_of(inner) + note_of(second)
+	for scene in [outer, second]:
+		if is_instance_valid(scene): all.append(scene.find_children("*", "MeshInstance3D", true, false).map(func(o): return [o.number, o.steps]))
+	for node in [outer, second, actor, shared]:
+		if is_instance_valid(node): node.free()
+	return [all, note]
 
 func members_in_frames(batched: bool, removed: bool) -> Array:
 	var scene := new_scene(batched, true, 4); var shared = load("res://vm_tests/cases/shared_loop.cgd").new(); root.add_child(shared); shared.setup()
