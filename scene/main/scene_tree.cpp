@@ -1242,6 +1242,21 @@ const Vector<Node *> &SceneTree::get_process_nodes() {
 	return default_process_group.nodes;
 }
 
+// The batch says that all of these nodes have run. In debug builds this is checked
+// for each one. Nothing is lost when it is wrong: then each node has its own turn,
+// and those of the batch know that they already ran.
+bool SceneTree::_can_skip(Node *const *p_nodes, uint32_t p_count, const NodeProcessBatch *p_batch) const {
+#ifdef DEBUG_ENABLED
+	for (uint32_t i = 0; i < p_count; i++) {
+		const Node *node = p_nodes[i];
+		ERR_FAIL_COND_V_MSG(nodes_removed_on_group_call.has(const_cast<Node *>(node)), false, "A batch ran over a node that was removed.");
+		ERR_FAIL_COND_V_MSG(node->get_process_batch() != p_batch, false, vformat("A batch ran over '%s', which is not one of its nodes.", node->get_name()));
+		ERR_FAIL_COND_V_MSG(!node->is_inside_tree() || node->data.process_thread_group_owner || !node->is_processing() || node->is_processing_internal() || !node->can_process(), false, vformat("A batch ran '%s', which had no turn or another one.", node->get_name()));
+	}
+#endif
+	return true;
+}
+
 void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 	// When reading this function, keep in mind that this code must work in a way where
 	// if any node is removed, this needs to continue working.
@@ -1305,7 +1320,7 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 				Node *last = nullptr;
 				if (likely(!batch) || !batch->process_node(n, process_last_pass, count, last)) {
 					n->notification(Node::NOTIFICATION_PROCESS);
-				} else if (count > 1 && i + count <= node_count && nodes_ptr[i + count - 1] == last) {
+				} else if (count > 1 && i + count <= node_count && nodes_ptr[i + count - 1] == last && _can_skip(nodes_ptr + i, count, batch)) {
 					i += count - 1;
 				}
 			}

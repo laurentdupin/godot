@@ -48,6 +48,7 @@ class InputEvent;
 class Material;
 class MultiplayerAPI;
 class Node;
+class NodeProcessBatch;
 class PackedScene;
 class Tween;
 class Viewport;
@@ -365,6 +366,7 @@ public:
 	const Vector<Node *> &get_process_nodes(); // The main group, in the order of `_process()`.
 	void _process_node_changed(Node *p_node);
 	void _sort_process_nodes(ProcessGroup &r_group);
+	bool _can_skip(Node *const *p_nodes, uint32_t p_count, const NodeProcessBatch *p_batch) const;
 	void _child_moved() { child_order_version++; }
 	uint64_t get_process_nodes_version() const { return process_nodes_version; }
 
