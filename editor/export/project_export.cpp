@@ -1918,21 +1918,13 @@ ProjectExportDialog::ProjectExportDialog() {
 	build_status->set_custom_minimum_size(Size2(240 * EDSCALE, 0)); // Wrapped text needs a width, or it makes the window very tall.
 	build_status->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	preset_vb->add_child(build_status);
-	HBoxContainer *build_hb = memnew(HBoxContainer);
-	preset_vb->add_child(build_hb);
 	build_mode = memnew(OptionButton);
 	build_mode->set_accessibility_name(TTRC("Build Mode"));
 	build_mode->add_item(TTRC("Debug"));
 	build_mode->add_item(TTRC("Release"));
 	build_mode->select(EditorSettings::get_singleton()->get_project_metadata("export_options", "build_debug", true) ? 0 : 1);
 	build_mode->connect(SceneStringName(item_selected), callable_mp(this, &ProjectExportDialog::_build_mode_selected));
-	build_hb->add_child(build_mode);
-	build_button = memnew(Button);
-	build_button->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	build_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	build_button->set_tooltip_text(TTRC("Export the project for every checked platform. Asks where to save it first."));
-	build_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_choose_export_location));
-	build_hb->add_child(build_button);
+	preset_vb->add_child(build_mode);
 	duplicate_preset = memnew(Button);
 	duplicate_preset->set_tooltip_text(TTRC("Duplicate"));
 	duplicate_preset->set_flat(true);
@@ -2381,6 +2373,11 @@ ProjectExportDialog::ProjectExportDialog() {
 	set_ok_button_text(TTRC("Export PCK/ZIP..."));
 	get_ok_button()->set_tooltip_text(TTRC("Export the project resources as a PCK or ZIP package. This is not a playable build, only the project data without a Godot executable."));
 	get_ok_button()->set_disabled(true);
+
+	build_button = add_button(TTR("Export..."), !DisplayServer::get_singleton()->get_swap_cancel_ok(), "export");
+	build_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	build_button->set_tooltip_text(TTRC("Export the project for every checked platform. Asks where to save it first."));
+	build_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_choose_export_location));
 
 	export_pck_zip = memnew(EditorFileDialog);
 	export_pck_zip->add_filter("*.zip", TTRC("ZIP File"));
