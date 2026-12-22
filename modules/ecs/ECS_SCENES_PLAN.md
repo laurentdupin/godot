@@ -1,8 +1,8 @@
-# ECS scenes in Godot: draft plan (revision 7)
+# ECS scenes in Godot: draft plan (revision 8)
 
 Status: draft for review. Nothing is implemented. Written 2026-12-22 against engine commit `258e83e743` and the prototype in `flxc/c-prototype` (commit `753f044`).
 
-Revision 7 adds how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
+Revision 8 adds the labels for engine functions, and how much of the engine must change (5.6, 8.4). Revision 7 added how engine functions and transforms are represented (5.5). Revision 6 added the rules for native code (5.4). Revision 5 ran scripts on an adapted script VM instead of translating them to C (5.2). Revision 4 removed the state machine and schedule: Godot's own steps already provide the order. Revision 3 replaced the design of revisions 1 and 2. Those asked the author to declare components, systems and bindings, and placed an ECS world inside a normal scene. The owner rejected that as convoluted. The author now writes ordinary scripts, and an ECS scene replaces a normal scene.
 
 Audience: the project owner, and Astra as reviewer. No other document is needed. Section 14 lists the questions where a second opinion matters most.
 
@@ -260,7 +260,7 @@ How much else must stop meanwhile depends on what the native code can reach:
 |---|---|---|
 | `native` function in a CGD script | Only the values passed to it: numbers, strings, read-only views of arrays. It receives no nodes and no scene data | Main thread. Other scripts may keep running on the workers |
 | GDExtension, C# and add-ons | Any object, through engine pointers, and it can call back into scripts | Main thread, **and alone**: nothing else runs until it returns |
-| Godot's own functions | Known, because the engine is ours | Each is marked safe, recorded for later, or main thread. Unmarked means main thread |
+| Godot's own functions | Known, because the engine is ours | Each has a label (5.6). Without a label: main thread, **and alone** |
 
 Calls run in the same order as today, one at a time.
 
@@ -334,11 +334,48 @@ A script line such as `rotate_y(0.1)` or `global_position` calls engine code. Th
 
 Today `look_at` sets the whole global transform (`node_3d.cpp:1250`), so it also writes back the same position with possible rounding. The new version would leave the position untouched.
 
-Native types have no `Node`, so their functions need a new version that works on columns in any case. The declaration is written with that version. In test builds, the columns a function does not declare are made inaccessible to it, so a wrong declaration fails a test instead of causing a rare race. **A function without a declaration runs on the main thread.** Thousands of functions therefore do not need to be declared before the first version works.
+Native types have no `Node`, so their functions need a new version that works on columns in any case. The declaration is written with that version. In test builds, the columns a function does not declare are made inaccessible to it, so a wrong declaration fails a test instead of causing a rare race. A function without a declaration is handled as in 5.6.
 
 **Values are simpler.** `Vector3`, `Basis` and `Transform3D` are copied in Godot scripts. `var t = transform; t.origin.x = 5` changes only the copy. `transform.origin.x = 5` is compiled as read, change, write back, so the write is visible to the script compiler. `Array` and `Dictionary` are shared by reference, and are treated as changed when passed to code that is not known.
 
 Hosted objects keep their real node and today's representation. Their transforms are read before the step, and changes are applied on the main thread.
+
+### 5.6 Labels: the complete list
+
+Everything a script can do must have one of these labels. The system depends on it.
+
+| Label | Meaning | Examples |
+|---|---|---|
+| **Pure** | Uses only its arguments | `Vector3` math, `sin`, `str` of a number |
+| **Columns** | Reads or changes the listed columns | `position`, `rotate_y` |
+| **Recorded** | Noted now, done later in scene order | `queue_free`, HUD text, changing a material, calling a method on another object |
+| **Main thread** | Known not to touch scene data | Some system calls |
+| **No label** | Unknown | Main thread, and nothing else runs until it returns |
+
+**A missing label costs speed, not correctness.** An unknown function is given the whole scene to itself. Work can therefore start with a short list and grow. But one unlabeled call in a script that runs every frame makes all other scripts wait, so the common functions must be labeled early.
+
+**A wrong label is the real danger.** It gives rare, random errors. Protection:
+
+- A *Columns* function receives only the columns it declared. In test builds the others cannot be accessed.
+- A new or changed engine function has no label until someone adds one. Merging a new Godot version therefore cannot silently create a wrong label for a new function. For functions whose code changed, a stored fingerprint of the source marks the label for review.
+- Check mode compares results with the ordinary VM.
+
+**Recorded calls are a step of their own.** Each script has two parts: the loop, then applying what it recorded. Each part has its own access list. Another script can overlap with the loop even if it must wait for the second part.
+
+**Signals** can call anything connected at run time, so `emit` is *Recorded*. The connected functions run on the main thread when the record is applied, unless all of them are scripts whose access is known.
+
+**How many functions**
+
+| Group | Functions |
+|---|---:|
+| All that scripts can see, without editor classes | about 15,600 |
+| First version: `Object`, `Node`, `Node3D` and `MeshInstance3D` with its parents | 310 |
+| Physics types of section 7, added later | 210 |
+| Functions of built-in values such as `Vector3` and `String` | about 890 |
+
+For built-in values, Godot already knows which functions change the value. The other 15,000 belong to resources, servers and node types that stay hosted. Common ones, such as `Input` and `set_shader_parameter`, get labels in the order real projects use them.
+
+`Node` already has a partial set of labels from Godot's own threading work: 841 checks stating that a function needs the main thread, its own thread group, or only reads. They are a starting point, but they cover few files and do not say which data is used.
 
 ---
 
@@ -465,6 +502,36 @@ Two limits come from HCSR and not from this design:
 - **Large documents.** One changed text rebuilds the draw data of the whole document (2.3). Separate views for a HUD and a menu reduce this now. Rebuilding only changed elements would solve it for all projects, as separate work in HCSR.
 - **Hundreds of labels above units.** One element per unit is too slow. A new node type could draw one HTML design many times with a few changing values. It would be used like any other node.
 
+### 8.4 How much of the engine must change
+
+The engine does assume one thread almost everywhere. The design does not try to remove that. **Scripts run in parallel only on columns. No parallel script ever calls into the renderer, the physics server or a node.** At fixed points, the engine passes the results on.
+
+```
+scripts (parallel, columns only) -> transforms (parallel) -> one hand-over -> renderer, unchanged inside
+```
+
+**Rendering** is less entangled with scripts than it looks:
+
+- `RenderingServer` is already a closed door. All calls belong to one thread, and calls from other threads go into a queue (`rendering_server_default.h:117`).
+- Culling already runs on Godot's workers (`renderer_scene_cull.cpp:3366`, `:3472`).
+- *Inside*, it is entangled. Moving one instance can touch lights, lightmaps, probes, particles, the list of changed objects and the spatial tree. Making that part parallel is not planned.
+
+| Area | Change | Size |
+|---|---|---|
+| Renderer: GPU code, shaders, materials, shadows | None planned | - |
+| Renderer: moved instances | One new call that takes many transforms. Bounds are computed in parallel, then the existing update runs on one thread | Small |
+| Renderer: batches of equal objects | New, uses the existing MultiMesh | Medium |
+| Lights, cameras, particles, probes, decals | None. Hosted nodes | - |
+| Physics | Read moved bodies in bulk, create bodies without a node | Medium |
+| `Node3D` and mesh types | New versions on columns: 310 functions | Large |
+| Scene tree: groups, signals, paths, `instantiate` | New version for objects without a node | Large |
+| Script VM | New batch execution (5.2) | Large |
+| HCSR | Collected calls, documents prepared on workers | Medium |
+
+The sizes are estimates from reading the code.
+
+**The price** is that the hand-over stays on one thread. For 20,000 separately moving objects the measured cost is 2.4 ms per frame in a simple scene, and lights and probes add to it. This, not the scripts, becomes the limit, and batches are the way around it. If batches cover too few real scenes, the instance update inside the renderer would have to be reworked, which is a much harder project. M2 must answer this.
+
 ---
 
 ## 9. Editor and debugging
@@ -486,7 +553,7 @@ Two limits come from HCSR and not from this design:
 
 | # | Content | Done when |
 |---|---|---|
-| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. **If most real code falls in the last group, the design changes before anything is built** |
+| **M0** | Benchmarks. A tool that runs the analysis on real projects, without generating code | It reports, for the owner's projects, how many script functions could be batch and parallel, batch on one thread, or neither, and why. It also lists which engine functions the projects call and how often, and how many objects share each script. **If most real code is in the "neither" group, the design changes before anything is built** |
 | **M1** | Batch VM for a typed subset, one thread, on tables in a test harness | Same results as today's VM on the existing CGD tests that use the supported subset. The section 3 script at least 20 times faster than on nodes. A second script with many uneven branches at least 5 times faster. **If the branching script misses its target, translating to C is reconsidered here** |
 | **M2** | Tables, rules 1 to 5, ordering, workers. Native `Node3D` and `MeshInstance3D` | 20,000 enemies in one scene, drawn correctly. Same result with 1 to 16 workers over 10,000 random scripts and scenes. Every defect in appendix A has a test |
 | | **Go or no-go** | At least 5 times faster than the same scene with nodes, *including drawing*, with unchanged scripts. A scene with 50 objects is not slower |
@@ -528,13 +595,14 @@ A faster VM alone would help normal scenes, but the test in 2.4 shows it needs p
 2. **Script by script instead of tree order (section 4).** Right default, or should the engine detect scripts that depend on the order?
 3. **Batch VM or C (5.2).** Is a batch VM the right first step, and how badly will uneven branches and loops in real gameplay code hurt it?
 4. **Native code (5.4).** Is it right that a CGD `native` function may overlap with other scripts, while GDExtension and C# must run alone?
-5. **Transforms (5.5).** Is computing global values between scripts right, or should scripts see the value from the start of the step unless they ask for a new one?
-6. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
-7. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
-8. **Native objects with no `Node`.** What should happen when an add-on asks for one?
-9. **Order inside a step (6.3).** Is `process_priority`, then position in the scene tree, enough when many scripts share data?
-10. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
-11. **Are the go or no-go targets strict enough?**
+5. **Hand-over to the renderer (8.4).** Is keeping the renderer on one thread right, or will the instance update have to become parallel?
+6. **Transforms (5.5).** Is computing global values between scripts right, or should scripts see the value from the start of the step unless they ask for a new one?
+7. **Rule 2 for objects with the same script.** Reading the value from the start of the step needs a copy of that column. Is there a better default?
+8. **Hosted nodes (section 7).** Is this a sound route to full compatibility, or will it hide most of the gain?
+9. **Native objects with no `Node`.** What should happen when an add-on asks for one?
+10. **Order inside a step (6.3).** Is `process_priority`, then position in the scene tree, enough when many scripts share data?
+11. **Whole functions.** A function is parallel or not as a whole. Is it worth splitting one so that only the problematic line runs on the main thread?
+12. **Are the go or no-go targets strict enough?**
 
 ## 15. Decision for the owner
 
