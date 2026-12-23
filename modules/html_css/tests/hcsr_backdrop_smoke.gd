@@ -69,7 +69,7 @@ func _validate_frame(target: HTMLRenderTarget, expected_size: Vector2i, phase: S
 		push_error("HCSR %s frame did not preserve the supported invert operation." % phase)
 		return false
 	var bounds: Rect2 = region.get("bounds", Rect2())
-	if not bounds.is_equal_approx(expected_bounds):
+	if not _covers(bounds, expected_bounds):
 		push_error("HCSR %s frame reported incorrect backdrop bounds: %s." % [phase, bounds])
 		return false
 	var texture := target.get_texture()
@@ -77,6 +77,10 @@ func _validate_frame(target: HTMLRenderTarget, expected_size: Vector2i, phase: S
 		push_error("HCSR %s frame did not recreate the expected %s output texture." % [phase, expected_size])
 		return false
 	return true
+
+# Reported bounds include the antialiasing margin of the drawn coverage.
+func _covers(bounds: Rect2, expected: Rect2) -> bool:
+	return bounds.encloses(expected) and expected.grow(2.01).encloses(bounds)
 
 func _wait_for_resized_frame(target: HTMLRenderTarget) -> bool:
 	for attempt in 120:
@@ -89,7 +93,7 @@ func _wait_for_resized_frame(target: HTMLRenderTarget) -> bool:
 		var texture_size := Vector2i(texture.get_width(), texture.get_height())
 		var bounds: Rect2 = regions[0].get("bounds", Rect2())
 		if texture_size == Vector2i(320, 180):
-			if not bounds.is_equal_approx(Rect2(40, 30, 160, 90)):
+			if not _covers(bounds, Rect2(40, 30, 160, 90)):
 				push_error("HCSR mixed the old texture with new packet metadata: %s." % bounds)
 				return false
 		elif texture_size == Vector2i(240, 140):

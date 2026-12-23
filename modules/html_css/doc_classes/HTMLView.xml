@@ -116,7 +116,7 @@
 			<param index="3" name="button" type="int" />
 			<param index="4" name="payload" type="Dictionary" />
 			<description>
-				Emitted for actionable element pointer phases. [param phase] is [code]down[/code], [code]up[/code], [code]cancel[/code], [code]leave[/code], or [code]capture_loss[/code]. The payload retains the pressed element metadata and document position, allowing hold interactions to cancel independently from click activation.
+				Emitted for actionable element pointer phases. [param phase] is [code]enter[/code], [code]move[/code], [code]leave[/code], [code]down[/code], [code]up[/code], [code]cancel[/code], or [code]capture_loss[/code]. A press that arrives without earlier motion, for example from touch, first reports [code]enter[/code]. Clicks are reported by [signal element_clicked] and [signal action_requested]. The payload retains the pressed element metadata and document position, allowing hold interactions to cancel independently from click activation.
 			</description>
 		</signal>
 		<signal name="render_error">
@@ -206,7 +206,7 @@
 		<method name="get_backdrop_filter_regions">
 			<return type="Array" />
 			<description>
-				Returns dictionaries describing CSS backdrop-filter regions reported by the latest frame. Each dictionary contains [code]element_id[/code], [code]bounds[/code], [code]blur_radius_css_px[/code], four border radius fields, [code]opacity[/code], [code]flags[/code], [code]supported[/code], and [code]filter_operations[/code]. Bounds and radii are in logical HTML coordinates. Each filter operation dictionary contains [code]type[/code] and [code]amount[/code].
+				Returns dictionaries describing CSS backdrop-filter regions reported by the latest frame. Bounds include a small margin for antialiasing. Each dictionary contains [code]element_id[/code], [code]bounds[/code], [code]blur_radius_css_px[/code], four border radius fields, [code]opacity[/code], [code]flags[/code], [code]supported[/code], and [code]filter_operations[/code]. Bounds and radii are in logical HTML coordinates. Each filter operation dictionary contains [code]type[/code] and [code]amount[/code].
 			</description>
 		</method>
 		<method name="capture_process_memory">
@@ -227,7 +227,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="id" type="StringName" />
 			<description>
-				Returns the latest state for a form control in the live document, or an empty [Dictionary] when no control with [param id] is available. The dictionary contains [code]element_id[/code], [code]tag_name[/code], [code]value[/code], [code]checked[/code], [code]selected[/code], [code]selected_index[/code], [code]focused[/code], [code]selection_offsets_present[/code], [code]selection_start[/code], and [code]selection_end[/code].
+				Returns the latest state for a form control or an [code]option[/code] in the live document, including changes that are not drawn yet. Returns an empty [Dictionary] when no control with [param id] is available, which includes the time before the first frame of a new document. For an [code]option[/code], [code]value[/code] is its own value, [code]selected_index[/code] its position in the select, and [code]selected[/code] tells whether it is selected. The dictionary contains [code]element_id[/code], [code]tag_name[/code], [code]value[/code], [code]checked[/code], [code]selected[/code], [code]selected_index[/code], [code]focused[/code], [code]selection_offsets_present[/code], [code]selection_start[/code], and [code]selection_end[/code].
 			</description>
 		</method>
 		<method name="local_to_html_position" qualifiers="const">

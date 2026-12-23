@@ -108,7 +108,7 @@ struct HTMLSurfaceHCSRNewestBackend::State : HCSRNewestPresentationOutput {
 	uint64_t generation_base = 0;
 	struct PreparedFrame {
 		uint64_t host_frame = 0;
-		uint64_t generation = 0;
+		uint64_t generation_base = 0;
 		double time_seconds = 0.0;
 		Size2i physical_size;
 		Color background;
@@ -431,7 +431,7 @@ void HTMLSurfaceHCSRNewestBackend::_render_on_render_thread(uint64_t p_state_poi
 	hcsr_draw_packet_view_t packet;
 	initialize_abi(packet);
 	bool rendered = hcsr_draw_packet_get_view(packet_handle, &packet) == HCSR_OK;
-	const uint64_t rendered_generation = rendered ? prepared.generation : 0;
+	const uint64_t rendered_generation = rendered ? prepared.generation_base + packet.scene_generation : 0;
 	const Size2i rendered_logical_size = rendered
 			? Size2i(Math::ceil(packet.viewport_width), Math::ceil(packet.viewport_height))
 			: Size2i();
@@ -935,7 +935,7 @@ Error HTMLSurfaceHCSRNewestBackend::prepare_host_frame(uint64_t p_host_frame, do
 	state->preparation_milliseconds = (double)(OS::get_singleton()->get_ticks_usec() - preparation_start_usec) / 1000.0;
 	state->maximum_preparation_milliseconds = MAX(state->maximum_preparation_milliseconds, state->preparation_milliseconds);
 	state->queued_generation = state->generation_base + result.scene_generation;
-	state->prepared.generation = state->queued_generation;
+	state->prepared.generation_base = state->generation_base;
 	state->render_pending = true;
 	RenderingServer::get_singleton()->call_on_render_thread(callable_mp_static(&HTMLSurfaceHCSRNewestBackend::_render_on_render_thread).bind((uint64_t)(uintptr_t)state));
 	return OK;

@@ -34,7 +34,9 @@ func _initialize() -> void:
 	await process_frame
 	_send_button(false)
 	await process_frame
-	if phases != [&"down", &"up", &"click"] or actions != [&"delete-model"]:
+	# Cancelling also left the element. The click itself is reported by
+	# element_clicked and action_requested, not as another pointer phase.
+	if phases != [&"enter", &"down", &"up"] or actions != [&"delete-model"]:
 		_fail("Completed click emitted unexpected phases/actions: %s / %s" % [phases, actions])
 		return
 
@@ -50,12 +52,14 @@ func _initialize() -> void:
 		_fail("A range acquired focus or changed value when the primary press began outside it: before=%s after=%s" % [range_before_crossing, range_after_crossing])
 		return
 
+	_send_motion(Vector2(280, 40), 0)
+	await process_frame
 	slider_phases.clear()
 	_send_pointer(Vector2(100, 112), true)
 	await process_frame
 	view.cancel_pointer_interaction()
 	await process_frame
-	if slider_phases != [&"enter", &"down", &"capture", &"cancel", &"capture_loss"]:
+	if slider_phases != [&"enter", &"down", &"cancel"]:
 		_fail("Range pointer capture emitted unexpected phases: %s" % [slider_phases])
 		return
 
