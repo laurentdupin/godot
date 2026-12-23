@@ -503,7 +503,17 @@ void HTMLSurfaceHCSRNewestBackend::_render_on_render_thread(uint64_t p_state_poi
 		rendered = false;
 	}
     // Ordinary drawing uploads the shared atlas before the mask borrows it.
-    if(rendered && !main_suspended)state->prepared_backdrop=state->backdrop.update(packet_handle,rendered_logical_size,physical_size,state->scene_renderer);
+    if(rendered && !main_suspended) {
+		state->prepared_backdrop=state->backdrop.update(packet_handle,rendered_logical_size,physical_size,state->scene_renderer);
+		// The packet counts from the current document; the view counts across documents.
+		HTMLGPUBackdropFrame &backdrop_frame = state->prepared_backdrop;
+		if (backdrop_frame.frame_generation != 0) {
+			backdrop_frame.frame_generation = backdrop_frame.main_target_generation = backdrop_frame.backdrop_mask_generation = rendered_generation;
+			for (auto &effect : backdrop_frame.effects) {
+				effect.generation = rendered_generation;
+			}
+		}
+	}
     static const bool record_profile = OS::get_singleton()->get_environment("HCSR_RECORD_PROFILE") == "1";
     if (record_profile) {
         const uint64_t now = OS::get_singleton()->get_ticks_usec();

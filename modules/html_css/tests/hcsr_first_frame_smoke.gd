@@ -73,7 +73,8 @@ func _value(id: String, value: String) -> Dictionary:
 
 
 func _check(test: Array) -> bool:
-	view.html = STYLE + "<body>" + test[1]
+	# Assigning the same HTML again keeps the live page.
+	view.html = STYLE + "<body><!--%s-->" % test[0] + test[1]
 	await _settle()
 	var before := _read()
 	await process_frame
@@ -119,22 +120,17 @@ func _check_mouse_popup() -> bool:
 		var before := _read()
 		await process_frame
 		var host := Engine.get_process_frames()
-		if step == "opened":
-			for pressed in [true, false]:
-				var event := InputEventMouseButton.new()
-				event.button_index = MOUSE_BUTTON_LEFT
-				event.position = Vector2(60, 20)
-				event.global_position = event.position
-				event.pressed = pressed
-				root.push_input(event, true)
-		else:
-			for pressed in [true, false]:
-				var key := InputEventKey.new()
-				key.keycode = KEY_ESCAPE
-				key.pressed = pressed
-				root.push_input(key, true)
+		for pressed in [true, false]:
+			var event := InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.position = Vector2(60, 20 if step == "opened" else 100)
+			event.global_position = event.position
+			event.pressed = pressed
+			root.push_input(event, true)
 		if not await _check_first("list " + step, host, before, []):
 			return false
+	if view.get_form_control_state("a").get("value") != "2":
+		return _fail("Choosing an option did not change the value.")
 	return true
 
 
