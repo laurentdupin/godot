@@ -319,24 +319,16 @@ into its own subtree or moving the document element is rejected.
 ### Malformed mutation fragments
 
 `set_element_inner_html`, `set_body_inner_html` and `apply_element_mutations` (`set_inner_html` and
-`insert_html`) validate fragment syntax before accepting work, including before
-the first frame creates the scene. A malformed fragment rejects the whole
-submitted batch without queuing any of its commands. Previously accepted batches
-remain queued. Rejection leaves the completed texture and scene usable; it does
-not become a terminal preparation error. Later valid mutations can render normally.
+`insert_html`) accept any markup and recover from errors in it like a browser,
+before the first frame and after it. A bare `<` that starts no tag is text, a missing
+end tag is implied and a second attribute of the same name is ignored. Unknown tags
+such as the TMP-only `<space=-3em>` become empty unknown elements, so use text
+mutations for literal labels or escape text embedded in markup (`&lt;`).
 
-HCSR's strict fragment parser rejects incomplete/mismatched tags, duplicate
-attributes, a bare `<`, and TMP-only markup such as `<space=-3em>`. Use text
-mutations for literal labels or escape text embedded in markup (`&lt;`). Native
-callers receive `HCSR_INVALID_ARGUMENT` and a syntax diagnostic through
-`hcsr_last_error`; Godot callers receive a non-OK `Error`. Fragments accepted by
-the scene ABI carry their parsed tokens until application rather than being parsed
-again at the frame boundary. The pre-scene Godot queue validates independently
-and reparses when replayed against the newly created scene.
+A batch that names an unknown element or operation is still rejected as a whole.
 
 Regression: `modules/html_css/tests/hcsr_invalid_fragment_smoke.gd` checks startup
-and live rejection, batch atomicity, retained transparent output pixels, and
-recovery with valid markup.
+and live batches with malformed markup and that the view keeps drawing.
 
 ### System-font mappings and detailed memory counters
 

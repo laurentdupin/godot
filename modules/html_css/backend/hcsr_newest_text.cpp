@@ -457,6 +457,7 @@ int HCSRNewestText::shape(const hcsr_shape_request_t &request, hcsr_shape_result
 }
 
 HCSRNewestText::~HCSRNewestText() {
+	hcsr_font_free_glyph_outline(&scratch_outline);
 	for (const KeyValue<RID, FontMetrics> &entry : font_metrics) {
 		if (entry.value.caret_face) {
 			hcsr_font_unregister(entry.value.caret_face);
@@ -502,21 +503,17 @@ Dictionary HCSRNewestText::get_statistics() const {
 	result["view_shared_base_font_bytes"] = view_bytes;
 	return result;
 }
-int32_t HCSR_CALL HCSRNewestText::caret_callback(void *user, uint64_t face, uint32_t glyph, float size, uint32_t direction, hcsr_caret_result_t *result) {
-	if (!user || !result || direction > 2) {
-		return 0;
-	}
-	*result = {};
-	HCSRNewestText *owner = static_cast<HCSRNewestText *>(user);
-	FontMetrics *metrics = owner->font_metrics.getptr(RID::from_uint64(face));
+// The font engine's own face for a font of the text server, for what the text server does not expose.
+HCSRNewestText::FontMetrics *HCSRNewestText::engine_face(uint64_t p_face) {
+	FontMetrics *metrics = font_metrics.getptr(RID::from_uint64(p_face));
 	if (!metrics || metrics->source.is_null()) {
-		return 0;
+		return nullptr;
 	}
 	if (!metrics->caret_face) {
 		const PackedByteArray bytes = metrics->source->get_data();
 		hcsr_font_face_id base = 0;
 		if (!hcsr_font_register(bytes.ptr(), bytes.size(), metrics->face_index, &base)) {
-			return 0;
+			return nullptr;
 		}
 		Vector<hcsr_font_variation> axes;
 		const Array keys = metrics->coordinates.keys();
@@ -527,6 +524,34 @@ int32_t HCSR_CALL HCSRNewestText::caret_callback(void *user, uint64_t face, uint
 		}
 		hcsr_font_create_variation_instance(base, axes.ptr(), axes.size(), &metrics->caret_face);
 		hcsr_font_unregister(base);
+	}
+	return metrics->caret_face ? metrics : nullptr;
+}
+
+int32_t HCSR_CALL HCSRNewestText::outline_callback(void *user, uint64_t face, uint32_t glyph, float size, hcsr_outline_result_t *result) {
+	if (!user || !result) {
+		return 0;
+	}
+	*result = {};
+	HCSRNewestText *owner = static_cast<HCSRNewestText *>(user);
+	const FontMetrics *metrics = owner->engine_face(face);
+	hcsr_font_free_glyph_outline(&owner->scratch_outline);
+	if (!metrics || !hcsr_font_get_glyph_outline(metrics->caret_face, glyph, size, metrics->weight, &owner->scratch_outline)) {
+		return 0;
+	}
+	*result = { owner->scratch_outline.points, owner->scratch_outline.contour_ends, owner->scratch_outline.contour_count };
+	return 1;
+}
+
+int32_t HCSR_CALL HCSRNewestText::caret_callback(void *user, uint64_t face, uint32_t glyph, float size, uint32_t direction, hcsr_caret_result_t *result) {
+	if (!user || !result || direction > 2) {
+		return 0;
+	}
+	*result = {};
+	HCSRNewestText *owner = static_cast<HCSRNewestText *>(user);
+	const FontMetrics *metrics = owner->engine_face(face);
+	if (!metrics) {
+		return 0;
 	}
 	int32_t count = 0;
 	if (!hcsr_font_get_ligature_carets(metrics->caret_face, glyph, size, metrics->weight, hcsr_text_direction(direction), nullptr, 0, &count) || count <= 0 || count > 65535) {

@@ -650,7 +650,8 @@ Error HTMLSurfaceHCSRNewestBackend::_rebuild_scene() {
 	state->source = 0;
     if (state->text_enabled) {
         if (hcsr_runtime_set_text_shaper(state->runtime, HCSRNewestText::callback, &state->text) != HCSR_OK
-            || hcsr_runtime_set_ligature_caret_provider(state->runtime,HCSRNewestText::caret_callback,&state->text) != HCSR_OK) {
+            || hcsr_runtime_set_ligature_caret_provider(state->runtime,HCSRNewestText::caret_callback,&state->text) != HCSR_OK
+            || hcsr_runtime_set_glyph_outline_provider(state->runtime, HCSRNewestText::outline_callback, &state->text) != HCSR_OK) {
             set_terminal(state, "hcsr_newest could not install the host font service.");
             return ERR_CANT_CREATE;
         }
@@ -1325,8 +1326,8 @@ Error HTMLSurfaceHCSRNewestBackend::_apply_mutations(const hcsr_mutation_t *p_mu
 			owned.id = String::utf8(mutation.element_id.data, mutation.element_id.length).utf8();
 			owned.name = mutation.name.length ? String::utf8(mutation.name.data, mutation.name.length).utf8() : CharString();
 			owned.value = mutation.value.length ? String::utf8(mutation.value.data, mutation.value.length).utf8() : CharString();
-			if ((owned.id.is_empty() && mutation.kind != HCSR_MUTATION_SET_BODY_INNER_HTML) || ((mutation.kind == HCSR_MUTATION_SET_ATTRIBUTE || mutation.kind == HCSR_MUTATION_REMOVE_ATTRIBUTE) && owned.name.is_empty())) return ERR_INVALID_PARAMETER;
-			// Startup batches precede scene creation. Reject malformed fragments now,
+			if ((owned.id.is_empty() && mutation.kind != HCSR_MUTATION_SET_BODY_INNER_HTML && mutation.kind != HCSR_MUTATION_FOCUS) || ((mutation.kind == HCSR_MUTATION_SET_ATTRIBUTE || mutation.kind == HCSR_MUTATION_REMOVE_ATTRIBUTE) && owned.name.is_empty())) return ERR_INVALID_PARAMETER;
+			// Startup batches precede scene creation. Reject unreadable fragments now,
 			// just as the scene ABI does, instead of terminalizing on first draw.
 			if ((mutation.kind == HCSR_MUTATION_SET_INNER_HTML || mutation.kind == HCSR_MUTATION_INSERT_HTML ||
 						mutation.kind == HCSR_MUTATION_SET_BODY_INNER_HTML) &&
@@ -1439,6 +1440,23 @@ Error HTMLSurfaceHCSRNewestBackend::set_form_control_value(const StringName &p_i
 Error HTMLSurfaceHCSRNewestBackend::set_form_control_checked(const StringName &p_id, bool p_checked) {
 	const CharString id = String(p_id).utf8();
 	hcsr_mutation_t mutation; initialize_abi(mutation); mutation.kind = HCSR_MUTATION_SET_CHECKED; mutation.element_id = utf8_view(id); mutation.integer_value = p_checked ? 1 : 0;
+	return _apply_mutation(mutation);
+}
+
+Error HTMLSurfaceHCSRNewestBackend::focus_element(const StringName &p_id) {
+	if (String(p_id).is_empty()) return ERR_INVALID_PARAMETER;
+	const CharString id = String(p_id).utf8();
+	hcsr_mutation_t mutation;
+	initialize_abi(mutation);
+	mutation.kind = HCSR_MUTATION_FOCUS;
+	mutation.element_id = utf8_view(id);
+	return _apply_mutation(mutation);
+}
+
+Error HTMLSurfaceHCSRNewestBackend::blur_focused_element() {
+	hcsr_mutation_t mutation;
+	initialize_abi(mutation);
+	mutation.kind = HCSR_MUTATION_FOCUS;
 	return _apply_mutation(mutation);
 }
 

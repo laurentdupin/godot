@@ -34,16 +34,19 @@ class HCSRNewestText {
 	};
 	HashMap<RID, FontMetrics> font_metrics;
 	void cache_font_metrics(const Ref<Font> &font, int weight);
+	FontMetrics *engine_face(uint64_t p_face);
 	uint64_t configuration = 0;
 	Vector<hcsr_shaped_glyph_t> scratch;
 	Vector<hcsr_shape_run_t> scratch_runs;
 	Vector<float> scratch_carets;
+	hcsr_glyph_outline scratch_outline = {};
 	Ref<Font> resolve(const hcsr_shape_request_t &request);
 	int shape(const hcsr_shape_request_t &request, hcsr_shape_result_t &result);
 
 public:
 	~HCSRNewestText();
 	Dictionary get_statistics() const;
+	static int32_t HCSR_CALL outline_callback(void *user, uint64_t face, uint32_t glyph, float size, hcsr_outline_result_t *result);
 	static int32_t HCSR_CALL caret_callback(void *user, uint64_t face, uint32_t glyph, float size, uint32_t direction, hcsr_caret_result_t *result);
 	void configure(const Ref<HTMLDocument> &p_document, const String &css);
 	void add_stylesheet(const String &css, const String &base);
