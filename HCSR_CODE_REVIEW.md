@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 300 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 345 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -25,6 +25,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [13](#part-13) | Grid, tables, columns, intrinsic sizing and replay | 177–214 |
 | [14](#part-14) | Viewport, positioning, scrolling and input | 215–256 |
 | [15](#part-15) | Motion, diagnostic geometry and document compilation | 257–300 |
+| [16](#part-16) | Computed styles, selectors and CSS values | 301–345 |
 
 ## Finding index
 
@@ -330,6 +331,51 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-298](#hcsr-298) | Performance | Structural selectors repeatedly rescan sibling prefixes |
 | [HCSR-299](#hcsr-299) | Performance | Simple relational selectors traverse unrelated subtrees |
 | [HCSR-300](#hcsr-300) | Performance | Motion path polylines allocate cubic sampling structures per line |
+| [HCSR-301](#hcsr-301) | High | Standalone rotateZ is discarded |
+| [HCSR-302](#hcsr-302) | High | Two-value overflow can disable both scrolling and clipping |
+| [HCSR-303](#hcsr-303) | High | Inherited animation can remove a live scroller |
+| [HCSR-304](#hcsr-304) | High | Variable substitution can publish invalid winning declarations |
+| [HCSR-305](#hcsr-305) | High | Overlapping variable cycles can resolve through a fallback |
+| [HCSR-306](#hcsr-306) | High | Registered custom properties bypass typed computation |
+| [HCSR-307](#hcsr-307) | High | Registered defaults arrive too late for dependent variables |
+| [HCSR-308](#hcsr-308) | High | Percentage line height is recomputed at each descendant |
+| [HCSR-309](#hcsr-309) | High | Zero text sizes are clamped to visible metrics |
+| [HCSR-310](#hcsr-310) | High | Physical border keywords are overwritten by generic lengths |
+| [HCSR-311](#hcsr-311) | High | Selector list splitting breaks quoted commas and escapes |
+| [HCSR-312](#hcsr-312) | High | Flex and gap shorthands bypass normal cascade order |
+| [HCSR-313](#hcsr-313) | High | Logical inset precedence looks up nonexistent physical keys |
+| [HCSR-314](#hcsr-314) | Medium | Element direction can disagree with its logical edges |
+| [HCSR-315](#hcsr-315) | Medium | Both overflow axes are treated independently even when one must scroll |
+| [HCSR-316](#hcsr-316) | Medium | Font-relative units can collapse to one pixel or zero spacing |
+| [HCSR-317](#hcsr-317) | Medium | Logical viewport units are hardwired to physical axes |
+| [HCSR-318](#hcsr-318) | Medium | Functional fit-content sizing is accepted then reduced to auto |
+| [HCSR-319](#hcsr-319) | Medium | Relative font weight can move in the wrong direction |
+| [HCSR-320](#hcsr-320) | Medium | Individual transforms silently drop depth and axis information |
+| [HCSR-321](#hcsr-321) | Medium | Percentage scales do not reach transform matrices |
+| [HCSR-322](#hcsr-322) | Medium | Center followed by a horizontal keyword misplaces transform origins |
+| [HCSR-323](#hcsr-323) | Medium | Pure 3D transforms can fail to isolate stacking |
+| [HCSR-324](#hcsr-324) | Medium | Valid and invalid transforms are combined piecemeal |
+| [HCSR-325](#hcsr-325) | Medium | Grid area parsing accepts holes and invents cells |
+| [HCSR-326](#hcsr-326) | Medium | Grid area shorthand requires an unnecessary slash |
+| [HCSR-327](#hcsr-327) | Medium | Font shorthand leaves unrelated OpenType settings active |
+| [HCSR-328](#hcsr-328) | Medium | Multiple anchor names collapse to an empty string |
+| [HCSR-329](#hcsr-329) | Medium | Selector support queries can advertise discarded pseudo-elements |
+| [HCSR-330](#hcsr-330) | Medium | Attribute matching loses HTML value case rules |
+| [HCSR-331](#hcsr-331) | Medium | Nonbreaking spaces split class and attribute tokens |
+| [HCSR-332](#hcsr-332) | Medium | Control selector state disagrees with editable and disabled markup |
+| [HCSR-333](#hcsr-333) | Medium | Forced palettes can leave an authored currentColor background |
+| [HCSR-334](#hcsr-334) | Medium | Background shorthand accepts conflicting layers |
+| [HCSR-335](#hcsr-335) | Medium | Length parsing limits miss recursion outside primary expressions |
+| [HCSR-336](#hcsr-336) | Medium | CSS lengths can retain nonfinite arithmetic results |
+| [HCSR-337](#hcsr-337) | Performance | Computed style misses repeatedly walk to the root |
+| [HCSR-338](#hcsr-338) | Performance | Incremental and generated roots lose shared computation scratch |
+| [HCSR-339](#hcsr-339) | Performance | Registered properties force repeated custom map copying |
+| [HCSR-340](#hcsr-340) | Performance | Deferred shorthands expand once per winning longhand |
+| [HCSR-341](#hcsr-341) | Performance | Grid templates repeat parsing and rescan every cell per area |
+| [HCSR-342](#hcsr-342) | Performance | Disabled fieldsets repeatedly traverse the first legend |
+| [HCSR-343](#hcsr-343) | Performance | Rule validation repeatedly splits the same CSS sequence |
+| [HCSR-344](#hcsr-344) | Performance | Transform preparation builds two operation lists for affine styles |
+| [HCSR-345](#hcsr-345) | Performance | Custom property dependency traversal repeatedly searches the active chain |
 
 ---
 
@@ -12599,3 +12645,465 @@ A failed :has(+ .selected) searches every following sibling and descendant despi
 Straight lines are promoted to cubic objects with a sample list and array even when distance interpolation is linear. A long polyline pays this once per segment during parsing.
 
 **Recommendation** — Use compact linear segments with direct position and direction sampling. Preserve the existing cached path and binary search. Compare endpoint directions, zero-length segments and parse allocations.
+
+---
+
+<a id="part-16"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 16 — Computed styles, selectors and CSS values
+
+**First checks** — Compare rotateZ(90deg) with rotate(90deg), then compare overflow hidden auto with its two longhands. Animate an ancestor’s color over a scrolled child. Capture its offset, clip and hit bounds in the same frame. These are source-level predictions. No runtime tests, builds or benchmarks were performed.
+
+**Coverage and prior evidence** — Completed SceneDocumentCompiler.cs lines 3,701–5,883 and 16 helpers. [Shape parsing](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4484) confirms HCSR-172. The [document property table](thirdparty/hcsr_newest/src/Renderer.Scene/CssPropertyMap.cs#L155) already preserves custom property case. HCSR-260 occurs earlier in winner selection and also affects [incremental inline winners](thirdparty/hcsr_newest/src/Renderer.Scene/SceneIncrementalStyles.cs#L70). Retain numeric IDs, copy-on-write storage and immutable prepared inline syntax. Reuse scoped scratch data without deferring work to another frame.
+
+<a id="hcsr-301"></a>
+
+### HCSR-301 — Standalone rotateZ is discarded
+
+**High** · SceneDocumentCompiler.cs · [5220–5236](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5220) · [5297–5304](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5297) · [5378–5381](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5378) · ExtendedLayoutComponents.cs · [404–408](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L404)
+
+rotateZ(90deg) produces a 3D operation but never sets the flag selecting that list. The affine parser accepts only rotate. With no other 3D function the composed matrix therefore omits the rotation. Adding an otherwise neutral translateZ(0) changes the result.
+
+**Recommendation** — Treat rotateZ as rotate in both paths. Compare corners, hit locations and stacking with and without the neutral operation.
+
+<a id="hcsr-302"></a>
+
+### HCSR-302 — Two-value overflow can disable both scrolling and clipping
+
+**High** · SceneDeclarationValidation.cs · [262–263](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L262) · [313](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L313) · SceneStyleShorthands.cs · [222–235](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L222) · SceneDocumentCompiler.cs · [4641–4671](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4641)
+
+Validation accepts hidden auto. Expansion leaves the sequence intact and ParseOverflow asks for a single keyword. It defaults to visible, so the panel can display overflowing children and lose its scroll state. The accepted overlay alias also falls through.
+
+**Recommendation** — Expand overflow into both physical longhands at cascade time and normalize overlay to auto. Compare the shorthand with explicit axes on initial load and after mutation.
+
+<a id="hcsr-303"></a>
+
+### HCSR-303 — Inherited animation can remove a live scroller
+
+**High** · SceneDocumentCompiler.cs · [1698–1707](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1698) · [3338](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3338) · [4641–4661](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4641)
+
+HCSR-261 also affects scroll state. Propagating a color-only dictionary into ApplyOverflow assigns visible on both axes and removes the child’s Scroll2DComponent. The panel can lose both its clip and current offset even while its computed overflow remains auto.
+
+**Recommendation** — Pass the complete child map or narrowly update the affected component. Retain the same scroll object and assert stable offset and clipping on every animation sample.
+
+<a id="hcsr-304"></a>
+
+### HCSR-304 — Variable substitution can publish invalid winning declarations
+
+**High** · SceneDeclarationValidation.cs · [33–41](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L33) · SceneDocumentCompiler.cs · [3606–3613](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3606) · [4760–4782](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4760) · SceneStyleShorthands.cs · [238–246](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L238)
+
+A child inherits hidden visibility, then declares visibility using a variable containing 12px. The value passes early validation. After substitution the resolver only reclassifies tokens, so the visibility switch at 3606–3613 chooses visible. With a missing variable the resolver removes the entry after the inheritance pass, losing the inherited value too.
+
+**Recommendation** — Validate after substitution and resolve invalid computed values using inherited or initial semantics. Compare both cases against an explicit unset and keep lower-priority declarations out of the result.
+
+<a id="hcsr-305"></a>
+
+### HCSR-305 — Overlapping variable cycles can resolve through a fallback
+
+**High** · CssCustomPropertyResolver.cs · [15–45](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L15) · [63–74](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L63) · [94–101](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L94)
+
+Visit marks only the active path suffix at a back edge. Consider declarations in order A, B, C where --A uses var(--B,var(--C)), --B uses var(--A) and --C uses var(--B,green). After B is visited, C’s edge to B is skipped. C can become green although C, B and A share a cycle including the fallback edge.
+
+**Recommendation** — Find strongly connected components over all references, including fallbacks. Test all declaration orders and verify that var(--C,red) consistently gives red.
+
+<a id="hcsr-306"></a>
+
+### HCSR-306 — Registered custom properties bypass typed computation
+
+**High** · SceneDocumentCompiler.cs · [2676–2691](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2676) · [4992–5010](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4992) · [5844](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5844) · CssCustomPropertyResolver.cs · [8–14](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L8) · [33–45](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L33)
+
+The registration syntax is stored but resolution only filters inheritance and adds missing defaults. A registered length with initial 8px can retain red and make a consuming width invalid. A registered 2em value can also be interpreted using a descendant’s font. This is separate from registration discovery in HCSR-263.
+
+**Recommendation** — Validate and compute typed values at their defining element before inheritance. Check an invalid length, two font sizes and explicit inherit on a non-inheriting registration.
+
+<a id="hcsr-307"></a>
+
+### HCSR-307 — Registered defaults arrive too late for dependent variables
+
+**High** · SceneDocumentCompiler.cs · [5002–5009](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5002) · CssCustomPropertyResolver.cs · [31–45](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L31)
+
+With --space registered at 8px and no local declaration, --pad using var(--space,1px) sees a missing name while the resolver runs. It can become 1px even though a direct var(--space) in padding sees 8px after the final loop.
+
+**Recommendation** — Include registration defaults in dependency resolution, with cycle and invalid-value handling. Compare direct use and a chain of aliases.
+
+<a id="hcsr-308"></a>
+
+### HCSR-308 — Percentage line height is recomputed at each descendant
+
+**High** · SceneDocumentCompiler.cs · [4421–4425](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4421) · [4568–4577](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4568) · [4773–4775](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4773) · [4889–4896](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4889) · [5145–5160](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5145)
+
+A 20px parent with 150% line height should pass a 30px length down. The percentage remains in the computed map and a 10px child applies it again as 15px. The same issue can affect percentage terms inside calc.
+
+**Recommendation** — Compute percentage line height at the originating element, preserving unitless multipliers. Compare 150%, 1.5 and 30px with nested sizes and measure baseline distances.
+
+<a id="hcsr-309"></a>
+
+### HCSR-309 — Zero text sizes are clamped to visible metrics
+
+**High** · SceneDocumentCompiler.cs · [4400–4403](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4400) · [4568–4577](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4568) · [5098–5102](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5098) · SceneDeclarationValidation.cs · [264–267](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L264)
+
+Zero is accepted, then TryResolveFontSize rejects it and ApplyText clamps to at least 1px. Line height is independently clamped to at least 0.1 times the font. A zero-size wrapper used to remove inline whitespace can retain gaps and line height.
+
+**Recommendation** — Keep zero in computed and layout metrics. Guard divisions and skip zero-size glyph emission locally. Test adjacent inline blocks and a child restoring its font size.
+
+<a id="hcsr-310"></a>
+
+### HCSR-310 — Physical border keywords are overwritten by generic lengths
+
+**High** · SceneDocumentCompiler.cs · [3267–3275](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3267) · [5174–5179](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5174) · [5192–5197](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5192) · [5699–5723](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5699) · SceneStyleShorthands.cs · [415–423](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L415) · [446–457](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L446)
+
+The border shorthand supplies medium when width is omitted. Physical side longhands are then assigned through ParseLength, which cannot interpret thin, medium or thick. Even a previously parsed 3px width can be overwritten by Auto. Logical border widths use the dedicated parser.
+
+**Recommendation** — Use the border-width parser on every physical side and retain the medium initial value before suppressing none or hidden. Compare solid red, medium solid red and 3px solid red in layout and paint.
+
+<a id="hcsr-311"></a>
+
+### HCSR-311 — Selector list splitting breaks quoted commas and escapes
+
+**High** · SceneDocumentCompiler.cs · [2649–2657](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2649) · [5599–5613](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5599) · SceneSelectorValidation.cs · [7–11](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorValidation.cs#L7) · SceneCompiledSelector.cs · [51–63](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCompiledSelector.cs#L51) · SceneSelectorSyntax.cs · [61–69](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorSyntax.cs#L61)
+
+The string splitter tracks only parentheses. A selector such as [data-tag="a,b"] is split inside the quoted value. An escaped comma in a class can do the same. In a forgiving list the branch can disappear silently, affecting both matches and specificity.
+
+**Recommendation** — Use a single quote, block and escape-aware selector list scanner for validation, matching, nesting and specificity. Test both direct and functional selectors.
+
+<a id="hcsr-312"></a>
+
+### HCSR-312 — Flex and gap shorthands bypass normal cascade order
+
+**High** · SceneStyleShorthands.cs · [210–235](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L210) · SceneDocumentCompiler.cs · [4259–4298](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4259) · [4359–4375](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4359)
+
+The declarations remain separate until projection. An earlier row-gap of 4px overrides a later gap of 20px because row-gap is always applied last. Conversely flex-flow can overwrite a later flex-direction, and an earlier flex-grow can beat a later flex shorthand.
+
+**Recommendation** — Expand these families into component declarations before selecting winners. Test both orders, important declarations, variables and inline overrides.
+
+<a id="hcsr-313"></a>
+
+### HCSR-313 — Logical inset precedence looks up nonexistent physical keys
+
+**High** · SceneDocumentCompiler.cs · [4101–4115](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4101) · [4145–4175](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4145) · [5200–5207](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5200)
+
+CreateEdgeNames builds inset-left and inset-top, while the actual physical properties are left and top. LogicalEdgeWins returns true when the physical key is absent. An ordinary inset-inline-start can therefore overwrite an important left in horizontal LTR.
+
+**Recommendation** — Use the actual physical inset property IDs. Test all writing directions, layered rules and both shorthand and longhand inputs.
+
+<a id="hcsr-314"></a>
+
+### HCSR-314 — Element direction can disagree with its logical edges
+
+**Medium** · SceneDocumentCompiler.cs · [3274–3289](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3274) · [4200–4218](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4200) · [4923–4927](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4923) · SceneHtmlSelectorState.cs · [73–91](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlSelectorState.cs#L73)
+
+Logical edge resolution sees the style map. The dir attribute override is written to the writing component after projection and is absent from the map on this path. A dir=rtl element with no direction declaration can get right-to-left text but left-side inline-start padding. Automatic direction also reads existing component state during selector matching.
+
+**Recommendation** — Derive HTML directionality before selector matching and logical mapping, then apply CSS priority consistently. Compare attribute and CSS direction on a panel and its descendants.
+
+<a id="hcsr-315"></a>
+
+### HCSR-315 — Both overflow axes are treated independently even when one must scroll
+
+**Medium** · SceneDocumentCompiler.cs · [4641–4661](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4641) · LayoutComponents.cs · [518–525](thirdparty/hcsr_newest/src/Renderer.Scene/LayoutComponents.cs#L518)
+
+With overflow-x hidden and overflow-y visible the vertical axis remains visible. The scroll component is omitted. A hidden-only panel also lacks programmatic scroll state for revealing a focused descendant.
+
+**Recommendation** — Normalize the computed pair first. Separate programmatic scrollability from wheel eligibility and track painting. Compare hidden, clip and auto for keyboard reveal.
+
+<a id="hcsr-316"></a>
+
+### HCSR-316 — Font-relative units can collapse to one pixel or zero spacing
+
+**Medium** · CssLengthExpressionParser.cs · [165–181](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L165) · SceneDocumentCompiler.cs · [4402](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4402) · [4426–4431](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4426) · [5098–5115](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5098) · [5725–5738](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5725)
+
+The length parser retains ex, ch, cap and related terms. EvaluateFontLength has no metric cases and ParsePixels only accepts absolute expressions. A font-size of 2ex can reach the minimum-size clamp and letter-spacing of 1ch can become zero.
+
+**Recommendation** — Resolve font sizing against parent metrics and spacing against the current face. Include fallback fonts and compare after font loading.
+
+<a id="hcsr-317"></a>
+
+### HCSR-317 — Logical viewport units are hardwired to physical axes
+
+**Medium** · SceneDocumentCompiler.cs · [5098–5101](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5098) · [5150–5156](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5150) · CssLengthExpressionParser.cs · [3–4](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L3) · [158–159](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L158)
+
+On a vertical root in an 800×600 viewport, 10vi becomes 80px instead of 60px. The parser supports a vertical flag but font resolution leaves it at the default, and normalization maps vi directly to width.
+
+**Recommendation** — Pass the root writing mode to both paths and include it in any shared normalization key. Compare vi and vb before and after a writing-mode change.
+
+<a id="hcsr-318"></a>
+
+### HCSR-318 — Functional fit-content sizing is accepted then reduced to auto
+
+**Medium** · SceneDeclarationValidation.cs · [287–293](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L287) · SceneDocumentCompiler.cs · [3223–3229](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3223) · [5544–5545](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5544) · [5699–5723](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5699)
+
+The validator accepts fit-content(120px) for width. Only the grid track path extracts its argument. Ordinary sizing passes the function to the generic length parser and loses the limit.
+
+**Recommendation** — Carry the function and limit through intrinsic sizing or reject unsupported declarations consistently. Compare long content with and without the limit.
+
+<a id="hcsr-319"></a>
+
+### HCSR-319 — Relative font weight can move in the wrong direction
+
+**Medium** · SceneDocumentCompiler.cs · [4405–4416](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4405) · [4453–4463](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4453)
+
+A parent at weight 950 produces 900 for bolder. A parent at 50 produces 100 for lighter. The legacy buckets reverse the requested direction at the ends of the supported 1–1000 range.
+
+**Recommendation** — Keep the inherited weight when it already exceeds the outer target in the requested direction. Test variable fonts and boundary values.
+
+<a id="hcsr-320"></a>
+
+### HCSR-320 — Individual transforms silently drop depth and axis information
+
+**Medium** · SceneDocumentCompiler.cs · [3348–3353](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3348) · [5456–5475](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5456) · ExtendedLayoutComponents.cs · [409–417](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L409)
+
+Individual translate and scale consume only X and Y. Individual rotate expects a single angle. A card using rotate y 45deg or a third translation component can remain flat while equivalent transform functions take the 3D path.
+
+**Recommendation** — Represent individual operations in the same typed transform pipeline. Compare equivalent declarations with perspective and nested children.
+
+<a id="hcsr-321"></a>
+
+### HCSR-321 — Percentage scales do not reach transform matrices
+
+**Medium** · SceneDocumentCompiler.cs · [5277–5296](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5277) · [5361–5376](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5361) · [5401](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5401) · [5469–5475](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5469) · CssValues.cs · [18–23](thirdparty/hcsr_newest/src/Renderer.Scene/CssValues.cs#L18)
+
+The scale parsers call numeric readers that exclude CssPercentageValue. A 150% scale can disappear while 1.5 works.
+
+**Recommendation** — Normalize percentages to factors in scale-specific grammar. Compare function and individual forms, including separate horizontal and vertical values.
+
+<a id="hcsr-322"></a>
+
+### HCSR-322 — Center followed by a horizontal keyword misplaces transform origins
+
+**Medium** · SceneDocumentCompiler.cs · [5408–5453](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5408)
+
+Both origin parsers swap only when the first token is top or bottom. With center right the right keyword reaches ParseLength as Y and X remains centered. This differs from right center.
+
+**Recommendation** — Share position-axis normalization across transform and perspective origins. Compare both spellings on a nonsquare rotated box.
+
+<a id="hcsr-323"></a>
+
+### HCSR-323 — Pure 3D transforms can fail to isolate stacking
+
+**Medium** · SceneDocumentCompiler.cs · [3625–3647](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3625) · [5220–5236](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5220) · SceneProjectedGeometry.cs · [89–104](thirdparty/hcsr_newest/src/Renderer.Scene/SceneProjectedGeometry.cs#L89)
+
+The stacking predicate checks the affine operation list and individual numeric fields. A pure rotateY or translateZ operation can leave all of them empty or neutral even when the 3D matrix is active. A high z-index child can then cross an overlapping sibling.
+
+**Recommendation** — Base isolation on the computed transform declaration, including pure 3D operations. Extend the HCSR-271 overlap test with a nonidentity 3D transform.
+
+<a id="hcsr-324"></a>
+
+### HCSR-324 — Valid and invalid transforms are combined piecemeal
+
+**Medium** · SceneDeclarationValidation.cs · [308–313](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L308) · SceneDocumentCompiler.cs · [5224–5235](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5224)
+
+Transform has no dedicated validation branch. When a list contains a recognized translation and a malformed rotation, the parser can retain the translation and discard the rotation after the invalid declaration has displaced an earlier valid list.
+
+**Recommendation** — Validate the complete operation list before cascade and again after substitution. Distinguish invalid syntax from a valid operation without an affine projection.
+
+<a id="hcsr-325"></a>
+
+### HCSR-325 — Grid area parsing accepts holes and invents cells
+
+**Medium** · SceneDocumentCompiler.cs · [5567–5585](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5567) · SceneDeclarationValidation.cs · [232–239](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L232) · [311](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L311)
+
+A template with rows "a a" and "a ." becomes a rectangular area covering all four cells. Unequal row lengths are also accepted, and only a single dot is treated as empty. A malformed later declaration can replace a valid earlier template.
+
+**Recommendation** — Tokenize runs of dots as null cells and verify equal widths and rectangular named areas before accepting the declaration.
+
+<a id="hcsr-326"></a>
+
+### HCSR-326 — Grid area shorthand requires an unnecessary slash
+
+**Medium** · SceneStyleShorthands.cs · [354–363](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L354) · [379–396](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L379)
+
+A grid-template made of quoted area rows alone returns no declarations because the split count must be two. The branch able to derive automatic row tracks is never reached.
+
+**Recommendation** — Allow area rows without a column track list. Compare area placements with equivalent explicit auto columns.
+
+<a id="hcsr-327"></a>
+
+### HCSR-327 — Font shorthand leaves unrelated OpenType settings active
+
+**Medium** · SceneStyleShorthands.cs · [60–63](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L60) · [319–351](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L319) · SceneDocumentCompiler.cs · [3482–3493](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3482) · [3525–3531](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3525)
+
+An earlier font-variant-numeric or font-feature-settings declaration survives a later font shorthand. Expansion emits the caps variant and a small set of font properties, leaving the other settings in place. Unitless zero is also absent from size detection.
+
+**Recommendation** — Maintain a complete set of affected font longhands and reset-only properties, shared by ordinary, CSS-wide and variable forms. Compare glyph advances before and after replacing the shorthand.
+
+<a id="hcsr-328"></a>
+
+### HCSR-328 — Multiple anchor names collapse to an empty string
+
+**Medium** · SceneDocumentCompiler.cs · [3291–3296](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3291) · [3564–3572](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3564) · ScenePositioningSystem.cs · [306–315](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L306) · CssValues.cs · [24–28](thirdparty/hcsr_newest/src/Renderer.Scene/CssValues.cs#L24)
+
+The container path joins split names, but anchor-name calls Text on the entire value. A comma-separated --trigger, --fallback is a sequence and becomes empty before BuildNamedAnchors can split it.
+
+**Recommendation** — Store a typed list of names on the anchor component. Resolve two overlays targeting different names on the same trigger.
+
+<a id="hcsr-329"></a>
+
+### HCSR-329 — Selector support queries can advertise discarded pseudo-elements
+
+**Medium** · SceneSelectorValidation.cs · [61–66](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorValidation.cs#L61) · SceneDocumentCompiler.cs · [1123–1124](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1123) · [1946–1955](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1946) · [2007–2024](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2007) · [2742–2743](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2742)
+
+The selector validator accepts first-line and placeholder. The normal cascade removes pseudo rules and preparation discards those kinds. A selector support condition can therefore enable a branch whose intended styling is absent.
+
+**Recommendation** — Share the supported pseudo registry between parsing, feature queries and paint. Test a fallback style beside a placeholder or first-line rule.
+
+<a id="hcsr-330"></a>
+
+### HCSR-330 — Attribute matching loses HTML value case rules
+
+**Medium** · SceneSelectorIdentifiers.cs · [108–151](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorIdentifiers.cs#L108) · SceneCompiledSelector.cs · [89–107](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCompiledSelector.cs#L89)
+
+The comparison starts as ordinal for every attribute. An input whose type is CHECKBOX can be compiled as a checkbox but miss a type=checkbox selector. The explicit i flag instead uses Unicode-wide folding.
+
+**Recommendation** — Apply element-specific HTML defaults and ASCII folding for the i flag while preserving explicit s and case-sensitive data attributes.
+
+<a id="hcsr-331"></a>
+
+### HCSR-331 — Nonbreaking spaces split class and attribute tokens
+
+**Medium** · SceneCompiledSelector.cs · [87–100](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCompiledSelector.cs#L87) · SceneModel.cs · [453–468](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L453)
+
+The class bucket, class matcher and ~= operator use general Unicode whitespace. A class containing a nonbreaking space between two words can incorrectly match each word separately.
+
+**Recommendation** — Use the HTML space character set in both subject indexing and matching. Include tabs, form feed and nonbreaking spaces in mutation tests.
+
+<a id="hcsr-332"></a>
+
+### HCSR-332 — Control selector state disagrees with editable and disabled markup
+
+**Medium** · SceneHtmlSelectorState.cs · [5–19](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlSelectorState.cs#L5) · [47–55](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlSelectorState.cs#L47) · SceneDocumentCompiler.cs · [460–475](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L460) · [780–790](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L780) · [3059–3062](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3059)
+
+Invalid contenteditable text inherits in the selector helper but creates editing state in the compiler. Disabled options also store OptionState outside the form-control refresh loop. An option can fail to match :disabled even when its popup record is disabled.
+
+**Recommendation** — Share editability and disabled-state computation with interaction and selection. Check invalid editable tokens, options and disabled option groups.
+
+<a id="hcsr-333"></a>
+
+### HCSR-333 — Forced palettes can leave an authored currentColor background
+
+**Medium** · SceneColorContextSystem.cs · [23–45](thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorContextSystem.cs#L23) · SceneCssColor.cs · [17–22](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssColor.cs#L17) · SceneDocumentCompiler.cs · [3694–3698](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3694)
+
+The context pass skips a bare currentColor. Background evaluation uses a default color context with zero alpha, so it can leave currentColor in place. Projection then uses the forced foreground for both text and background. This is a contrast risk pending runtime verification.
+
+**Recommendation** — Resolve the original background alpha against the original foreground before applying the forced palette. Test currentColor, transparent and partially transparent backgrounds.
+
+<a id="hcsr-334"></a>
+
+### HCSR-334 — Background shorthand accepts conflicting layers
+
+**Medium** · SceneStyleShorthands.cs · [256–289](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L256) · SceneDeclarationValidation.cs · [197–200](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L197)
+
+A color in a nonfinal layer is saved globally. Multiple images in one layer overwrite the same local field. The validator sees only the surviving longhands, so a malformed later background can displace an earlier valid one.
+
+**Recommendation** — Validate layer grammar and cardinality while consuming tokens. Reject the entire declaration on conflict and verify the preceding style survives.
+
+<a id="hcsr-335"></a>
+
+### HCSR-335 — Length parsing limits miss recursion outside primary expressions
+
+**Medium** · CssLengthExpressionParser.cs · [89–128](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L89) · [311–341](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L311) · SceneDocumentCompiler.cs · [5117–5126](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5117)
+
+The depth guard covers nested primaries. Unary operators recurse before entering it and a long flat sum builds a left-deep expression that later evaluators walk recursively. Large generated expressions can exhaust the call stack despite the apparent depth bound. This is an untested robustness risk.
+
+**Recommendation** — Consume unary signs iteratively, bound total expression work and evaluate deep arithmetic with an explicit stack. Preserve the original floating-point evaluation order.
+
+<a id="hcsr-336"></a>
+
+### HCSR-336 — CSS lengths can retain nonfinite arithmetic results
+
+**Medium** · CssLengthExpressionParser.cs · [17–39](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L17) · [250–275](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L250) · [324–341](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L324) · SceneDocumentCompiler.cs · [5744–5750](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5744)
+
+The scalar-only number entry checks finiteness. The length path can combine an undefined scalar such as sqrt(-1) with a pixel term and return a scale expression. Absolute evaluation reports success after multiplication without checking the result.
+
+**Recommendation** — Define nonfinite handling consistently at the computed and used-value boundaries. Test invalid math in spacing, transforms and sizes and assert finite published geometry.
+
+<a id="hcsr-337"></a>
+
+### HCSR-337 — Computed style misses repeatedly walk to the root
+
+**Performance** · SceneDocumentCompiler.cs · [4699–4700](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4699) · [4846–4847](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4846) · [4907](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4907) · SceneColorContextSystem.cs · [9–16](thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorContextSystem.cs#L9)
+
+Every color resolution climbs the parent chain to fetch the document environment. A computed miss does this again for substitution. A chain of n distinct styled nodes can pay quadratic parent visits during one traversal.
+
+**Recommendation** — Pass the current document environment through the existing workspace, including subtree entry points. Count parent hops and compare computed values.
+
+<a id="hcsr-338"></a>
+
+### HCSR-338 — Incremental and generated roots lose shared computation scratch
+
+**Performance** · SceneIncrementalStyles.cs · [422–458](thirdparty/hcsr_newest/src/Renderer.Scene/SceneIncrementalStyles.cs#L422) · SceneDocumentCompiler.cs · [1726–1727](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1726) · [4796–4804](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4796) · [4948–4959](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4948)
+
+Each root reconstructs a parent custom-property dictionary and starts fresh normalization, color and prototype pools. A large list of markers cannot exploit the same sharing as a single tree walk. Per-root counters can also overwrite the earlier pool totals.
+
+**Recommendation** — Share scratch for one ordered update with a single property table and environment. Borrow immutable parent custom maps. Compare generated-list allocation and reported totals.
+
+<a id="hcsr-339"></a>
+
+### HCSR-339 — Registered properties force repeated custom map copying
+
+**Performance** · SceneDocumentCompiler.cs · [4941–4946](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4941) · [4997–5009](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4997) · CssCustomPropertyResolver.cs · [8–15](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L8)
+
+A single registration disables the no-local-declaration shortcut. Each descendant can filter the inherited dictionary, copy it in the resolver, copy it again on return and reinsert all variables into the numeric map.
+
+**Recommendation** — Reuse immutable inherited scopes where registration rules permit. Derive a filtered scope once per parent and materialize overrides on demand. Check explicit inherit and case-sensitive names before sharing.
+
+<a id="hcsr-340"></a>
+
+### HCSR-340 — Deferred shorthands expand once per winning longhand
+
+**Performance** · SceneStyleShorthands.cs · [72–80](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L72) · [238–245](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L238) · [248–289](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L248) · SceneDocumentCompiler.cs · [4776–4781](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4776)
+
+A background variable produces pending entries for many properties. Each surviving entry substitutes the same source then rebuilds all layer lists to find one property. Mask expansion also builds border data.
+
+**Recommendation** — Within one element resolution, group by original shorthand and substitution context. Expand once and publish only winning longhands. Verify mixed overrides and inheritance.
+
+<a id="hcsr-341"></a>
+
+### HCSR-341 — Grid templates repeat parsing and rescan every cell per area
+
+**Performance** · SceneDocumentCompiler.cs · [4318–4357](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4318) · [4907–4909](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4907) · [5477–5527](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5477) · [5567–5585](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5567)
+
+Even computed reuse invokes grid projection again. Area parsing first discovers names then scans the entire template per name, allocating tuples and an array each time. Repeated cards also expand identical track lists independently.
+
+**Recommendation** — Accumulate bounds and counts per name in one pass. Share immutable parsed templates within the style pass and keep item placement and resolved track sizes local.
+
+<a id="hcsr-342"></a>
+
+### HCSR-342 — Disabled fieldsets repeatedly traverse the first legend
+
+**Performance** · SceneHtmlSelectorState.cs · [5–18](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlSelectorState.cs#L5) · [59–70](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlSelectorState.cs#L59)
+
+For every control under a disabled fieldset, the helper finds the first legend and traverses its subtree to test membership. A large legend is fully scanned for every control outside it.
+
+**Recommendation** — Remember the child on the ancestor path and compare it with the first legend. Cache that legend per fieldset during bulk refresh and test nested exceptions.
+
+<a id="hcsr-343"></a>
+
+### HCSR-343 — Rule validation repeatedly splits the same CSS sequence
+
+**Performance** · SceneDeclarationValidation.cs · [49–50](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L49) · [153–161](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L153) · [223–227](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L223) · [237–238](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L237) · CssValues.cs · [50–67](thirdparty/hcsr_newest/src/Renderer.Scene/CssValues.cs#L50)
+
+Several checks repeatedly call Split for length, distinctness and membership. Each split of a multi-part value can allocate a list and slices. This work repeats during parsing and support queries.
+
+**Recommendation** — Bind one split view per grammar level and reuse it across predicates. Measure preparation allocations on grid and containment-heavy styles.
+
+<a id="hcsr-344"></a>
+
+### HCSR-344 — Transform preparation builds two operation lists for affine styles
+
+**Performance** · SceneDocumentCompiler.cs · [5220–5236](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5220) · ExtendedLayoutComponents.cs · [404–408](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L404)
+
+Every transform allocates two lists and decodes each function twice. For an affine list the 3D consumer embeds the affine matrix and ignores the second list. A mixed list still needs correct order in both paths.
+
+**Recommendation** — Decode once into typed operations or lazily create the 3D list on first need. Compare matrix and projected corner parity including rotateZ before measuring allocation savings.
+
+<a id="hcsr-345"></a>
+
+### HCSR-345 — Custom property dependency traversal repeatedly searches the active chain
+
+**Performance** · CssCustomPropertyResolver.cs · [17–29](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L17) · [62–74](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L62)
+
+Every visited reference calls path.IndexOf before checking visited state. Long alias chains need quadratic string comparisons and recursive traversal. Overlapping cycles also create the correctness problem in HCSR-305.
+
+**Recommendation** — Use indexed active state and a linear-time component traversal. Count references processed on chains and shared dependency graphs, including fallback edges.
