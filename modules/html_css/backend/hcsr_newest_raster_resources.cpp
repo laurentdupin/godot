@@ -69,9 +69,9 @@ static bool read_image_bytes(const Ref<HTMLDocument> &document,const String &sou
     return !bytes.is_empty();
 }
 
-Ref<Image> HCSRNewestRasterResources::load_image(const Ref<HTMLDocument> &document, const String &source, int width, int height, float content_width, float content_height) {
+Ref<Image> HCSRNewestRasterResources::load_image(const Ref<HTMLDocument> &document, const String &source, int width, int height, float content_width, float content_height, float stroke_scale) {
     // Caller holds image_mutex. Metadata does not allocate atlas/GPU resources.
-    const String key = (document.is_valid() ? document->get_html_file() + "|" + document->get_resource_root() : String()) + "\n" + source + (width > 0 ? "\nraster:" + itos(width) + ":" + itos(height) : String());
+    const String key = (document.is_valid() ? document->get_html_file() + "|" + document->get_resource_root() : String()) + "\n" + source + (width > 0 ? "\nraster:" + itos(width) + ":" + itos(height) + (stroke_scale != 1 ? ":" + rtos(stroke_scale) : String()) : String());
     const bool tile = content_width > 0 && content_height > 0;
     if (!tile) if (const Ref<Image> *cached = decoded_sources.getptr(key)) return *cached;
     Vector<uint8_t> bytes;String mime;
@@ -79,6 +79,7 @@ Ref<Image> HCSRNewestRasterResources::load_image(const Ref<HTMLDocument> &docume
 	Ref<Image> image;
 	image.instantiate();
 	Error error = ERR_FILE_UNRECOGNIZED;
+    bool non_scaling_stroke = false;
 	if (!bytes.is_empty()) {
 		if (mime.begins_with("image/svg+xml")) {
 			// Share LunaSVG with Interactive where supported. LunaSVG skips
@@ -87,9 +88,10 @@ Ref<Image> HCSRNewestRasterResources::load_image(const Ref<HTMLDocument> &docume
                 if (tile) return Ref<Image>();
                 error = image->load_svg_from_buffer(bytes, width > 0 ? float(width) / MAX(1, source_metadata[(document.is_valid() ? document->get_html_file() + "|" + document->get_resource_root() : String()) + "\n" + source].size.x) : 1.0f);
             } else {
+            non_scaling_stroke = hcsr_svg_has_non_scaling_stroke(bytes.ptr(), bytes.size());
             hcsr_decoded_image decoded = {};
             if (tile ? hcsr_svg_decode_tile_bgra32(bytes.ptr(), bytes.size(), width, height, content_width, content_height, &decoded)
-                     : hcsr_svg_decode_bgra32(bytes.ptr(), bytes.size(), width, height, &decoded)) {
+                     : hcsr_svg_decode_stroked_bgra32(bytes.ptr(), bytes.size(), width, height, stroke_scale, &decoded)) {
                 Vector<uint8_t> rgba;
                 rgba.resize(decoded.width * decoded.height * 4);
                 for (int y = 0; y < decoded.height; ++y) {
@@ -130,7 +132,7 @@ Ref<Image> HCSRNewestRasterResources::load_image(const Ref<HTMLDocument> &docume
     else decoded_images++;
     if (!tile) decoded_sources.insert(key, image);
     if (width == 0) source_metadata.insert(key,SourceMetadata{image.is_valid()?image->get_size():Size2i(),
-        bytes.is_empty()?1:hcsr_image_get_orientation(bytes.ptr(),bytes.size())});
+        bytes.is_empty()?1:hcsr_image_get_orientation(bytes.ptr(),bytes.size()),non_scaling_stroke});
     return image;
 }
 
@@ -229,11 +231,25 @@ int HCSRNewestRasterResources::resolve_orientation(const Ref<HTMLDocument> &docu
     return metadata?metadata->orientation:1;
 }
 
-HCSRNewestRasterResources::Entry HCSRNewestRasterResources::resolve_image(const Ref<HTMLDocument> &document, const String &source, const Size2i &natural, const Vector2 &physical_size) {
+HCSRNewestRasterResources::Entry HCSRNewestRasterResources::resolve_image(const Ref<HTMLDocument> &document, const String &source, const Size2i &natural, const Size2 &display_size, float pixel_scale) {
 	// Cache power-of-two reductions, not a new raster for every animated size.
-	const int level = hcsr_atlas_image_level(natural.x,natural.y,physical_size.x,physical_size.y);
 	const String source_key = (document.is_valid() ? document->get_html_file() + "|" + document->get_resource_root() : String()) + "\n" + source;
-    const ImageKey key{source_key,level};
+    ImageKey key{source_key,0};
+    Size2i pixels = natural;
+    {
+        // A non-scaling stroke keeps its CSS width, so the SVG is drawn again
+        // for each displayed size instead of being stretched.
+        MutexLock lock(image_mutex);
+        const SourceMetadata *metadata = source_metadata.getptr(source_key);
+        hcsr_svg_raster raster;
+        if (metadata && metadata->non_scaling_stroke && hcsr_svg_select_raster(natural.x, natural.y,
+                display_size.x, display_size.y, pixel_scale, 1, &raster)) {
+            pixels = key.raster = Size2i(raster.width, raster.height);
+            key.stroke_scale = raster.scale;
+        }
+    }
+    const Vector2 physical_size = display_size * pixel_scale;
+    const int level = key.level = hcsr_atlas_image_level(pixels.x,pixels.y,physical_size.x,physical_size.y);
     if(resolution_epoch)requested_images.insert(key);
 	if (const Entry *existing = entries.getptr(key)) {
 		return *existing;
@@ -241,8 +257,8 @@ HCSRNewestRasterResources::Entry HCSRNewestRasterResources::resolve_image(const 
 	Ref<Image> image;
 	{
 		MutexLock lock(image_mutex);
-		image = load_image(document, source);
-		decoded_sources.erase(source_key); // Atlas owns pixels after packing; retain only metadata.
+		image = load_image(document, source, key.raster.x, key.raster.y, 0, 0, key.stroke_scale);
+		decoded_sources.erase(source_key + (key.raster.x > 0 ? "\nraster:" + itos(key.raster.x) + ":" + itos(key.raster.y) + (key.stroke_scale != 1 ? ":" + rtos(key.stroke_scale) : String()) : String())); // Atlas owns pixels after packing; retain only metadata.
 	}
     Entry entry = pack_image(image, level);
     if (entry.page < 0) WARN_PRINT("hcsr_newest image unavailable or atlas capacity exceeded: " + source.left(100));

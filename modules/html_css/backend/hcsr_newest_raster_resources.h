@@ -63,10 +63,13 @@ private:
     struct ImageKey {
         String source;
         int level;
-        bool operator==(const ImageKey &other) const { return source == other.source && level == other.level; }
+        // Zero, unless the pixels depend on the displayed size.
+        Size2i raster;
+        float stroke_scale = 1;
+        bool operator==(const ImageKey &other) const { return source == other.source && level == other.level && raster == other.raster && stroke_scale == other.stroke_scale; }
     };
     struct ImageHasher {
-        static uint32_t hash(const ImageKey &key) { return hash_fmix32(hash_murmur3_one_32(key.level,key.source.hash())); }
+        static uint32_t hash(const ImageKey &key) { return hash_fmix32(hash_murmur3_one_float(key.stroke_scale,hash_murmur3_one_32(key.raster.x,hash_murmur3_one_32(key.raster.y,hash_murmur3_one_32(key.level,key.source.hash()))))); }
     };
     HashMap<GlyphKey, Entry, GlyphHasher> glyph_entries;
     HashMap<ImageKey, Entry, ImageHasher> entries;
@@ -92,9 +95,9 @@ private:
     void retry_failed_allocations();
 	mutable Mutex image_mutex;
 	HashMap<String, Ref<Image>> decoded_sources;
-	struct SourceMetadata { Size2i size; int orientation = 1; };
+	struct SourceMetadata { Size2i size; int orientation = 1; bool non_scaling_stroke = false; };
     HashMap<String, SourceMetadata> source_metadata;
-	Ref<Image> load_image(const Ref<HTMLDocument> &document, const String &source, int width = 0, int height = 0, float content_width = 0, float content_height = 0);
+	Ref<Image> load_image(const Ref<HTMLDocument> &document, const String &source, int width = 0, int height = 0, float content_width = 0, float content_height = 0, float stroke_scale = 1);
 
 public:
     bool copy_mask_pixels(const Ref<HTMLDocument> &document,const String &source,int width,int height,float reference_width,float reference_height,uint32_t mode,Vector<uint8_t> &pixels,hcsr_image_pixels_t &output);
@@ -103,7 +106,7 @@ public:
     ~HCSRNewestRasterResources();
     HCSRNewestRasterResources(const HCSRNewestRasterResources &) = delete;
     HCSRNewestRasterResources &operator=(const HCSRNewestRasterResources &) = delete;
-	Entry resolve_image(const Ref<HTMLDocument> &document, const String &source, const Size2i &natural, const Vector2 &physical_size);
+	Entry resolve_image(const Ref<HTMLDocument> &document, const String &source, const Size2i &natural, const Size2 &display_size, float pixel_scale);
     void retain_surfaces(const HashSet<uint64_t> &live);
     void begin_asset_retention(const Ref<HTMLDocument> &document);
     void retain_image_source(const String &source);

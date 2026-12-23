@@ -641,7 +641,7 @@ bool HCSRNewestSceneRenderer::prepare(const hcsr_draw_packet_view_t &submitted, 
                 if(gpu_geometry && draw.index_count) {
                     transform_scale = appearance_scale(draw);
                 }
-                entry = resources.resolve_image(document, source, natural, destination.size * (output_scale * transform_scale));
+                entry = resources.resolve_image(document, source, natural, destination.size, output_scale * transform_scale);
 			}
 		}
         hcsr_glyph_material_t glyph = {};
