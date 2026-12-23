@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 256 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 300 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -24,6 +24,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [12](#part-12) | Flow, inline formatting and flex layout | 150–176 |
 | [13](#part-13) | Grid, tables, columns, intrinsic sizing and replay | 177–214 |
 | [14](#part-14) | Viewport, positioning, scrolling and input | 215–256 |
+| [15](#part-15) | Motion, diagnostic geometry and document compilation | 257–300 |
 
 ## Finding index
 
@@ -285,6 +286,50 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-254](#hcsr-254) | Performance | Snap and anchor selection revisit nested subtrees |
 | [HCSR-255](#hcsr-255) | Performance | Bounds helpers allocate arrays for four corners |
 | [HCSR-256](#hcsr-256) | Performance | Pointer misses perform ancestry checks before geometry rejection |
+| [HCSR-257](#hcsr-257) | Critical | Label activation can recurse until stack exhaustion |
+| [HCSR-258](#hcsr-258) | High | Repeated property descriptors can abort compilation |
+| [HCSR-259](#hcsr-259) | High | Large nth coefficients can throw or misclassify siblings |
+| [HCSR-260](#hcsr-260) | High | Custom properties differing only in case collapse in the cascade |
+| [HCSR-261](#hcsr-261) | High | Animated inheritance can erase unrelated descendant styles |
+| [HCSR-262](#hcsr-262) | High | Paint-only recascade can clear scroll snap geometry |
+| [HCSR-263](#hcsr-263) | High | Conditional registration bypasses the stylesheet parser |
+| [HCSR-264](#hcsr-264) | High | Generated content is evaluated before variable substitution |
+| [HCSR-265](#hcsr-265) | High | First-letter extraction can remove the wrong text |
+| [HCSR-266](#hcsr-266) | High | Type changes leave live controls in their original mode |
+| [HCSR-267](#hcsr-267) | High | Single and multiple selects initialize differently from incremental insertion |
+| [HCSR-268](#hcsr-268) | High | Generated text can enter editable values and selection offsets |
+| [HCSR-269](#hcsr-269) | High | Container thresholds use a fixed root font size |
+| [HCSR-270](#hcsr-270) | High | Logical sizes override stronger physical declarations |
+| [HCSR-271](#hcsr-271) | Medium | Identity individual transforms can lose stacking isolation |
+| [HCSR-272](#hcsr-272) | Medium | Anchor fallback lists are recorded without a placement consumer |
+| [HCSR-273](#hcsr-273) | Medium | Motion anchors ignore the configured reference box |
+| [HCSR-274](#hcsr-274) | Medium | Root snap state is invisible to conditional styles |
+| [HCSR-275](#hcsr-275) | Medium | A motion path can look like sticky displacement |
+| [HCSR-276](#hcsr-276) | Medium | A style reset can invalidate the query it is applying |
+| [HCSR-277](#hcsr-277) | Medium | Dynamic hyperlink behavior can disagree with link styling |
+| [HCSR-278](#hcsr-278) | Medium | Option labels leak into submitted values |
+| [HCSR-279](#hcsr-279) | Medium | Required checkbox validity depends on its submission value |
+| [HCSR-280](#hcsr-280) | Medium | Fragment parsing rejects omitted end tags accepted on initial load |
+| [HCSR-281](#hcsr-281) | Medium | Embedded style media conditions are lost on the legacy entry point |
+| [HCSR-282](#hcsr-282) | Medium | Generated text can change whether an element matches empty |
+| [HCSR-283](#hcsr-283) | Medium | Viewport dependency detection misses valid unit spellings |
+| [HCSR-284](#hcsr-284) | Medium | Nested selector expansion can grow geometrically |
+| [HCSR-285](#hcsr-285) | Medium | Geometry snapshots lose the location of point-sized boxes |
+| [HCSR-286](#hcsr-286) | Performance | Sibling path construction is quadratic in geometry captures |
+| [HCSR-287](#hcsr-287) | Performance | Bulk replacement repeatedly shifts the child list |
+| [HCSR-288](#hcsr-288) | Performance | Select initialization repeatedly searches the selected list |
+| [HCSR-289](#hcsr-289) | Performance | Form ownership walks ancestors of ordinary elements |
+| [HCSR-290](#hcsr-290) | Performance | Initial layout state allocates dozens of components per text node |
+| [HCSR-291](#hcsr-291) | Performance | Style metrics force an extra traversal even without detailed profiling |
+| [HCSR-292](#hcsr-292) | Performance | Candidate gathering allocates and sorts before every cascade cache hit |
+| [HCSR-293](#hcsr-293) | Performance | Animation resolution reparses property registrations per tick |
+| [HCSR-294](#hcsr-294) | Performance | Resize scans and recompiles media conditions before checking reuse |
+| [HCSR-295](#hcsr-295) | Performance | Container query checks test every rule against every element |
+| [HCSR-296](#hcsr-296) | Performance | Structural restyles recreate unrelated generated objects |
+| [HCSR-297](#hcsr-297) | Performance | Pseudo rule preparation repeats for each element and kind |
+| [HCSR-298](#hcsr-298) | Performance | Structural selectors repeatedly rescan sibling prefixes |
+| [HCSR-299](#hcsr-299) | Performance | Simple relational selectors traverse unrelated subtrees |
+| [HCSR-300](#hcsr-300) | Performance | Motion path polylines allocate cubic sampling structures per line |
 
 ---
 
@@ -12102,3 +12147,455 @@ Sticky and anchor bounds allocate corner arrays and reduce them repeatedly. The 
 Every eligible box encountered in reverse paint order can walk its ancestry twice before finding the point is outside. A pointer over empty space in a deep document pays this cost for many nodes.
 
 **Recommendation** — Use a cheap cached bounds rejection before ancestry walks, then combine the ancestry checks. Measure cold cache allocation separately from stationary pointer movement.
+
+---
+
+<a id="part-15"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 15 — Motion, diagnostic geometry and document compilation
+
+**First checks** — Start with the label forwarding cycle and the two unchecked parsing failures. For rendering, compare inherited color animation against a fresh style resolution on a child with a motion path. For performance, count selector visits, regenerated pseudos and registration parses before changing caches. These are static findings. No builds, runtime tests or timings were performed.
+
+**Scope** — Three complete helpers and SceneDocumentCompiler.cs lines 1–3,700. References outside this range are targeted cross-checks. The detached fragment area helper preserves the semantic box during evaluation. I found no independent defect there. Keep off-tree fragment staging, the separation of unresolved cascade inputs from computed state, and binary search over cached path geometry.
+
+<a id="hcsr-257"></a>
+
+### HCSR-257 — Label activation can recurse until stack exhaustion
+
+**Critical** · SceneDocumentCompiler.cs · [556–563](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L556) · SceneHtmlElementBehaviorSystem.cs · [24–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L24)
+
+The explicit target lookup accepts any element. A block label with id and for both set to x resolves to itself. Activation dispatches another click whose default action calls Activate on the same label. Two labels can also point at each other. A missing explicit target incorrectly falls through to a nested control. See [HTML labels](https://html.spec.whatwg.org/multipage/forms.html#the-label-element).
+
+**Recommendation** — Restrict explicit targets to labelable elements, use implicit lookup only without for, and guard against forwarding cycles. First assert target IDs without dispatching a recursive click.
+
+<a id="hcsr-258"></a>
+
+### HCSR-258 — Repeated property descriptors can abort compilation
+
+**High** · SceneDocumentCompiler.cs · [75–79](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L75) · [1117–1119](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1117) · [2676–2685](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2676) · [2895–2897](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2895)
+
+The declaration enumerator yields repeated names and registration passes them directly to ToDictionary. Two initial-value descriptors in one @property block throw ArgumentException. The compiler catches only HtmlSyntaxException. The counter-style parser already handles duplicates at 2600–2602.
+
+**Recommendation** — Fold valid descriptors in order and issue diagnostics for invalid registrations. Test a duplicate followed by an unrelated visible rule.
+
+<a id="hcsr-259"></a>
+
+### HCSR-259 — Large nth coefficients can throw or misclassify siblings
+
+**High** · SceneDocumentCompiler.cs · [3194–3206](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3194) · SceneSelectorValidation.cs · [82–89](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorValidation.cs#L82)
+
+Validation accepts arbitrary digit counts. Matching :nth-of-type(2147483648n+1) calls int.Parse on the coefficient. For 50000n-49999 at index 1 the product in the sign test is 2,500,000,000. It wraps negative in unchecked arithmetic and rejects a matching element. The matcher also strips only spaces while validation accepts tabs.
+
+**Recommendation** — Parse the formula once with bounded conversion. Compare direction directly and use widened differences and remainder. Check 50000n-49999 at index 1 and a large negative offset. Include tabs and line breaks.
+
+<a id="hcsr-260"></a>
+
+### HCSR-260 — Custom properties differing only in case collapse in the cascade
+
+**High** · SceneDocumentCompiler.cs · [1307–1323](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1307) · [1343–1351](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1343) · [1961–1968](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1961) · [1989–1990](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1989)
+
+CssPropertyKey preserves custom spelling but the winner dictionaries use OrdinalIgnoreCase. Defining --Ink as red and --ink as blue loses one entry before var() substitution. The pseudo cascade does the same. See [CSS custom property names](https://www.w3.org/TR/css-variables-1/#defining-variables).
+
+**Recommendation** — Canonicalize ordinary property names at parse time and use ordinal keys throughout cascade, rollback and animation. Verify both names on one element, an inheriting child and a pseudo.
+
+<a id="hcsr-261"></a>
+
+### HCSR-261 — Animated inheritance can erase unrelated descendant styles
+
+**High** · SceneDocumentCompiler.cs · [1679–1707](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1679) · [3373–3377](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3373) · [3462–3469](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3462) · [3543–3551](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3543) · [3625–3647](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3625)
+
+The propagation path sends only inherited changes to ApplyDeclarations. That method also recomputes containing blocks, stacking, scroll margins and motion from its input. Passing only color to a child with offset-path explicitly resets motion.Path to none even though its computed map still contains the path.
+
+**Recommendation** — Project the child’s complete updated map or provide an inherited-only updater with explicit dependencies. Animate parent color over a moving child and compare every frame to full resolution.
+
+<a id="hcsr-262"></a>
+
+### HCSR-262 — Paint-only recascade can clear scroll snap geometry
+
+**High** · SceneDocumentCompiler.cs · [2480–2483](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2480) · [3435–3469](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3435) · [3533–3541](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3533) · SceneMutationSystem.cs · [920](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L920) · SceneScrollSnapSystem.cs · [13–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L13)
+
+Reset replaces the component owning snap points. Style application restores policy and alignment but never restores points. A full recascade classified as paint-only can bypass both layout and the ScrollGeometry update. The next wheel event then has no points to choose from.
+
+**Recommendation** — Keep derived points separate from resettable CSS state. Preserve them on unchanged geometry and rebuild on relevant changes. Test a color-only recascade followed immediately by wheel input.
+
+<a id="hcsr-263"></a>
+
+### HCSR-263 — Conditional registration bypasses the stylesheet parser
+
+**High** · SceneDocumentCompiler.cs · [1110–1119](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1110) · [2547–2559](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2547) · [2676–2691](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2676)
+
+A separate regex searches raw CSS. An @property inside a comment or a false media query can still provide an initial value and disable inheritance. Missing syntax or inherits silently receives defaults, while universal syntax without an initial value is discarded. See [registration requirements](https://www.w3.org/TR/css-properties-values-api-1/#at-property-rule).
+
+**Recommendation** — Collect registrations during the active rule walk and validate them once. Test a commented registration and a viewport crossing with var() fallback colors.
+
+<a id="hcsr-264"></a>
+
+### HCSR-264 — Generated content is evaluated before variable substitution
+
+**High** · SceneDocumentCompiler.cs · [1723–1727](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1723) · [1892–1899](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1892) · [1982–2003](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1982) · [2245–2289](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2245)
+
+ResolvePseudoValues returns cascaded tokens. For a before pseudo whose content is var(--badge), the text evaluator handles attr and counters but has no var branch. The later computed subtree pass receives an already constructed empty text node. The same ordering affects image runs and conditional display.
+
+**Recommendation** — Resolve pseudo declarations against the originating style before testing display, running counters or materializing text and images. Compare a literal badge with an inherited variable and a fallback.
+
+<a id="hcsr-265"></a>
+
+### HCSR-265 — First-letter extraction can remove the wrong text
+
+**High** · SceneDocumentCompiler.cs · [1892–1908](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1892) · [2113–2137](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2113)
+
+The search excludes text pseudos but accepts any authored descendant with a letter, including hidden descendants. A visible before prefix is ignored. A parent block and nested block can each consume a successive letter from the same source. See [first-letter selection](https://www.w3.org/TR/css-pseudo-4/#first-letter-pseudo).
+
+**Recommendation** — Resolve a single eligible first-line range in formatting order, including in-flow generated text. Apply nested styles to that range. Test hidden spans, nested paragraphs and generated prefixes.
+
+<a id="hcsr-266"></a>
+
+### HCSR-266 — Type changes leave live controls in their original mode
+
+**High** · SceneDocumentCompiler.cs · [719–777](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L719) · [863–917](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L863) · SceneMutationSystem.cs · [394–448](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L394)
+
+Changing an input from text to password updates attributes and can rematch CSS but does not rebuild the control kind. A freshly compiled password field and the mutated field can therefore use different text presentation. Range and checkbox switches also retain incompatible editing state.
+
+**Recommendation** — Centralize control mode transitions, migrate applicable value and selection state, and invalidate layout and paint together. Compare mutated and freshly loaded controls for masking, focus and intrinsic size.
+
+<a id="hcsr-267"></a>
+
+### HCSR-267 — Single and multiple selects initialize differently from incremental insertion
+
+**High** · SceneDocumentCompiler.cs · [424–456](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L424)
+
+Only the preserveSelection path collapses competing selected options to one. Initial single selects can keep several and display the first. Initial multiple selects with no selected option force index zero. A disabled first item is eligible on initial load. See [HTML select state](https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element).
+
+**Recommendation** — Share the selectedness algorithm across construction and mutation. Account for display size, multiple and disabled groups. Compare visible labels, checked styles and submitted values.
+
+<a id="hcsr-268"></a>
+
+### HCSR-268 — Generated text can enter editable values and selection offsets
+
+**High** · SceneDocumentCompiler.cs · [171–207](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L171) · [460–487](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L460) · [2030–2034](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2030) · [2127–2129](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2127)
+
+Editable snapshots and rebuilds enumerate every TextComponent. After initial styling this includes generated before text and first-letter copies. SourceText still contains the extracted prefix. Inserting a child into an editable heading can duplicate the first letter in its stored value or move the caret.
+
+**Recommendation** — Use a shared authored text iterator that excludes generated subtrees. Exercise insertion and removal with a decorative prefix, a first letter and a selection spanning two nodes.
+
+<a id="hcsr-269"></a>
+
+### HCSR-269 — Container thresholds use a fixed root font size
+
+**High** · SceneDocumentCompiler.cs · [2841–2843](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2841) · [2884–2886](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2884)
+
+Both normalization paths supply 16 and 19.2 as root metrics. With a 20px root, a 30rem width threshold should evaluate at 600px. A 540px container can enter the wide branch using 480px.
+
+**Recommendation** — Use the current root metrics as the computed tree does. Include changes to root font size and line height without resizing.
+
+<a id="hcsr-270"></a>
+
+### HCSR-270 — Logical sizes override stronger physical declarations
+
+**High** · SceneDocumentCompiler.cs · [3223–3261](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3223) · [4169–4178](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4169)
+
+Sizing writes physical fields first and then replaces them whenever a logical value exists. In horizontal text an ordinary inline-size of 100px can overwrite an important width of 200px. The same pattern covers min and max. See [logical and physical property mapping](https://www.w3.org/TR/css-logical-1/#conflict-resolution).
+
+**Recommendation** — Compare the cascade priority for each mapped pair as the edge code does. Cover reversed order, layers, importance and vertical writing.
+
+<a id="hcsr-271"></a>
+
+### HCSR-271 — Identity individual transforms can lose stacking isolation
+
+**Medium** · SceneDocumentCompiler.cs · [3348–3353](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3348) · [3625–3647](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3625) · SceneProjectedGeometry.cs · [89–104](thirdparty/hcsr_newest/src/Renderer.Scene/SceneProjectedGeometry.cs#L89)
+
+Stacking checks numeric displacement, angle and scale. Explicit scale 1 or rotate 0deg looks like an absent transform. A high z-index child can escape a parent that should isolate it. See [individual transforms](https://www.w3.org/TR/css-transforms-2/#individual-transforms).
+
+**Recommendation** — Determine isolation from the computed non-none values, independently of matrix equality. Compare overlap at the identity frame and either side of it.
+
+<a id="hcsr-272"></a>
+
+### HCSR-272 — Anchor fallback lists are recorded without a placement consumer
+
+**Medium** · SceneDocumentCompiler.cs · [3564–3572](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3564) · SceneLayoutSystem.cs · [142](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L142) · ScenePositioningSystem.cs · [318–355](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L318)
+
+The compiler stores position-try-fallbacks. The other reference to TryFallbacks checks its count for layout eligibility. Placement never evaluates the candidates. A tooltip near the bottom can stay offscreen despite flip-block. This is separate from the inline anchor() fallback in HCSR-234.
+
+**Recommendation** — Try supported alternatives against actual available space during placement, or diagnose unsupported values. Test a flip after viewport shrink.
+
+<a id="hcsr-273"></a>
+
+### HCSR-273 — Motion anchors ignore the configured reference box
+
+**Medium** · SceneDocumentCompiler.cs · [3543–3561](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3543) · SceneViewportSystem.cs · [378–381](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L378) · SceneMotionPath.cs · [46–76](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs#L46)
+
+The compiler saves motion.TransformBox but propagation passes border dimensions. With asymmetric padding and transform-box content-box, a percentage anchor uses the wrong reference origin and extent. ResolveAnchor also ignores all tokens after the second in edge-offset positions. See [motion anchors](https://www.w3.org/TR/motion-1/#offset-anchor-property).
+
+**Recommendation** — Resolve the reference rectangle once and use a shared CSS position resolver including edge offsets. Test right 10px bottom 5px with asymmetric borders.
+
+<a id="hcsr-274"></a>
+
+### HCSR-274 — Root snap state is invisible to conditional styles
+
+**Medium** · SceneDocumentCompiler.cs · [2859–2864](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2859) · SceneScrollMetrics.cs · [49–55](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollMetrics.cs#L49) · SceneScrollSnapSystem.cs · [9–16](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L9) · [34–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L34)
+
+NearestScroller returns null for a document snap target and the query immediately treats it as unsnapped. The snap producer stores root points on the root style owner. Nested queries also check only the start of an oversized free range.
+
+**Recommendation** — Read root and nested snap state from the same owner used for motion. Track selected targets per axis and test a document section and a taller-than-viewport item.
+
+<a id="hcsr-275"></a>
+
+### HCSR-275 — A motion path can look like sticky displacement
+
+**Medium** · SceneDocumentCompiler.cs · [2865–2871](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2865) · SceneViewportSystem.cs · [380–389](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L380)
+
+The stuck query reconstructs the unconstrained matrix without motion. A stationary sticky item displaced down by its path can satisfy stuck top before scrolling.
+
+**Recommendation** — Publish actual sticky displacement from the constraint step and query it directly. Test nonzero motion with zero sticky correction.
+
+<a id="hcsr-276"></a>
+
+### HCSR-276 — A style reset can invalidate the query it is applying
+
+**Medium** · SceneDocumentCompiler.cs · [1043–1045](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1043) · [1532–1557](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1532) · [2482–2483](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2482) · [2799–2805](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2799) · [2859–2871](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2859)
+
+The query key is measured before Apply. The input snapshot omits snap points, then reset discards them before matching the rule. A snapped highlight can vanish even though the saved key says true, preventing a retry after layout rebuilds points.
+
+**Recommendation** — Capture a coherent set of query inputs including scroll state, sticky displacement and font metrics before reset. Compare key outcomes with the actual applied matches.
+
+<a id="hcsr-277"></a>
+
+### HCSR-277 — Dynamic hyperlink behavior can disagree with link styling
+
+**Medium** · SceneDocumentCompiler.cs · [491–511](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L491) · [719–777](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L719) · [3168–3169](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3168) · SceneHtmlElementBehaviorSystem.cs · [53–59](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L53)
+
+Link selectors consult live href while activation uses the initial behavior kind. Adding href can style a link that never navigates. Removing it can leave an activation that enqueues an empty destination. Host action strings are copied only at attachment too.
+
+**Recommendation** — Refresh the affected behavior fields on attribute changes and explicitly check live link eligibility before dispatch.
+
+<a id="hcsr-278"></a>
+
+### HCSR-278 — Option labels leak into submitted values
+
+**Medium** · SceneDocumentCompiler.cs · [417–425](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L417) · [454–456](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L454)
+
+An option with label Short and text Long without a value attribute stores Short as its value. Text comes from current presentation and is only trimmed. Rebuilding after text transformation can change the stored value.
+
+**Recommendation** — Compute option text from authored content using option whitespace rules. Keep the display label separate from the value fallback. Test insertion before and after text transformation.
+
+<a id="hcsr-279"></a>
+
+### HCSR-279 — Required checkbox validity depends on its submission value
+
+**Medium** · SceneDocumentCompiler.cs · [879–885](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L879) · [3087–3090](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3087) · [3153–3165](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3153)
+
+An unchecked required checkbox with value yes bypasses the empty-value condition and can match valid. A radio without its own checked flag cannot determine group validity from this function either.
+
+**Recommendation** — Share control-specific validation with submission and invalidate every affected group member when checkedness changes.
+
+<a id="hcsr-280"></a>
+
+### HCSR-280 — Fragment parsing rejects omitted end tags accepted on initial load
+
+**Medium** · SceneDocumentCompiler.cs · [51–57](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L51) · [116–127](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L116) · [245–268](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L245) · [313–323](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L313)
+
+Document compilation completes omitted tags. Fragment validation and insertion use a strict stack. The same two list items written as `<li>A<li>B` can load in a document and fail when replacing list content.
+
+**Recommendation** — Keep off-tree staging and give both prepared and raw fragments context-aware omitted-tag handling. Compare equivalent list, option and row fragments.
+
+<a id="hcsr-281"></a>
+
+### HCSR-281 — Embedded style media conditions are lost on the legacy entry point
+
+**Medium** · SceneDocumentCompiler.cs · [18–30](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L18) · [67–71](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L67) · [82–94](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L82)
+
+The direct HTML overload collects every style body as unconditional author CSS. A print-only style can hide screen content. This finding concerns the legacy collector, not every supplied stylesheet path.
+
+**Recommendation** — Carry each style element’s media condition into compilation and compare direct HTML and prepared-source rendering.
+
+<a id="hcsr-282"></a>
+
+### HCSR-282 — Generated text can change whether an element matches empty
+
+**Medium** · SceneDocumentCompiler.cs · [1892–1899](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1892) · [1918–1926](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1918) · [2030–2034](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2030) · [3069–3070](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3069)
+
+An empty element can gain a text-bearing before pseudo before the after selector is evaluated. The empty test considers that generated text. With matching :empty rules for both pseudos, creating the first can suppress the second.
+
+**Recommendation** — Base structural matching on authored children and source text. Compare both pseudos on first application and recascade.
+
+<a id="hcsr-283"></a>
+
+### HCSR-283 — Viewport dependency detection misses valid unit spellings
+
+**Medium** · SceneDocumentCompiler.cs · [1471–1483](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1471) · [1519–1521](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1519)
+
+The dependency regex omits exponent notation. With font-size 1e1vw as the only viewport dependency, the matcher cannot start at the 1 after e and the resize path can return without recomputing text.
+
+**Recommendation** — Derive unit dependencies from parsed values and store them on the compiled source and inline inputs. Compare resize with fresh compile for 10vw and 1e1vw.
+
+<a id="hcsr-284"></a>
+
+### HCSR-284 — Nested selector expansion can grow geometrically
+
+**Medium** · SceneDocumentCompiler.cs · [2609–2623](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2609) · [2649–2674](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2649)
+
+Each nesting level serializes the full parent list into a new :is expression for each child and every ampersand. Repeated two-way alternatives can double the text each level before selector compilation.
+
+**Recommendation** — Represent the shared parent selector structurally. Track expanded size and compilation time by nesting depth and preserve parent specificity.
+
+<a id="hcsr-285"></a>
+
+### HCSR-285 — Geometry snapshots lose the location of point-sized boxes
+
+**Medium** · SceneGeometrySnapshot.cs · [104–113](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeometrySnapshot.cs#L104) · [135–149](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeometrySnapshot.cs#L135)
+
+The early return replaces a valid zero-by-zero box at a nonzero translated position with the origin. A parity test can miss a moved point anchor even though the method preserves one-dimensional boxes.
+
+**Recommendation** — Distinguish absent layout from a positioned degenerate box and project the latter’s origin. Restrict changes to diagnostic capture.
+
+<a id="hcsr-286"></a>
+
+### HCSR-286 — Sibling path construction is quadratic in geometry captures
+
+**Performance** · SceneGeometrySnapshot.cs · [54–61](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeometrySnapshot.cs#L54) · [121–132](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeometrySnapshot.cs#L121)
+
+Each path recomputes sibling ordinal by rescanning the prefix at every ancestor. A flat list of 5000 same-tag entries visits 12,497,500 preceding siblings for that level alone. This is diagnostic work, not a measured frame cost.
+
+**Recommendation** — Build tag ordinals once per parent and reuse path prefixes in one traversal. Keep capture outside renderer timing.
+
+<a id="hcsr-287"></a>
+
+### HCSR-287 — Bulk replacement repeatedly shifts the child list
+
+**Performance** · SceneDocumentCompiler.cs · [125–142](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L125) · [345–383](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L345) · SceneModel.cs · [197–218](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L197)
+
+Removing children from the front shifts the remaining list. Moving staged nodes in order removes each from the staging list too. A wide replacement therefore performs repeated tail copies on both sides. Initial document normalization uses similar reparenting.
+
+**Recommendation** — Provide a bulk child splice that validates first, preserves order and parent references, and invalidates affected topology once. Compare 1k and 10k siblings.
+
+<a id="hcsr-288"></a>
+
+### HCSR-288 — Select initialization repeatedly searches the selected list
+
+**Performance** · SceneDocumentCompiler.cs · [411–453](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L411)
+
+A multiple select with n selected options calls List.Contains for each option. The checks alone grow quadratically.
+
+**Recommendation** — Keep ordered selected indices for the control and use a bitmap or ordered cursor when publishing option flags.
+
+<a id="hcsr-289"></a>
+
+### HCSR-289 — Form ownership walks ancestors of ordinary elements
+
+**Performance** · SceneDocumentCompiler.cs · [305–308](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L305) · [507–511](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L507) · [535–555](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L535) · [577–590](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L577)
+
+Every element gets a behavior component, including ordinary divs. Finalization resolves the nearest form for all of them. A deeply nested document without controls still repeats ancestor walks.
+
+**Recommendation** — Carry the nearest form in traversal state or restrict lookup to behavior consumers. Preserve explicit form references and radio ownership changes.
+
+<a id="hcsr-290"></a>
+
+### HCSR-290 — Initial layout state allocates dozens of components per text node
+
+**Performance** · SceneDocumentCompiler.cs · [283–289](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L283) · [620–669](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L620) · [2030–2034](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2030)
+
+Short text runs and generated labels receive grid, flex, query, snap, animation and paint state regardless of use. This is a construction and retention candidate. Actual retained cost depends on each component’s backing storage.
+
+**Recommendation** — Measure allocations by component type in text-heavy pages. Move rarely written state to shared immutable defaults or lazy storage only where Get and mutation semantics stay equivalent.
+
+<a id="hcsr-291"></a>
+
+### HCSR-291 — Style metrics force an extra traversal even without detailed profiling
+
+**Performance** · SceneDocumentCompiler.cs · [1048–1064](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1048)
+
+Count enumerates cascadeNodes to populate the subject metric. The immediately following projection enumerates the same tree and repeats the element test.
+
+**Recommendation** — Increment the metric during the projection loop. Separate traversal and reset time from rule compilation in the profile.
+
+<a id="hcsr-292"></a>
+
+### HCSR-292 — Candidate gathering allocates and sorts before every cascade cache hit
+
+**Performance** · SceneDocumentCompiler.cs · [1253–1305](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1253) · [1375–1387](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1375) · [1404–1415](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1404) · SceneModel.cs · [450–455](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L450)
+
+Each subject splits classes, constructs prefixed keys, deduplicates, orders all candidates and materializes matched rules before consulting combinations. Repeated rows still pay this preparation on hits.
+
+**Recommendation** — Reuse compiled bucket identities and merge already ordered buckets where cheaper. Probe with reusable scratch storage and copy only on insertion. Preserve exact rule identity and source order.
+
+<a id="hcsr-293"></a>
+
+### HCSR-293 — Animation resolution reparses property registrations per tick
+
+**Performance** · SceneDocumentCompiler.cs · [1117–1119](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1117) · [1156](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1156) · [1636–1644](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1636) · [1667–1670](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1667)
+
+Any animated custom property can trigger a regex pass over every stylesheet followed by regrouping registrations already owned by the active cascade cache.
+
+**Recommendation** — Use the validated registration collection for the current source and condition generation. Measure parse counts while animating one variable for 120 frames.
+
+<a id="hcsr-294"></a>
+
+### HCSR-294 — Resize scans and recompiles media conditions before checking reuse
+
+**Performance** · SceneDocumentCompiler.cs · [1471–1516](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1471) · [2694–2700](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2694)
+
+Building the viewport key rescans stylesheet blocks and inline styles. CollectMedia calls MatchesMediaQuery without the cached programs, causing fresh compilation even when outcomes are unchanged.
+
+**Recommendation** — Record viewport dependency metadata and media programs during parsing. Reevaluate current predicates on resize and account for newly activated nested conditions.
+
+<a id="hcsr-295"></a>
+
+### HCSR-295 — Container query checks test every rule against every element
+
+**Performance** · SceneDocumentCompiler.cs · [1532–1556](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1532) · [2799–2805](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2799)
+
+A single conditional rule triggers capture of every element. Every check walks every element against the full conditional list even when the subject index could exclude most pairs. The first empty match list also differs from a null key.
+
+**Recommendation** — Index conditional rules by eligible subjects and restrict capture to required inputs. Preserve changes in eligibility and compare results with the full traversal.
+
+<a id="hcsr-296"></a>
+
+### HCSR-296 — Structural restyles recreate unrelated generated objects
+
+**Performance** · SceneDocumentCompiler.cs · [1078–1087](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1078) · [1717–1734](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1717) · [2027–2044](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2027) · [2383–2397](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2383)
+
+Even with structural roots supplied, reset removes all pseudos and scans every text prefix. Generation reconstructs them across the document. One row insertion can churn thousands of unchanged marker IDs and their style components.
+
+**Recommendation** — Measure pseudo creation per insertion. Reuse unchanged generated objects keyed by origin and kind, recomputing affected counter, quote and selector scopes. Keep full regeneration as the comparison oracle.
+
+<a id="hcsr-297"></a>
+
+### HCSR-297 — Pseudo rule preparation repeats for each element and kind
+
+**Performance** · SceneDocumentCompiler.cs · [1869–1903](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1869) · [1920–1925](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1920) · [1974–1992](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L1974)
+
+The resolver scans for all and rollback then scans for matches. A single pseudo rule using all also triggers rebuilding the resettable property set for every relevant origin.
+
+**Recommendation** — Group compiled rules by kind and subject, with precomputed reset sets and rollback flags. Compare generated values and allocations for marker-heavy lists.
+
+<a id="hcsr-298"></a>
+
+### HCSR-298 — Structural selectors repeatedly rescan sibling prefixes
+
+**Performance** · SceneDocumentCompiler.cs · [2924–2929](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2924) · [2942–2948](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2942) · [3171–3206](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3171)
+
+Each last-of-type query reverses and filters siblings again. Even adjacent-sibling matching first locates the subject from the start. Evaluating these selectors over all rows scales quadratically.
+
+**Recommendation** — Share element indices, type ordinals and neighboring element links per parent topology generation. Reuse them for diagnostic paths where semantics agree.
+
+<a id="hcsr-299"></a>
+
+### HCSR-299 — Simple relational selectors traverse unrelated subtrees
+
+**Performance** · SceneDocumentCompiler.cs · [3111–3132](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3111)
+
+A failed :has(+ .selected) searches every following sibling and descendant despite the sole adjacent combinator. A direct-child test also descends to grandchildren. Repeated negative matches amplify the cost.
+
+**Recommendation** — Compile traversal limits for simple relations. Keep the general search for chains that can reach further siblings or descendants.
+
+<a id="hcsr-300"></a>
+
+### HCSR-300 — Motion path polylines allocate cubic sampling structures per line
+
+**Performance** · SceneMotionPath.cs · [79–109](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs#L79) · [111–123](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs#L111) · [156](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs#L156) · [176–178](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs#L176)
+
+Straight lines are promoted to cubic objects with a sample list and array even when distance interpolation is linear. A long polyline pays this once per segment during parsing.
+
+**Recommendation** — Use compact linear segments with direct position and direction sampling. Preserve the existing cached path and binary search. Compare endpoint directions, zero-length segments and parse allocations.

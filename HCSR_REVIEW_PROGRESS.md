@@ -1,12 +1,12 @@
 # HCSR review progress
 
-[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–14 recorded · Next ID **HCSR-257**
+[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–15 recorded · Next ID **HCSR-301**
 
-**38,124 of 215,650 lines reviewed (17.68%).** 128 of 1,225 text files complete. 177,526 lines in 1,097 files remain.
+**42,239 of 215,650 lines reviewed (19.59%).** 131 of 1,225 text files complete. 173,411 lines in 1,094 files remain.
 
 ## Resume here
 
-Continue sequentially with [SceneMotionPath.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs) at line 1, then SceneGeometrySnapshot.cs and SceneFragmentPaintGeometry.cs. Compare projected and fragment geometry with paint and input. Follow through into SceneDocumentCompiler.cs.
+Continue sequentially with [SceneDocumentCompiler.cs line 3,701](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3701) through line 5,883. Trace cascade precedence, computed units, paint state and inheritance. Then check the incremental style and selector helpers against these paths.
 
 Preserve same-frame latency and rendering accuracy. Keep source review read-only. For each installment, append findings with stable IDs, evidence, examples and recommended fixes. Separate measured results from predictions. Record any partial ranges explicitly and count each line once.
 
@@ -18,7 +18,7 @@ Preserve same-frame latency and rendering accuracy. Keep source review read-only
 
 - Tracked text includes tests, examples, tools and documentation. Binary files are outside the line count. The original 474,719 lines included 259,069 vendored lines.
 
-- Parts 1–11 were reconstructed from their installment ledgers. All 128 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
+- Parts 1–11 were reconstructed from their installment ledgers. All 131 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
 
 ## Installments
 
@@ -38,8 +38,13 @@ Preserve same-frame latency and rendering accuracy. Keep source review read-only
 | [12](HCSR_CODE_REVIEW.md#part-12) | 0 complete, 1 partial | 3,355 | 30,172 | 150–176 |
 | [13](HCSR_CODE_REVIEW.md#part-13) | 7 completed | 4,375 | 34,547 | 177–214 |
 | [14](HCSR_CODE_REVIEW.md#part-14) | 13 | 3,577 | 38,124 | 215–256 |
+| [15](HCSR_CODE_REVIEW.md#part-15) | 3 complete, 1 partial | 4,115 | 42,239 | 257–300 |
 
 Part 12 covered SceneLayoutSystem.cs lines 1–3,355. Part 13 covered lines 3,356–7,231 and six complete helpers. The completed-file ledger counts the layout file once.
+
+## In progress
+
+Part 15 covered [thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs) lines 1–3,700 of 5,883. Lines 3,701–5,883 remain (2,183 lines). This file is excluded from both tables below.
 
 ## Completed files
 
@@ -173,6 +178,9 @@ Part 12 covered SceneLayoutSystem.cs lines 1–3,355. Part 13 covered lines 3,35
 | 14 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneMeshClipping.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMeshClipping.cs) | 1–154 |
 | 14 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs) | 1–953 |
 | 14 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneEventSystem.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneEventSystem.cs) | 1–345 |
+| 15 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs) | 1–223 |
+| 15 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeometrySnapshot.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeometrySnapshot.cs) | 1–153 |
+| 15 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneFragmentPaintGeometry.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneFragmentPaintGeometry.cs) | 1–39 |
 
 ## Pending files
 
@@ -1106,17 +1114,14 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssColor.cs` | 213 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssRuleSyntax.cs` | 61 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs` | 315 |
-| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs` | 5,883 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneEnvironmentInputs.cs` | 80 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFieldsetGeometry.cs` | 57 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFilterColor.cs` | 33 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFontFeatures.cs` | 25 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFontStyle.cs` | 42 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFontVariations.cs` | 22 |
-| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFragmentPaintGeometry.cs` | 39 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFunctionalColors.cs` | 19 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeneratedContentGrammar.cs` | 57 |
-| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeometrySnapshot.cs` | 153 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs` | 340 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlFragment.cs` | 35 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlSelectorState.cs` | 93 |
@@ -1129,7 +1134,6 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMemoryCensus.cs` | 160 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMemoryDiagnostics.cs` | 20 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs` | 650 |
-| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs` | 223 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/ScenePacketProfiling.cs` | 70 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/ScenePagePreload.cs` | 43 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/ScenePredefinedCounterStyles.cs` | 96 |
