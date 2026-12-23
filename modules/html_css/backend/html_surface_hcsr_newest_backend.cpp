@@ -934,7 +934,11 @@ Error HTMLSurfaceHCSRNewestBackend::prepare_host_frame(uint64_t p_host_frame, do
 	state->preparation_count++;
 	state->preparation_milliseconds = (double)(OS::get_singleton()->get_ticks_usec() - preparation_start_usec) / 1000.0;
 	state->maximum_preparation_milliseconds = MAX(state->maximum_preparation_milliseconds, state->preparation_milliseconds);
-	state->queued_generation = state->generation_base + result.scene_generation;
+	// Announce the generation of the drawing itself, which rendering reports once
+	// active. result.scene_generation counts steps, including those that change nothing.
+	hcsr_draw_packet_view_t prepared_view;
+	initialize_abi(prepared_view);
+	if (hcsr_draw_packet_get_view(state->pending_packet, &prepared_view) == HCSR_OK) state->queued_generation = state->generation_base + prepared_view.scene_generation;
 	state->prepared.generation_base = state->generation_base;
 	state->render_pending = true;
 	RenderingServer::get_singleton()->call_on_render_thread(callable_mp_static(&HTMLSurfaceHCSRNewestBackend::_render_on_render_thread).bind((uint64_t)(uintptr_t)state));

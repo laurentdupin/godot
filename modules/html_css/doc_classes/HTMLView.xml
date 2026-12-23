@@ -83,7 +83,7 @@
 		<signal name="frame_queued">
 			<param index="0" name="generation" type="int" />
 			<description>
-				Emitted after a logical frame is submitted to the selected renderer backend.
+				Emitted after a logical frame with a new drawing is submitted to the selected renderer backend. [signal frame_activated] later reports the same [param generation]. A requested frame that changes nothing keeps the current generation and does not emit either signal.
 			</description>
 		</signal>
 		<signal name="frame_budget_missed">
