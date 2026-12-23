@@ -103,8 +103,12 @@ struct HTMLSurfaceHCSRNewestBackend::State : HCSRNewestPresentationOutput {
 	bool presentation_changed = false;
 	bool needs_another_frame = false;
 	uint64_t queued_generation = 0;
+	// Each scene counts from one. Generations seen by callers continue across
+	// replaced documents, so a new page never looks older than the previous one.
+	uint64_t generation_base = 0;
 	struct PreparedFrame {
 		uint64_t host_frame = 0;
+		uint64_t generation = 0;
 		double time_seconds = 0.0;
 		Size2i physical_size;
 		Color background;
@@ -427,7 +431,7 @@ void HTMLSurfaceHCSRNewestBackend::_render_on_render_thread(uint64_t p_state_poi
 	hcsr_draw_packet_view_t packet;
 	initialize_abi(packet);
 	bool rendered = hcsr_draw_packet_get_view(packet_handle, &packet) == HCSR_OK;
-	const uint64_t rendered_generation = rendered ? packet.scene_generation : 0;
+	const uint64_t rendered_generation = rendered ? prepared.generation : 0;
 	const Size2i rendered_logical_size = rendered
 			? Size2i(Math::ceil(packet.viewport_width), Math::ceil(packet.viewport_height))
 			: Size2i();
@@ -706,6 +710,7 @@ Error HTMLSurfaceHCSRNewestBackend::_rebuild_scene() {
 		set_terminal(state, scene_error(state, "hcsr_newest could not create the scene."));
 		return ERR_CANT_CREATE;
 	}
+	state->generation_base = state->queued_generation;
 	if (profile) {
 		const uint64_t scene_end = OS::get_singleton()->get_ticks_usec();
 		print_line("HCSR_SCENE_CREATE|" + uitos(scene_start - source_start) + "|" + uitos(scene_end - scene_start));
@@ -723,7 +728,7 @@ Error HTMLSurfaceHCSRNewestBackend::_rebuild_scene() {
 		// Preloading is optional: unloading a hint must not lose accepted markup.
 		const uint64_t preload = state->preloads.has(batch.preload) ? batch.preload : 0;
 		const hcsr_result_t mutation_result = hcsr_scene_apply_mutations_with_preload(state->scene, mutations.ptr(), mutations.size(), preload);
-		if (mutation_result == HCSR_INVALID_ARGUMENT || mutation_result == HCSR_UNSUPPORTED) {
+		if (mutation_result == HCSR_INVALID_ARGUMENT || mutation_result == HCSR_UNSUPPORTED || mutation_result == HCSR_NOT_FOUND) {
 			state->last_mutation_rejection = scene_error(state, "Queued startup HTML mutation was rejected.");
 			state->mutation_rejected_frames++;
 			ERR_PRINT(state->last_mutation_rejection);
@@ -929,7 +934,8 @@ Error HTMLSurfaceHCSRNewestBackend::prepare_host_frame(uint64_t p_host_frame, do
 	state->preparation_count++;
 	state->preparation_milliseconds = (double)(OS::get_singleton()->get_ticks_usec() - preparation_start_usec) / 1000.0;
 	state->maximum_preparation_milliseconds = MAX(state->maximum_preparation_milliseconds, state->preparation_milliseconds);
-	state->queued_generation = result.scene_generation;
+	state->queued_generation = state->generation_base + result.scene_generation;
+	state->prepared.generation = state->queued_generation;
 	state->render_pending = true;
 	RenderingServer::get_singleton()->call_on_render_thread(callable_mp_static(&HTMLSurfaceHCSRNewestBackend::_render_on_render_thread).bind((uint64_t)(uintptr_t)state));
 	return OK;
@@ -1305,10 +1311,11 @@ Error HTMLSurfaceHCSRNewestBackend::_apply_mutations(const hcsr_mutation_t *p_mu
 			owned.id = String::utf8(mutation.element_id.data, mutation.element_id.length).utf8();
 			owned.name = mutation.name.length ? String::utf8(mutation.name.data, mutation.name.length).utf8() : CharString();
 			owned.value = mutation.value.length ? String::utf8(mutation.value.data, mutation.value.length).utf8() : CharString();
-			if (owned.id.is_empty() || ((mutation.kind == HCSR_MUTATION_SET_ATTRIBUTE || mutation.kind == HCSR_MUTATION_REMOVE_ATTRIBUTE) && owned.name.is_empty())) return ERR_INVALID_PARAMETER;
+			if ((owned.id.is_empty() && mutation.kind != HCSR_MUTATION_SET_BODY_INNER_HTML) || ((mutation.kind == HCSR_MUTATION_SET_ATTRIBUTE || mutation.kind == HCSR_MUTATION_REMOVE_ATTRIBUTE) && owned.name.is_empty())) return ERR_INVALID_PARAMETER;
 			// Startup batches precede scene creation. Reject malformed fragments now,
 			// just as the scene ABI does, instead of terminalizing on first draw.
-			if ((mutation.kind == HCSR_MUTATION_SET_INNER_HTML || mutation.kind == HCSR_MUTATION_INSERT_HTML) &&
+			if ((mutation.kind == HCSR_MUTATION_SET_INNER_HTML || mutation.kind == HCSR_MUTATION_INSERT_HTML ||
+						mutation.kind == HCSR_MUTATION_SET_BODY_INNER_HTML) &&
 					hcsr_validate_html_fragment(state->runtime, utf8_view(owned.value)) != HCSR_OK) {
 				return ERR_INVALID_DATA;
 			}
@@ -1319,8 +1326,10 @@ Error HTMLSurfaceHCSRNewestBackend::_apply_mutations(const hcsr_mutation_t *p_mu
 			batch.mutations.push_back(owned);
 		}
 		state->pending_mutations.push_back(batch);
-	} else if (hcsr_scene_apply_mutations_with_preload(state->scene, p_mutations, p_count, p_preload) != HCSR_OK) {
-		return ERR_INVALID_DATA;
+	} else {
+		const hcsr_result_t mutation_result = hcsr_scene_apply_mutations_with_preload(state->scene, p_mutations, p_count, p_preload);
+		if (mutation_result == HCSR_NOT_FOUND) return ERR_DOES_NOT_EXIST;
+		if (mutation_result != HCSR_OK) return ERR_INVALID_DATA;
 	}
 	state->needs_another_frame = true;
 	if (state->input_queued_usec == 0) state->input_queued_usec = OS::get_singleton()->get_ticks_usec();
@@ -1365,6 +1374,15 @@ Error HTMLSurfaceHCSRNewestBackend::set_element_inner_html(const StringName &p_i
 	initialize_abi(mutation);
 	mutation.kind = HCSR_MUTATION_SET_INNER_HTML;
 	mutation.element_id = utf8_view(id);
+	mutation.value = utf8_view(value);
+	return _apply_mutation(mutation);
+}
+
+Error HTMLSurfaceHCSRNewestBackend::set_body_inner_html(const String &p_html_fragment) {
+	const CharString value = p_html_fragment.utf8();
+	hcsr_mutation_t mutation;
+	initialize_abi(mutation);
+	mutation.kind = HCSR_MUTATION_SET_BODY_INNER_HTML;
 	mutation.value = utf8_view(value);
 	return _apply_mutation(mutation);
 }

@@ -88,6 +88,7 @@ public:
 	virtual Error unload_page(uint64_t p_preload) override;
 	virtual Error set_element_inner_html_with_preload(const StringName &p_id, const String &p_html_fragment, uint64_t p_preload) override;
 	virtual Error set_element_inner_html(const StringName &p_id, const String &p_html_fragment) override;
+	virtual Error set_body_inner_html(const String &p_html_fragment) override;
 	virtual Error set_element_attribute(const StringName &p_id, const StringName &p_name, const String &p_value) override;
 	virtual Error remove_element_attribute(const StringName &p_id, const StringName &p_name) override;
 	virtual Error set_element_style(const StringName &p_id, const String &p_css_text) override;
