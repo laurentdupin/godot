@@ -433,7 +433,13 @@ Array HTMLRenderSurface::describe_backdrop_filter_regions() const {
 		regions.push_back(backdrop_filter_region_to_dictionary(region));
 	}
 	if (regions.is_empty()) {
-		for (const HTMLGPUBackdropEffect &effect : get_gpu_backdrop_frame().effects) {
+		// Ask for the published frame: hosts that do not poll for output have
+		// not copied it yet.
+		HTMLGPUBackdropFrame published = gpu_backdrop_frame;
+		if (backend != nullptr) {
+			backend->get_gpu_backdrop_frame(published);
+		}
+		for (const HTMLGPUBackdropEffect &effect : published.effects) {
 			HTMLBackdropFilterRegion region;
 			region.bounds = effect.bounds;
 			region.blur_radius_css_px = effect.blur_radius_css_px;

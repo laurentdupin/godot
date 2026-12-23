@@ -1368,11 +1368,11 @@ void HTMLView::_update_host_pointer_hover(const Vector2 &p_html_position) {
 	}
 }
 
-void HTMLView::_clear_host_pointer_hover(const StringName &p_phase) {
+void HTMLView::_clear_host_pointer_hover(const StringName &p_phase, MouseButton p_button) {
 	if (!pointer_hover_active) {
 		return;
 	}
-	_emit_pointer_phase(p_phase, pointer_hover_hit, pointer_last_html_position, MouseButton::NONE);
+	_emit_pointer_phase(p_phase, pointer_hover_hit, pointer_last_html_position, p_button);
 	pointer_hover_active = false;
 	pointer_hover_hit = HTMLElementHit();
 }
@@ -1472,7 +1472,8 @@ bool HTMLView::_drain_surface_pointer_events(bool *r_activation_emitted, bool p_
 }
 
 void HTMLView::_cancel_pointer_interaction(const StringName &p_phase) {
-	_clear_host_pointer_hover(p_phase);
+	// Cancelling a press names the button that was held.
+	_clear_host_pointer_hover(p_phase, p_phase == SNAME("cancel") && pointer_press_active ? pointer_press_button : MouseButton::NONE);
 	if (scrollbar_interaction_active) {
 		bool consumed = false;
 		surface->end_scrollbar_interaction(consumed);

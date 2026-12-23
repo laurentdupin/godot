@@ -10,7 +10,9 @@ func _initialize() -> void:
 	view.size = Vector2(640, 240)
 	view.document = document
 	root.add_child(view)
+	# State can be read once the first frame has created the document.
 	await process_frame
+	await RenderingServer.frame_post_draw
 
 	if view.set_form_control_value("name", "updated") != OK \
 			or view.set_form_control_value("notes", "new notes") != OK \

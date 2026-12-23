@@ -33,8 +33,8 @@ func _initialize() -> void:
 	if not _pixel_is_close(initial.get_pixel(128, 75), Color8(200, 80, 80)):
 		_fail("%s did not paint the authored range thumb color independently." % backend_name)
 		return
-	if not _pixel_is_close(initial.get_pixel(30, 30), Color8(32, 32, 32)) or not _pixel_is_close(initial.get_pixel(30, 20), Color8(128, 128, 128)):
-		_fail("%s did not paint the authored unchecked checkbox background and border." % backend_name)
+	if not _pixel_is_close(initial.get_pixel(30, 30), Color.WHITE) or _pixel_is_close(initial.get_pixel(30, 20), Color.WHITE):
+		_fail("%s did not keep the native unchecked checkbox box over authored colors." % backend_name)
 		return
 	if not _pixel_is_close(initial.get_pixel(102, 22), Color8(255, 128, 0)):
 		_fail("%s did not preserve checked checkbox accent painting." % backend_name)

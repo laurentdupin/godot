@@ -35,13 +35,27 @@ func _run() -> void:
 		quit(1)
 		return
 	var host_frame := view.get_host_frame_number()
-	if host_frame <= 0 or host_frame > activated_process_frame:
+	# The first process frame is frame zero, so zero is a valid host frame.
+	if host_frame > activated_process_frame:
 		push_error("The HTMLView did not preserve the process frame that requested its logical frame (host=%d activated=%d current=%d generation=%d)." % [
 			host_frame,
 			activated_process_frame,
 			Engine.get_process_frames(),
 			activated_generation,
 		])
+		quit(1)
+		return
+	# A later change must name the later frame that drew it.
+	for _frame in range(5):
+		await process_frame
+	var changed_after := Engine.get_process_frames()
+	view.set_body_inner_html("<b>later evidence</b>")
+	for _frame in range(30):
+		await process_frame
+		if view.get_generation() > activated_generation or activated_process_frame > changed_after:
+			break
+	if view.get_host_frame_number() < changed_after or view.get_host_frame_number() > Engine.get_process_frames():
+		push_error("The host frame did not advance with a later change (host=%d changed=%d)." % [view.get_host_frame_number(), changed_after])
 		quit(1)
 		return
 	if view.get_timeline_time_seconds() < 0.0:
