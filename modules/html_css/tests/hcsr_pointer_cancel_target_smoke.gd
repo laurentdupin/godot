@@ -13,6 +13,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var arguments := OS.get_cmdline_user_args()
+	root.size = Vector2i(400, 200)
 	var view := HTMLView.new()
 	view.backend_preference = HTMLView.BACKEND_D3D12 if arguments.has("--d3d12") else (
 		HTMLView.BACKEND_VULKAN if arguments.has("--vulkan") else (

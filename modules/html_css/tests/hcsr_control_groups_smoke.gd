@@ -40,7 +40,8 @@ func _run() -> void:
 		["one value of a multiple select", [value.call("m", "2")], "m2", ["m", 1, "2"]],
 	]
 	for test in tests:
-		view.html = PAGE
+		# Assigning the same HTML again keeps the live page.
+		view.html = PAGE + "<!--%s-->" % test[0]
 		for _frame in range(3):
 			await process_frame
 		if view.apply_element_mutations(test[1]) != OK:
