@@ -98,6 +98,7 @@ private:
 	struct SourceMetadata { Size2i size; int orientation = 1; bool non_scaling_stroke = false; };
     HashMap<String, SourceMetadata> source_metadata;
 	Ref<Image> load_image(const Ref<HTMLDocument> &document, const String &source, int width = 0, int height = 0, float content_width = 0, float content_height = 0, float stroke_scale = 1);
+	void release_decoded(const String &source_key, const Size2i &raster, float stroke_scale);
 
 public:
     bool copy_mask_pixels(const Ref<HTMLDocument> &document,const String &source,int width,int height,float reference_width,float reference_height,uint32_t mode,Vector<uint8_t> &pixels,hcsr_image_pixels_t &output);
