@@ -1,8 +1,8 @@
 # HCSR review progress
 
-[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–23 recorded · Next ID **HCSR-574**
+[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–24 recorded · Next ID **HCSR-575**
 
-**78,254 of 215,650 lines in 357 files received full source review (36.29%).** The other 137,396 lines in 868 files received automated static checks with targeted inspection. All 1,225 non-vendored text files are inventoried. The manual line-by-line review remains incomplete.
+**79,745 of 215,650 lines in 359 files received full source review (36.98%).** The other 135,905 lines in 866 files received automated static checks with targeted inspection. All 1,225 non-vendored text files are inventoried. The manual line-by-line review remains incomplete.
 
 ## Coverage method
 
@@ -10,9 +10,9 @@ Parts 22 and 23 share a single coverage update. All 145,429 remaining lines were
 
 **Additional checks** — Parsed 27 JSON/build documents, 66 XML-family documents, 29 Python/SCsub syntax trees and 142 HTML fixtures. Checked row widths in 18 CSVs. Both CSS inventories contain 927 distinct property names. The newer inventory lists 331 PATH_FOUND and 58 PARTIAL entries, which describe historical source coverage only. Checked literal local HTML references against tracked assets, including binary assets by name. The unmatched missing.png in the ImageAtlas example is a deliberate missing-image case. Dynamic URLs and CSS dependencies remain outside this reference check.
 
-Verified all 26 Vulkan manifest digests after newline normalization. Walked instruction boundaries in all 13 SPIR-V word arrays, checking headers, entry point counts and balanced function counts. All 30 generated shader strings have balanced brace counts. These checks do not prove source-to-binary equivalence or pixel accuracy. No build, shader compilation, application run, benchmark or editor interaction was performed.
+Verified all 26 Vulkan manifest digests after newline normalization. Walked instruction boundaries in all 13 SPIR-V word arrays, checking headers, entry point counts and balanced function counts. All 30 generated shader strings have balanced brace counts. Part 24 also compared the 14 generated source outputs byte for byte with in-memory generator output from the pinned inputs. The 3,863-line generated header remains in the automated table to avoid conflating exact equivalence with a separate manual read. These checks do not prove source-to-binary equivalence or pixel accuracy. No build, shader compilation, application run, benchmark or editor interaction was performed.
 
-**Manual follow-up order** — Start with native/include/hcsr_scene.h and generated shader adapters, then the native smoke tests, NativeInteractiveProgram.cs, the other test and benchmark drivers, examples and historical records. Keep IDs stable and count a file only once.
+**Manual follow-up order** — Start with the native smoke tests, NativeInteractiveProgram.cs, the other test and benchmark drivers, examples and historical records. Keep IDs stable and count a file only once.
 
 ## Scope and verification
 
@@ -22,7 +22,7 @@ Verified all 26 Vulkan manifest digests after newline normalization. Walked inst
 
 - Tracked text includes tests, examples, tools and documentation. Binary files are outside the line count. The original 474,719 lines included 259,069 vendored lines.
 
-- Parts 1–11 were reconstructed from their installment ledgers. All 357 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
+- Parts 1–11 were reconstructed from their installment ledgers. All 359 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
 
 ## Installments
 
@@ -50,6 +50,7 @@ Verified all 26 Vulkan manifest digests after newline normalization. Walked inst
 | [20](HCSR_CODE_REVIEW.md#part-20) | 30 completed | 4,496 | 65,415 | 478–512 |
 | [21](HCSR_CODE_REVIEW.md#part-21) | 41 completed | 4,806 | 70,221 | 513–540 |
 | [22](HCSR_CODE_REVIEW.md#part-22) and [23](HCSR_CODE_REVIEW.md#part-23) | 50 completed | 8,033 | 78,254 | 541–573 |
+| [24](HCSR_CODE_REVIEW.md#part-24) | 2 completed | 1,491 | 79,745 | 574 |
 
 Part 12 covered SceneLayoutSystem.cs lines 1–3,355. Part 13 covered lines 3,356–7,231 and six complete helpers. The completed-file ledger counts the layout file once.
 
@@ -416,6 +417,8 @@ Parts 15 and 16 covered SceneDocumentCompiler.cs lines 1–3,700 and 3,701–5,8
 | 23 | [thirdparty/hcsr_newest/tools/verify-godot-region-resize.gd](thirdparty/hcsr_newest/tools/verify-godot-region-resize.gd) | 1–56 |
 | 23 | [thirdparty/hcsr_newest/tools/verify-godot-surface-seams.gd](thirdparty/hcsr_newest/tools/verify-godot-surface-seams.gd) | 1–52 |
 | 23 | [thirdparty/hcsr_newest/tools/verify-godot-transformed-blur.gd](thirdparty/hcsr_newest/tools/verify-godot-transformed-blur.gd) | 1–63 |
+| 24 | [thirdparty/hcsr_newest/native/include/hcsr_scene.h](thirdparty/hcsr_newest/native/include/hcsr_scene.h) | 1–1,021 |
+| 24 | [thirdparty/hcsr_newest/tools/generate-paint-shaders.py](thirdparty/hcsr_newest/tools/generate-paint-shaders.py) | 1–470 |
 
 ## Automated checks and targeted inspection only
 
@@ -1086,8 +1089,7 @@ Counts are lines matching a category, including comments and negative assertions
 | `thirdparty/hcsr_newest/native/codecs/tests/font_engine_tests.c` | 442 | — | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/codecs/tests/image_codec_tests.c` | 272 | — | 0 | 0 | 0 | 6 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/hcsr_linux_exports.map` | 5 | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/include/hcsr_scene.h` | 1,021 | — | 0 | 0 | 0 | 4 | 6 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h` | 3,863 | — | 4 | 0 | 0 | 0 | 0 | 5 | 0 |
+| `thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h` | 3,863 | Generator match | 4 | 0 | 0 | 0 | 0 | 5 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/CMakeLists.txt` | 242 | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/tests/atlas_updates_test.cpp` | 49 | — | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/tests/backdrop_fixture.h` | 53 | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -1251,7 +1253,6 @@ Counts are lines matching a category, including comments and negative assertions
 | `thirdparty/hcsr_newest/tools/capture-godot-paint-catalog.gd` | 107 | — | 2 | 7 | 1 | 0 | 0 | 0 | 1 |
 | `thirdparty/hcsr_newest/tools/chromium-scene-reference.mjs` | 590 | — | 2 | 13 | 0 | 0 | 3 | 2 | 4 |
 | `thirdparty/hcsr_newest/tools/generate-css-property-ids.py` | 31 | AST | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/tools/generate-paint-shaders.py` | 470 | AST | 0 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/generate-vertical-orientation.py` | 41 | AST | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/gpu-region-validation.gd` | 162 | — | 4 | 0 | 8 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/hcsr-atlas-sharing-experiment.py` | 110 | AST | 0 | 0 | 0 | 0 | 0 | 0 | 0 |

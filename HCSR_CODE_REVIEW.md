@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 573 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 574 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -42,6 +42,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [21](#part-21) | Native presenters, coverage and shared GPU shaders | 513–540 |
 | [22](#part-22) | Godot surfaces, font lifetime, image codecs and Metal | 541–565 |
 | [23](#part-23) | What the regression and performance tools can miss | 566–573 |
+| [24](#part-24) | Scene ABI and shader generation | 574 |
 
 ## Finding index
 
@@ -620,6 +621,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-571](#hcsr-571) | Medium, benchmarks | The cursor summary accepts malformed click sequences |
 | [HCSR-572](#hcsr-572) | Medium, benchmarks | An interrupted run can compare stale normalized screenshots |
 | [HCSR-573](#hcsr-573) | Medium, diagnostics | Unavailable counters are shown as zero work |
+| [HCSR-574](#hcsr-574) | Medium, shared GPU shaders | A shifted shadow cuts off at the viewport edge |
 
 ---
 
@@ -15711,3 +15713,25 @@ The Godot index is checked, then only existing PNGs are normalized into a reusab
 GPU submit, hit test and several stage-allocation counters are registered without switch cases. Their zeros are indistinguishable from measured idle values. Registration itself is conditional on a debug-enabled build.
 
 **Recommendation** — Expose support metadata or omit unavailable counters. Have the capture harness verify monitor availability and store missing measurements explicitly.
+
+---
+
+<a id="part-24"></a>
+
+## Part 24 — Scene ABI and shader generation
+
+[Finding index](#finding-index) · [Coverage by file](HCSR_REVIEW_PROGRESS.md)
+
+The scene ABI requires host face IDs to remain valid through runtime teardown ([hcsr_scene.h lines 176–178](thirdparty/hcsr_newest/native/include/hcsr_scene.h#L176)). For [HCSR-549](#hcsr-549), first separate lookup keys and temporary metric registrations from RID owners. Keep owners alive for the runtime even after lookup eviction. Discarding every old font immediately on reconfiguration would violate this contract.
+
+The pinned generator was checked using read-only Git blobs in memory. All 14 source outputs, including all 30 embedded programs, matched exactly. This establishes that the shared source below reaches the generated adapters.
+
+<a id="hcsr-574"></a>
+
+### HCSR-574 — A shifted shadow cuts off at the viewport edge
+
+**Medium, shared GPU shaders** · [hcsr_paint_shader.inc 55–88](thirdparty/hcsr_newest/native/include/hcsr_paint_shader.inc#L55) · [hcsr_scene_frame.hpp 223–231](thirdparty/hcsr_newest/native/renderers/common/hcsr_scene_frame.hpp#L223) · [Godot shader 2176](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L2176) · [OpenGL shader 3284](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L3284)
+
+The shadow pass subtracts its offset before the vertical blur. The blur returns transparent whenever its center is outside the viewport, before evaluating the taps. For an opaque box at y=0 with a downward 4px shadow offset and 4px sigma, the first output row samples around y=−3.5. Taps from y=0.5 onward should still contribute. The guard removes them all. Use a horizontal offset too so the shadow is observable beside the box. This is separate from fractional sampling in [HCSR-525](#hcsr-525).
+
+**Recommendation** — For positive sigma, reject only if the entire kernel misses the valid source. Keep per-tap bounds checks, transparent padding and the full normalization weight. For zero sigma retain the center check. Compare the first eight rows against a padded reference cropped to the viewport.
