@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 443 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 477 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -28,6 +28,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [16](#part-16) | Computed styles, selectors and CSS values | 301–345 |
 | [17](#part-17) | CSS parsing, animation, images and text editing | 346–394 |
 | [18](#part-18) | HTML, controls, scene state, transforms and counters | 395–443 |
+| [19](#part-19) | Scene state, native submission, profiling and managed rendering | 444–477 |
 
 ## Finding index
 
@@ -476,6 +477,40 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-441](#hcsr-441) | Performance | Built-in counter symbols are reconstructed per marker |
 | [HCSR-442](#hcsr-442) | Performance | Fieldset legend clipping allocates for individual triangles and clip planes |
 | [HCSR-443](#hcsr-443) | Performance | Deep tree construction repeatedly walks the ancestor chain |
+| [HCSR-444](#hcsr-444) | High, conditional | Switching popups can leave the next appearance edit pointing past its range |
+| [HCSR-445](#hcsr-445) | High | Queued radio reads can lose a surviving moved control |
+| [HCSR-446](#hcsr-446) | High, managed viewer | Separate stylesheet directories can share the wrong font |
+| [HCSR-447](#hcsr-447) | High, managed viewer | Failed atlas preparation can invalidate the last successful packet |
+| [HCSR-448](#hcsr-448) | Medium | Queued form lookup can choose the wrong radio owner |
+| [HCSR-449](#hcsr-449) | Medium | Vertical orientation can split an emoji from its variation selector |
+| [HCSR-450](#hcsr-450) | Medium | Kana transforms silently leave text unchanged |
+| [HCSR-451](#hcsr-451) | Medium | Capitalization restarts inside words at inline boundaries |
+| [HCSR-452](#hcsr-452) | Medium | Native and managed language-sensitive casing can disagree |
+| [HCSR-453](#hcsr-453) | Medium | Property normalization strips characters from decoded custom names |
+| [HCSR-454](#hcsr-454) | Medium, managed viewer | Font fallback can split combining and emoji sequences |
+| [HCSR-455](#hcsr-455) | Medium, managed viewer | Font family lists lose quoted commas and generic fallback mappings |
+| [HCSR-456](#hcsr-456) | Medium, managed viewer | Vertical size adjustment can magnify a fallback glyph excessively |
+| [HCSR-457](#hcsr-457) | Medium, managed viewer | Binary data URLs can be corrupted by text conversion |
+| [HCSR-458](#hcsr-458) | Medium, managed viewer | Relative resource URLs can include the query in the filename |
+| [HCSR-459](#hcsr-459) | Medium, managed viewer | Temporary image errors can outlive the failed request |
+| [HCSR-460](#hcsr-460) | Medium, validation | CPU comparisons skip backdrop effects |
+| [HCSR-461](#hcsr-461) | Medium, validation | Local GPU geometry can be mistaken for screen geometry |
+| [HCSR-462](#hcsr-462) | Medium, validation | The CPU bitmap cache returns a disposable object it still owns |
+| [HCSR-463](#hcsr-463) | Medium, validation | A failing group filter can leave a bitmap locked |
+| [HCSR-464](#hcsr-464) | Performance | Intrinsic size inspection broadens future layout work |
+| [HCSR-465](#hcsr-465) | Performance | Equivalent math expressions can defeat pooled box styles |
+| [HCSR-466](#hcsr-466) | Performance | Each pending radio read reconstructs the group simulation |
+| [HCSR-467](#hcsr-467) | Performance, managed viewer | Atlas upgrades can rasterize obsolete sizes and rebuild every draw |
+| [HCSR-468](#hcsr-468) | Performance, managed viewer | Multiple image levels can decode the same source repeatedly in one frame |
+| [HCSR-469](#hcsr-469) | Performance, managed viewer | Metadata discovery retains full rasters for unpainted images |
+| [HCSR-470](#hcsr-470) | Performance, managed viewer | Unsupported characters repeat the entire fallback search |
+| [HCSR-471](#hcsr-471) | Performance, managed viewer | Shaping repeats metric probes and allocates per span |
+| [HCSR-472](#hcsr-472) | Performance, managed viewer | Animated font settings can retain variation instances until disposal |
+| [HCSR-473](#hcsr-473) | Performance, validation | Small groups pay for viewport-sized filter passes |
+| [HCSR-474](#hcsr-474) | Diagnostics | A packetless step can prematurely finish transition profiling |
+| [HCSR-475](#hcsr-475) | Diagnostics | The census misses retained contiguous surface copies |
+| [HCSR-476](#hcsr-476) | Diagnostics | Computed map totals omit separate animation state |
+| [HCSR-477](#hcsr-477) | Diagnostics | Allocation sampling adds work even on excluded events |
 
 ---
 
@@ -14211,3 +14246,355 @@ Each border triangle creates an array even on the outside fast path. Intersectin
 Inserting each fresh child walks its parent chain for cycle prevention and again to locate the scene owner. Building a chain of N nested elements performs quadratic ancestor work before style resolution. The cycle check remains important for general reparenting.
 
 **Recommendation** — Use a checked construction path for newly created detached leaves and invalidate topology once per construction batch. Keep cycle and ownership checks on general moves. Measure ancestor steps at increasing depth.
+
+---
+
+<a id="part-19"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 19 — Scene state, native submission, profiling and managed rendering
+
+**First checks** — Switch between two selects in one publication and close the second. Move a radio out of a parent before clearing it. Compare each incremental result to a fresh scene within the same frame. In the managed viewer, load two same-named fonts from different directories and retry the previous packet after atlas exhaustion. These are static findings. No builds, runtime tests or timing measurements were performed.
+
+**Coverage** — Completed 33 files. The managed viewer and validation paths have separate labels because their behavior does not establish a Godot runtime defect. The submission input comparison checks the memory slices, and the surface transfer checks exclusive ownership. Both are useful safeguards to preserve. Cross-file checks do not add coverage.
+
+<a id="hcsr-444"></a>
+
+### HCSR-444 — Switching popups can leave the next appearance edit pointing past its range
+
+**High, conditional** · SceneSubmissionPlan.cs · [35–47](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSubmissionPlan.cs#L35) · [63–66](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSubmissionPlan.cs#L63) · ScenePaintPacket.cs · [400–414](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L400) · [424–434](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L424) · [450–478](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L450) · [551–557](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L551)
+
+If a local update accepts closing A and opening B together, both edits have ordinal int.MaxValue. With 100 document surfaces and four for A, B records start 104. Removing A moves B to 100. ShiftSurface counts only strictly earlier ordinals, so the saved start stays 104. A later close can address the wrong surface or exceed DrawForSurface. The arithmetic is verified. Whether the combination survives all structural fallback guards needs a trace.
+
+**Recommendation** — Rebuild the popup suffix ranges together or rebuild the packet synchronously on multiple popup edits. Compare a switch followed by a highlight and close against fresh packets.
+
+<a id="hcsr-445"></a>
+
+### HCSR-445 — Queued radio reads can lose a surviving moved control
+
+**High** · QueuedRadioGroups.cs · [23–25](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/QueuedRadioGroups.cs#L23) · [44–45](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/QueuedRadioGroups.cs#L44) · [60–68](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/QueuedRadioGroups.cs#L60) · [111–119](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/QueuedRadioGroups.cs#L111) · Exports.cs · [1120–1132](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1120) · [1216–1220](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1216)
+
+Move an unchecked radio from P to Q, replace the contents of P, then check the radio before stepping. The preview updates a parent overlay but walks the original P.Children when marking removals. It drops the moved radio, ignores its check and can return its old live value.
+
+**Recommendation** — Enumerate effective children in transaction order. Test moving both into and out of a cleared parent and compare reads immediately before and after commit.
+
+<a id="hcsr-446"></a>
+
+### HCSR-446 — Separate stylesheet directories can share the wrong font
+
+**High, managed viewer** · NativeSceneTextShaper.cs · [26–29](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L26) · [380–406](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L380) · [409–419](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L409)
+
+Two sheets define different families using the relative URL font.ttf. Discovery resolves distinct paths but registration keys only on the original reference. The second family reuses the first face including its metrics. Collection indices are also absent from that key.
+
+**Recommendation** — Key the physical face by resolved asset identity and face index. Keep descriptor metadata separate and test both load orders.
+
+<a id="hcsr-447"></a>
+
+### HCSR-447 — Failed atlas preparation can invalidate the last successful packet
+
+**High, managed viewer** · InteractivePaintAtlas.cs · [53–95](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L53) · [103–106](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L103) · [180–196](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L180) · RasterAtlas.cs · [79–82](thirdparty/hcsr_newest/src/Renderer.Scene/RasterAtlas.cs#L79) · [122](thirdparty/hcsr_newest/src/Renderer.Scene/RasterAtlas.cs#L122)
+
+Prepare A, then prepare B with disjoint assets that exceed capacity. A can lose allocations and the draw array can already belong to B when Pack throws. The packet field still says A. With no pending work, retrying A can hit the identity shortcut and retain partial B state.
+
+**Recommendation** — Invalidate reuse before mutation and reset partial state on failure, or commit a staged set atomically. Force a failed replacement then render A again with a fresh atlas as control.
+
+<a id="hcsr-448"></a>
+
+### HCSR-448 — Queued form lookup can choose the wrong radio owner
+
+**Medium** · QueuedRadioGroups.cs · [88–108](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/QueuedRadioGroups.cs#L88) · SceneModel.cs · [258–265](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L258)
+
+Give a later form the same ID as an earlier form. Staged attributes win before live lookup, regardless of tree order. If the first match is removed or renamed, lookup can also stop without trying the second. An explicit form reference then changes which peer is unchecked.
+
+**Recommendation** — Resolve the first surviving match in effective document order. Include a duplicate ID that exists only during a queued edit.
+
+<a id="hcsr-449"></a>
+
+### HCSR-449 — Vertical orientation can split an emoji from its variation selector
+
+**Medium** · SceneVerticalOrientation.g.cs · [60–62](thirdparty/hcsr_newest/src/Renderer.Scene/SceneVerticalOrientation.g.cs#L60) · [72–75](thirdparty/hcsr_newest/src/Renderer.Scene/SceneVerticalOrientation.g.cs#L72) · [102–112](thirdparty/hcsr_newest/src/Renderer.Scene/SceneVerticalOrientation.g.cs#L102) · SceneTextShapingSystem.cs · [651–672](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L651)
+
+In mixed vertical text U+2764 is upright while U+FE0F falls between upright ranges. The orientation change creates two shaping spans inside one heart emoji. A selector isolated from the base cannot choose its emoji presentation.
+
+**Recommendation** — Choose orientation per grapheme cluster and keep selectors and joiners with the base. Inspect both glyph IDs and advance.
+
+<a id="hcsr-450"></a>
+
+### HCSR-450 — Kana transforms silently leave text unchanged
+
+**Medium** · LayoutComponents.cs · [376–384](thirdparty/hcsr_newest/src/Renderer.Scene/LayoutComponents.cs#L376) · SceneDocumentCompiler.cs · [4432–4441](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4432) · SceneTextShapingSystem.cs · [524–537](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L524) · [561–571](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L561)
+
+The compiler selects full-size-kana but the shaper falls through to the source string. Small ぁ stays small. Full-width converts ASCII and space only, leaving halfwidth ｶ unchanged. A single enum also cannot represent uppercase combined with full-width.
+
+**Recommendation** — Represent compatible transforms independently and apply Unicode width and kana mappings before measuring, preserving source offsets.
+
+<a id="hcsr-451"></a>
+
+### HCSR-451 — Capitalization restarts inside words at inline boundaries
+
+**Medium** · SceneTextShapingSystem.cs · [115–118](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L115) · [540–557](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L540)
+
+With capitalize on a parent, hel<span>lo</span> can shape as HelLo. Every call starts a new word and only whitespace resets the flag. Changing markup can change glyphs and widths without changing the text.
+
+**Recommendation** — Determine word starts across the inline text stream with Unicode boundaries and reuse them during node shaping.
+
+<a id="hcsr-452"></a>
+
+### HCSR-452 — Native and managed language-sensitive casing can disagree
+
+**Medium** · SceneTextShapingSystem.cs · [524–535](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L524)
+
+[Native project](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Hcsr.Scene.Native.csproj#L9) enables invariant globalization. A Turkish language request can fall back to invariant casing, producing I for i where a culture-enabled viewer produces İ. Language tags can also trigger repeated exception handling.
+
+**Recommendation** — Use the same language-aware case mapping in both hosts. Test Turkish casing and measure the resulting line breaks in the published native library.
+
+<a id="hcsr-453"></a>
+
+### HCSR-453 — Property normalization strips characters from decoded custom names
+
+**Medium** · CssDeclarationSyntax.cs · [35–40](thirdparty/hcsr_newest/src/Renderer.Scene/CssDeclarationSyntax.cs#L35) · StyleSchema.cs · [8–19](thirdparty/hcsr_newest/src/Renderer.Scene/StyleSchema.cs#L8)
+
+The parser passes the decoded identifier into Trim. A name ending in an escaped space such as --theme\20 can collapse onto --theme. A nonbreaking space is also valid identifier content and lies outside CSS syntax whitespace.
+
+**Recommendation** — Trim syntax whitespace only before tokenization and preserve the decoded custom name exactly. Test distinct values and var references.
+
+<a id="hcsr-454"></a>
+
+### HCSR-454 — Font fallback can split combining and emoji sequences
+
+**Medium, managed viewer** · NativeSceneTextShaper.cs · [181–216](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L181) · [220–248](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L220) · [274–275](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L274) · [289–298](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L289)
+
+The viewer selects faces by individual code point and shapes each face span independently. A primary covering a base but missing its accent can leave the mark in a separate run. The whole supplementary range 1F000–1FAFF receives special treatment while presentation selectors do not influence base selection.
+
+**Recommendation** — Resolve coverage per cluster with sequence-aware fallback. Compare a combining accent, a joined emoji and text versus emoji presentation.
+
+<a id="hcsr-455"></a>
+
+### HCSR-455 — Font family lists lose quoted commas and generic fallback mappings
+
+**Medium, managed viewer** · NativeSceneTextShaper.cs · [229–240](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L229) · [252–260](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L252) · [345–375](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L345)
+
+Splitting on every comma breaks a quoted family such as "Studio, Sans" if passed intact. Primary matching maps monospace to Consolas, but missing glyph lookup sends the literal generic to a different resolver. The intended fallback can be skipped.
+
+**Recommendation** — Pass a parsed family list through both paths with one generic mapping routine and verify the selected face for a glyph absent from the first family.
+
+<a id="hcsr-456"></a>
+
+### HCSR-456 — Vertical size adjustment can magnify a fallback glyph excessively
+
+**Medium, managed viewer** · NativeSceneTextShaper.cs · [80–84](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L80) · [165–178](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L165) · [280–281](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L280) · [311–313](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L311)
+
+The width probe for ch-width and ic-width inherits vertical shaping but sums absolute X advances. A normal vertical run with zero X advance yields the minimum aspect 0.0001. At 16 px and an explicit aspect of 0.5 the computed size reaches the 65,536 cap if this request reaches the shaper.
+
+**Recommendation** — Measure the CSS metric along its defined axis using an explicit probe direction and a meaningful missing-metric fallback. Check vertical zero and water glyphs before rasterization.
+
+<a id="hcsr-457"></a>
+
+### HCSR-457 — Binary data URLs can be corrupted by text conversion
+
+**Medium, managed viewer** · NativeSceneImageMetadataLoader.cs · [63–74](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneImageMetadataLoader.cs#L63)
+
+A percent-encoded PNG starts with %89. Unescaping as a Unicode string then encoding UTF-8 cannot preserve that arbitrary byte. Percent escapes in Base64 payloads are passed directly to the Base64 decoder.
+
+**Recommendation** — Percent-decode to bytes first, then apply Base64 when requested. Compare the same tiny PNG through both encodings and a local file.
+
+<a id="hcsr-458"></a>
+
+### HCSR-458 — Relative resource URLs can include the query in the filename
+
+**Medium, managed viewer** · NativeSceneImageMetadataLoader.cs · [20–32](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneImageMetadataLoader.cs#L20) · [76–86](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneImageMetadataLoader.cs#L76) · NativeSceneTextShaper.cs · [389–399](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L389)
+
+A relative icon.svg?v=2 or theme.css?v=2 goes through a filesystem combine with the suffix intact. An absolute file URI uses LocalPath. The same asset can fail only in relative form, including relative author fonts.
+
+**Recommendation** — Resolve against a file base URI before converting to a path. Preserve resource fragments separately and keep encoded filename characters intact.
+
+<a id="hcsr-459"></a>
+
+### HCSR-459 — Temporary image errors can outlive the failed request
+
+**Medium, managed viewer** · InteractiveImageResources.cs · [41–47](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageResources.cs#L41) · [70–85](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageResources.cs#L70) · InteractivePaintAtlas.cs · [142–158](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L142)
+
+A temporarily missing file leaves an error in the natural metadata entry. Further resolves return that error and the atlas can also cache the empty result. Restoring the file under the same name within the document may never restore its pixels.
+
+**Recommendation** — Invalidate negative entries and dependent atlas keys on resource version changes or explicit reload. Avoid retrying every draw.
+
+<a id="hcsr-460"></a>
+
+### HCSR-460 — CPU comparisons skip backdrop effects
+
+**Medium, validation** · InteractivePaintAtlas.cs · [180–193](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L180) · [248–320](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L248) · SceneAreaRenderer.cs · [5–13](thirdparty/hcsr_newest/src/Renderer.Interactive/SceneAreaRenderer.cs#L5)
+
+Preparation packs backdrop coverage but the reference draw loop never processes the backdrop list at its draw indices. Two packets that differ only by a backdrop blur can compare equal. This limits the reference renderer as a correctness oracle.
+
+**Recommendation** — Implement ordered backdrop evaluation or mark such comparisons unsupported and check presenter pixels instead.
+
+<a id="hcsr-461"></a>
+
+### HCSR-461 — Local GPU geometry can be mistaken for screen geometry
+
+**Medium, validation** · SceneSurfaceVertices.cs · [23–37](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSurfaceVertices.cs#L23) · InteractivePaintAtlas.cs · [303–313](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L303) · [323–334](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L323)
+
+The CPU loop reads GPU opacity but passes local quad corners straight to the triangle rasterizer. Feeding it a GPU packet with a translated clipped box cannot validate the final position and clipping. Already projected packets avoid this particular problem.
+
+**Recommendation** — Enforce projected input for this method or evaluate GPU states and clips before drawing. Include a translated box in contract tests.
+
+<a id="hcsr-462"></a>
+
+### HCSR-462 — The CPU bitmap cache returns a disposable object it still owns
+
+**Medium, validation** · InteractivePaintAtlas.cs · [248–254](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L248) · [320](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L320) · [401–405](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L401) · VerticalTextTests.cs · [112–119](thirdparty/hcsr_newest/src/Renderer.Interactive/VerticalTextTests.cs#L112)
+
+RenderCpu returns the same cache object for an unchanged generation. Callers already dispose results. Disposing then rendering the same packet can return a disposed bitmap, and requesting another generation disposes a previously retained result.
+
+**Recommendation** — Define borrowed and owned APIs separately. Clone only for callers that retain or dispose snapshots and exercise a repeated same-packet read.
+
+<a id="hcsr-463"></a>
+
+### HCSR-463 — A failing group filter can leave a bitmap locked
+
+**Medium, validation** · InteractivePaintAtlas.cs · [264–277](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L264) · [299](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L299) · [315–319](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L315) · ReferenceGroupFilters.cs · [15–18](thirdparty/hcsr_newest/src/Renderer.Interactive/ReferenceGroupFilters.cs#L15) · [85–86](thirdparty/hcsr_newest/src/Renderer.Interactive/ReferenceGroupFilters.cs#L85)
+
+The layer leaves the stack before filtering. If scratch allocation or radius conversion throws, the outer cleanup can no longer find that locked bitmap.
+
+**Recommendation** — Keep the layer on the cleanup stack until successful release or unlock and dispose in a local finally block.
+
+<a id="hcsr-464"></a>
+
+### HCSR-464 — Intrinsic size inspection broadens future layout work
+
+**Performance** · LayoutComponents.cs · [344–360](thirdparty/hcsr_newest/src/Renderer.Scene/LayoutComponents.cs#L344) · SceneLayoutReplay.cs · [114–126](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutReplay.cs#L114)
+
+Outside measurement, even reading MinimumContent.X marks both axes as dependencies. A diagnostic read alone can change where replay stops on a height-only change.
+
+**Recommendation** — Separate observation from dependency tracking and record the precise axis at layout consumers. Compare replay roots with inspection on and off.
+
+<a id="hcsr-465"></a>
+
+### HCSR-465 — Equivalent math expressions can defeat pooled box styles
+
+**Performance** · CssLengthExpressionParser.cs · [292–304](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L292) · SceneModel.cs · [525–538](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L525) · LayoutComponents.cs · [59–75](thirdparty/hcsr_newest/src/Renderer.Scene/LayoutComponents.cs#L59) · SceneStyleInstances.cs · [33–50](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleInstances.cs#L33)
+
+Independently parsed min, max and hypot nodes carry fresh arrays in record properties. Default equality compares those arrays by identity. Repeated equivalent expressions that survive simplification can therefore miss prototype sharing.
+
+**Recommendation** — Use immutable structurally comparable operands or intern the expression once per compiled declaration. Measure pool hits for mixed percentage and pixel widths.
+
+<a id="hcsr-466"></a>
+
+### HCSR-466 — Each pending radio read reconstructs the group simulation
+
+**Performance** · Exports.cs · [1216–1220](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1216) · QueuedRadioGroups.cs · [34–45](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/QueuedRadioGroups.cs#L34) · [68–108](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/QueuedRadioGroups.cs#L68)
+
+With even one queued check, polling 100 radios performs 100 scene walks. Structural changes also recompute every radio owner and can scan peers repeatedly.
+
+**Recommendation** — Reuse one overlay per pending mutation revision, index members by owner and name and invalidate on commit. Preserve immediate read semantics.
+
+<a id="hcsr-467"></a>
+
+### HCSR-467 — Atlas upgrades can rasterize obsolete sizes and rebuild every draw
+
+**Performance, managed viewer** · InteractivePaintAtlas.cs · [85–96](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L85) · [161–179](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L161) · [215–219](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L215)
+
+A zoom reversal keeps queued work by face and glyph before determining the new level. Up to 32 old requests run before current demand is known. Each batch also allocates full draw and mask arrays even for a stationary packet.
+
+**Recommendation** — Determine required levels first, drop superseded jobs and update affected draw slots. Keep first-use and required-quality work synchronous.
+
+<a id="hcsr-468"></a>
+
+### HCSR-468 — Multiple image levels can decode the same source repeatedly in one frame
+
+**Performance, managed viewer** · InteractivePaintAtlas.cs · [142–155](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L142) · InteractiveImageResources.cs · [39–56](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageResources.cs#L39) · [79–85](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageResources.cs#L79)
+
+Draw one PNG as a thumbnail and a large image. On separate level misses the first transfer clears natural pixels. The next one must load and decode the file again before downsampling.
+
+**Recommendation** — Group misses by source, produce required levels from one decode and release the temporary pixels after the last consumer.
+
+<a id="hcsr-469"></a>
+
+### HCSR-469 — Metadata discovery retains full rasters for unpainted images
+
+**Performance, managed viewer** · NativeSceneImageMetadataLoader.cs · [36–59](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneImageMetadataLoader.cs#L36) · InteractiveImageResources.cs · [41–68](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageResources.cs#L41) · [79–85](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageResources.cs#L79)
+
+Compilation visits every replaced image. Resolving dimensions decodes and copies the full raster even for hidden content. Images that never reach atlas transfer can retain those pixels for the document lifetime. An SVG may also rasterize again at its requested size.
+
+**Recommendation** — Read intrinsic size and orientation from headers where possible and rasterize on first paint. Track decoded bytes after loading a hidden gallery.
+
+<a id="hcsr-470"></a>
+
+### HCSR-470 — Unsupported characters repeat the entire fallback search
+
+**Performance, managed viewer** · NativeSceneTextShaper.cs · [220–249](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L220) · [409–419](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L409)
+
+Successful matches are cached. A scalar absent from every face returns primary without caching the miss, so repeated occurrences sort and probe the catalog again and failed registrations can reread files.
+
+**Recommendation** — Cache unresolved results per catalog generation and reuse candidate order for equivalent ranking classes.
+
+<a id="hcsr-471"></a>
+
+### HCSR-471 — Shaping repeats metric probes and allocates per span
+
+**Performance, managed viewer** · NativeSceneTextShaper.cs · [80–115](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L80) · [165–178](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L165) · [284–314](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L284)
+
+Alternating fallback runs reuse a metrics dictionary but call ActualSize and decorationMetrics each time. Size adjustment can reshape the same probe repeatedly. Features are copied per span and every glyph performs a separate extents call when available.
+
+**Recommendation** — Cache adjusted size and decorations per variant within the request, prepare features once and reuse repeated glyph extents under identical metrics.
+
+<a id="hcsr-472"></a>
+
+### HCSR-472 — Animated font settings can retain variation instances until disposal
+
+**Performance, managed viewer** · NativeSceneTextShaper.cs · [19–20](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L19) · [98–104](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L98) · [141–162](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L141) · [333–342](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L333)
+
+Exact size when optical sizing is enabled, stretch and slant enter the key before axis support is checked. A continuous animation can grow the variation dictionary throughout the session. Distinct native IDs also grow raster mappings. Native deduplication may reduce the physical cost.
+
+**Recommendation** — Normalize unsupported axes and measure distinct native IDs against request count. Reclaim variants only after all published face references retire.
+
+<a id="hcsr-473"></a>
+
+### HCSR-473 — Small groups pay for viewport-sized filter passes
+
+**Performance, validation** · InteractivePaintAtlas.cs · [264–299](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs#L264) · ReferenceGroupFilters.cs · [15–35](thirdparty/hcsr_newest/src/Renderer.Interactive/ReferenceGroupFilters.cs#L15) · [85–106](thirdparty/hcsr_newest/src/Renderer.Interactive/ReferenceGroupFilters.cs#L85)
+
+A tiny filtered badge in a 4K reference image allocates a viewport bitmap, scans the viewport and rents two full Vector4 planes. A shadow adds a third, about 380 MiB of vector payload in total before pool rounding. Blur visits taps beyond the image even though they contribute zero.
+
+**Recommendation** — Bound temporary layers to projected coverage plus filter support. Keep the full kernel normalization but clip tap iteration to the valid interval.
+
+<a id="hcsr-474"></a>
+
+### HCSR-474 — A packetless step can prematurely finish transition profiling
+
+**Diagnostics** · SceneTransitionProfileComponent.cs · [20–35](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTransitionProfileComponent.cs#L20) · Exports.cs · [793–800](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L793) · [1181–1197](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1181)
+
+A step with wantsPacket false calls StoreProfile with zero packet time. That can mark the transition reported before the first actual submission. A later publication disappears from the transition total.
+
+**Recommendation** — Keep distinct input-complete and first-publication markers and report the latter when the corresponding packet is built.
+
+<a id="hcsr-475"></a>
+
+### HCSR-475 — The census misses retained contiguous surface copies
+
+**Diagnostics** · SceneMemoryCensus.cs · [137–151](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMemoryCensus.cs#L137) · SceneSurfaceVertices.cs · [15–21](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSurfaceVertices.cs#L15) · ScenePaintPacket.cs · [128–132](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L128)
+
+Accessing SurfaceInstances on fragmented pages can cache a full array alongside the pages. The census visits only page storage, so a host can incur a second retained copy without a corresponding increase in this category.
+
+**Recommendation** — Expose the already materialized array for identity-deduplicated accounting. Avoid forcing materialization from the census.
+
+<a id="hcsr-476"></a>
+
+### HCSR-476 — Computed map totals omit separate animation state
+
+**Diagnostics** · SceneMemoryCensus.cs · [102–116](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMemoryCensus.cs#L102) · SceneAnimationSystem.cs · [105–117](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L105) · [169–176](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L169) · BrowserStateComponents.cs · [827–844](thirdparty/hcsr_newest/src/Renderer.Scene/BrowserStateComponents.cs#L827)
+
+The census walks computed properties but does not independently visit animated base and resolved maps. Distinct backing storage retained while a transition runs can be missed. Shared backing storage should count once.
+
+**Recommendation** — Visit animation maps through the same storage identity accounting and check before, during and after a transition.
+
+<a id="hcsr-477"></a>
+
+### HCSR-477 — Allocation sampling adds work even on excluded events
+
+**Diagnostics** · SceneAllocationProfiling.cs · [135–165](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAllocationProfiling.cs#L135) · SceneTransitionProfileComponent.cs · [36–41](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTransitionProfileComponent.cs#L36) · [69–83](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTransitionProfileComponent.cs#L69)
+
+Each allocation tick creates an activity byte array before the exclusion check. Accepted samples flush under a shared lock. Separately, nested transition scope objects can enter parent allocation totals. This affects instrumented runs.
+
+**Recommendation** — Use stack storage for the activity ID, batch sample writes and measure empty nested scopes. Compare frame timings with instrumentation disabled.
