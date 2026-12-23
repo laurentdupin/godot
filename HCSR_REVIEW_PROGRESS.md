@@ -1,12 +1,12 @@
 # HCSR review progress
 
-[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–19 recorded · Next ID **HCSR-478**
+[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–20 recorded · Next ID **HCSR-513**
 
-**60,919 of 215,650 lines reviewed (28.25%).** 236 of 1,225 text files complete. 154,731 lines in 989 files remain.
+**65,415 of 215,650 lines reviewed (30.33%).** 266 of 1,225 text files complete. 150,235 lines in 959 files remain.
 
 ## Resume here
 
-Continue sequentially with [NativeGpuPresenters.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeGpuPresenters.cs) at line 1, then InteractiveRenderView.cs, InteractiveSystemFontCatalog.cs, WindowsFontFallback.cs and InteractiveAuthorFontSources.cs. Check presentation, resource lifetimes and font matching.
+Continue sequentially with [hcsr_render_d3d12.cpp](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp) at line 1, then hcsr_render_vulkan.cpp and the remaining native renderer shaders. Check slot lifetime, upload and resize behavior, group targets and sampling.
 
 Preserve same-frame latency and rendering accuracy. Keep source review read-only. For each installment, append findings with stable IDs, evidence, examples and recommended fixes. Separate measured results from predictions. Record any partial ranges explicitly and count each line once.
 
@@ -18,7 +18,7 @@ Preserve same-frame latency and rendering accuracy. Keep source review read-only
 
 - Tracked text includes tests, examples, tools and documentation. Binary files are outside the line count. The original 474,719 lines included 259,069 vendored lines.
 
-- Parts 1–11 were reconstructed from their installment ledgers. All 236 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
+- Parts 1–11 were reconstructed from their installment ledgers. All 266 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
 
 ## Installments
 
@@ -43,6 +43,7 @@ Preserve same-frame latency and rendering accuracy. Keep source review read-only
 | [17](HCSR_CODE_REVIEW.md#part-17) | 34 completed | 4,198 | 51,700 | 346–394 |
 | [18](HCSR_CODE_REVIEW.md#part-18) | 21 completed | 4,267 | 55,967 | 395–443 |
 | [19](HCSR_CODE_REVIEW.md#part-19) | 33 completed | 4,952 | 60,919 | 444–477 |
+| [20](HCSR_CODE_REVIEW.md#part-20) | 30 completed | 4,496 | 65,415 | 478–512 |
 
 Part 12 covered SceneLayoutSystem.cs lines 1–3,355. Part 13 covered lines 3,356–7,231 and six complete helpers. The completed-file ledger counts the layout file once.
 
@@ -288,6 +289,36 @@ Parts 15 and 16 covered SceneDocumentCompiler.cs lines 1–3,700 and 3,701–5,8
 | 19 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneVerticalOrientation.g.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneVerticalOrientation.g.cs) | 1–114 |
 | 19 | [thirdparty/hcsr_newest/src/Renderer.Scene/StyleSchema.cs](thirdparty/hcsr_newest/src/Renderer.Scene/StyleSchema.cs) | 1–160 |
 | 19 | [thirdparty/hcsr_newest/src/Renderer.Scene/TrackedPaintBufferList.cs](thirdparty/hcsr_newest/src/Renderer.Scene/TrackedPaintBufferList.cs) | 1–66 |
+| 20 | [thirdparty/hcsr_newest/native/renderers/common/hcsr_atlas_updates.hpp](thirdparty/hcsr_newest/native/renderers/common/hcsr_atlas_updates.hpp) | 1–75 |
+| 20 | [thirdparty/hcsr_newest/native/renderers/common/hcsr_render_common.cpp](thirdparty/hcsr_newest/native/renderers/common/hcsr_render_common.cpp) | 1–142 |
+| 20 | [thirdparty/hcsr_newest/native/renderers/common/hcsr_render_common.hpp](thirdparty/hcsr_newest/native/renderers/common/hcsr_render_common.hpp) | 1–86 |
+| 20 | [thirdparty/hcsr_newest/native/renderers/common/hcsr_scene_frame.hpp](thirdparty/hcsr_newest/native/renderers/common/hcsr_scene_frame.hpp) | 1–405 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/AtlasAssetLifetimeTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/AtlasAssetLifetimeTests.cs) | 1–92 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/CompositingUpdateProfile.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/CompositingUpdateProfile.cs) | 1–123 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/CompositingUpdateTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/CompositingUpdateTests.cs) | 1–133 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/FontLayoutParityTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/FontLayoutParityTests.cs) | 1–123 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/FontStyleParityTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/FontStyleParityTests.cs) | 1–117 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/GlyphPacketRegressionTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/GlyphPacketRegressionTests.cs) | 1–42 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/GlyphQualityTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/GlyphQualityTests.cs) | 1–101 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/GroupEffectMutationTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/GroupEffectMutationTests.cs) | 1–78 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/GroupOpacityTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/GroupOpacityTests.cs) | 1–38 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveAuthorFontSources.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveAuthorFontSources.cs) | 1–106 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveGpuSceneTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveGpuSceneTests.cs) | 1–395 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageAtlasTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageAtlasTests.cs) | 1–80 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderDemoCatalog.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderDemoCatalog.cs) | 1–118 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderForm.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderForm.cs) | 1–188 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderView.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderView.cs) | 1–542 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveSystemFontCatalog.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveSystemFontCatalog.cs) | 1–322 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveTextAtlasTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveTextAtlasTests.cs) | 1–112 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/MaskPaintTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/MaskPaintTests.cs) | 1–96 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/NativeBackdropTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeBackdropTests.cs) | 1–47 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/NativeCursorBenchmark.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeCursorBenchmark.cs) | 1–83 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/NativeGpuPresenters.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeGpuPresenters.cs) | 1–613 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/NativeMarshallingTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeMarshallingTests.cs) | 1–37 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/Renderer.Interactive.csproj](thirdparty/hcsr_newest/src/Renderer.Interactive/Renderer.Interactive.csproj) | 1–32 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/ShadowAtlasParityTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/ShadowAtlasParityTests.cs) | 1–29 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/SharedAtlasPackingTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/SharedAtlasPackingTests.cs) | 1–25 |
+| 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/WindowsFontFallback.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/WindowsFontFallback.cs) | 1–116 |
 
 ## Pending files
 
@@ -1011,10 +1042,6 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/native/include/hcsr_scene_vertex.inc` | 51 |
 | `thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h` | 3,863 |
 | `thirdparty/hcsr_newest/native/renderers/CMakeLists.txt` | 242 |
-| `thirdparty/hcsr_newest/native/renderers/common/hcsr_atlas_updates.hpp` | 75 |
-| `thirdparty/hcsr_newest/native/renderers/common/hcsr_render_common.cpp` | 142 |
-| `thirdparty/hcsr_newest/native/renderers/common/hcsr_render_common.hpp` | 86 |
-| `thirdparty/hcsr_newest/native/renderers/common/hcsr_scene_frame.hpp` | 405 |
 | `thirdparty/hcsr_newest/native/renderers/common/shaders/backdrop_region.glsl` | 36 |
 | `thirdparty/hcsr_newest/native/renderers/common/shaders/d3d12.prefix` | 58 |
 | `thirdparty/hcsr_newest/native/renderers/common/shaders/document_region.comp` | 52 |
@@ -1082,7 +1109,6 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/src/Hcsr.Render.Metal/Hcsr.Render.Metal.csproj` | 29 |
 | `thirdparty/hcsr_newest/src/Hcsr.Render.Vulkan/Hcsr.Render.Vulkan.csproj` | 30 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/AppearancePublicationTests.cs` | 553 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/AtlasAssetLifetimeTests.cs` | 92 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/BackdropOrderTests.cs` | 80 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/BackdropPlacementTests.cs` | 108 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/BackgroundBlendPaintTests.cs` | 104 |
@@ -1094,8 +1120,6 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/CascadeCompletionTests.cs` | 154 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/ColorInterpolationCompletionTests.cs` | 106 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/CompactComponentTests.cs` | 55 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/CompositingUpdateProfile.cs` | 123 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/CompositingUpdateTests.cs` | 133 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/ContainerQueryParityTests.cs` | 68 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/ContainmentEnvironmentCompletionTests.cs` | 147 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/ControlPartSurfaceTests.cs` | 46 |
@@ -1105,42 +1129,23 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/DocumentMemoryGraph.cs` | 223 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/DocumentMemoryGraphTests.cs` | 35 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/DormantDocumentExperiment.cs` | 92 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/FontLayoutParityTests.cs` | 123 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/FontStyleParityTests.cs` | 117 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/ForegroundColorPaintTests.cs` | 61 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/GeneratedFragmentationCompletionTests.cs` | 207 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/GlyphPacketRegressionTests.cs` | 42 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/GlyphQualityTests.cs` | 101 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/GridAlignmentCompletionTests.cs` | 175 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/GroupEffectMutationTests.cs` | 78 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/GroupOpacityTests.cs` | 38 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/ImagePlacementCompletionTests.cs` | 95 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/InlinePlacementCompletionTests.cs` | 124 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/InlineStyleDependencyTests.cs` | 162 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/InputTopologyTests.cs` | 157 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveAuthorFontSources.cs` | 106 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveGpuSceneTests.cs` | 395 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageAtlasTests.cs` | 80 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderDemoCatalog.cs` | 118 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderForm.cs` | 188 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderView.cs` | 542 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveSystemFontCatalog.cs` | 322 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveTextAtlasTests.cs` | 112 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/InvalidationAuditTests.cs` | 168 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/LayoutFeatureTests.cs` | 283 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/LocalizedUpdateProfile.cs` | 65 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/LocalizedUpdateTests.cs` | 360 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/LongTextWorkExperiment.cs` | 98 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/MaskPaintTests.cs` | 96 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/MemoryCensusTests.cs` | 73 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/MemoryStorageExperiment.cs` | 78 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/MeshClippingTests.cs` | 85 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeBackdropTests.cs` | 47 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeControlSurfaceTests.cs` | 71 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeCursorBenchmark.cs` | 83 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeGpuPresenters.cs` | 613 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeInteractiveProgram.cs` | 2,292 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeMarshallingTests.cs` | 37 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/PageAndControlTests.cs` | 207 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/PaintCatalogCapture.cs` | 39 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/PaintDecorationTests.cs` | 88 |
@@ -1149,20 +1154,16 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/PopupPlacementTests.cs` | 96 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/PublicationOwnershipTests.cs` | 63 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/RecentMutationReviewTests.cs` | 78 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/Renderer.Interactive.csproj` | 32 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/SceneConstructionTests.cs` | 107 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/SceneHierarchyTests.cs` | 175 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/SceneReplacementBenchmark.cs` | 709 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/ScrollBehaviorCompletionTests.cs` | 110 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/SelectPopupPaintTests.cs` | 134 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/ShadowAtlasParityTests.cs` | 29 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/SharedAtlasPackingTests.cs` | 25 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/SiblingScrollTests.cs` | 63 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/StyleInstanceTests.cs` | 67 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/TextDecorationSurfaceTests.cs` | 44 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/TypographyFeatureTests.cs` | 141 |
 | `thirdparty/hcsr_newest/src/Renderer.Interactive/VerticalTextTests.cs` | 185 |
-| `thirdparty/hcsr_newest/src/Renderer.Interactive/WindowsFontFallback.cs` | 116 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/LGPL-2.1.txt` | 501 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/LPPL-1.3c.txt` | 416 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/de-license.txt` | 42 |
