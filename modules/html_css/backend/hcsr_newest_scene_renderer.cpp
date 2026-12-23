@@ -269,7 +269,7 @@ bool HCSRNewestSceneRenderer::prepare(const hcsr_draw_packet_view_t &submitted, 
     std::string group_error;
     // GPU pass topology needs no projected coordinates. The coverage program
     // supplies them once below for the remaining host scheduling consumers.
-    if (!hcsr::render::plan_compositing(packet, group_plan, group_error,next_hierarchy,next_hierarchy?&hierarchy:nullptr,!gpu_geometry,gpu_geometry)) return false;
+    if (!hcsr::render::plan_compositing(packet, group_plan, group_error,next_hierarchy,next_hierarchy?&hierarchy:nullptr,!gpu_geometry,gpu_geometry,!retained_surfaces)) return false;
     std::vector<hcsr::render::ordered_backdrop> backdrop_plan;
     if(gpu_geometry && !hcsr::render::plan_ordered_backdrops(packet,group_plan,backdrop,backdrop_plan,group_error))return false;
     ordered_backdrops=gpu_geometry && !backdrop_plan.empty();
@@ -480,7 +480,7 @@ bool HCSRNewestSceneRenderer::prepare(const hcsr_draw_packet_view_t &submitted, 
         }
 		const hcsr_draw_item_t &draw = packet.draw_items[i];
 		const hcsr_material_t &material = packet.materials[draw.material_index];
-        const auto group = group_plan.events[i];
+        const auto &group = group_plan.events[i];
         if (group.kind) {
             if(group.kind==HCSR_GROUP_END && fused_at_end[i]!=SIZE_MAX) {
                 emit_backdrop(backdrop_plan[fused_at_end[i]],i);
