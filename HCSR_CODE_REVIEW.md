@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 214 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 256 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -23,6 +23,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [11](#part-11) | Text shaping and typography | 135–149 |
 | [12](#part-12) | Flow, inline formatting and flex layout | 150–176 |
 | [13](#part-13) | Grid, tables, columns, intrinsic sizing and replay | 177–214 |
+| [14](#part-14) | Viewport, positioning, scrolling and input | 215–256 |
 
 ## Finding index
 
@@ -242,6 +243,48 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-212](#hcsr-212) | Medium | Layout records diagnostic hash sets on every pass |
 | [HCSR-213](#hcsr-213) | Medium | Length context construction repeatedly walks the tree |
 | [HCSR-214](#hcsr-214) | Medium | Replay bookkeeping repeats recursive margin searches |
+| [HCSR-215](#hcsr-215) | High | Painted inline links can have empty hit bounds |
+| [HCSR-216](#hcsr-216) | High | Container styles can reflect the width before scrollbar reservation |
+| [HCSR-217](#hcsr-217) | High | Visibility retries can invalidate settled overflow and anchoring |
+| [HCSR-218](#hcsr-218) | High | Sticky positioning discards the 3D transform |
+| [HCSR-219](#hcsr-219) | High | Sticky children can jump into view before reaching the threshold |
+| [HCSR-220](#hcsr-220) | High | Positioning can undo the containing scroller’s offset |
+| [HCSR-221](#hcsr-221) | High | One-axis insets are selected in world axes |
+| [HCSR-222](#hcsr-222) | High | Sibling anchors can read provisional positions |
+| [HCSR-223](#hcsr-223) | High | Wheel input can scroll a covered sibling |
+| [HCSR-224](#hcsr-224) | High | One-shot listeners can recursively call themselves |
+| [HCSR-225](#hcsr-225) | High | Mouse release outside a pressed control can still activate it |
+| [HCSR-226](#hcsr-226) | High | Secondary buttons can edit range controls |
+| [HCSR-227](#hcsr-227) | High | Zoomed relayout can discard a valid scroll offset |
+| [HCSR-228](#hcsr-228) | Medium | Prior scrollbars can sustain unnecessary overflow |
+| [HCSR-229](#hcsr-229) | Medium | Partial and full sticky updates use different zoom bases |
+| [HCSR-230](#hcsr-230) | Medium | Scrollbar gutters count as usable space in several consumers |
+| [HCSR-231](#hcsr-231) | Medium | Fixed overlays bypass anchor placement |
+| [HCSR-232](#hcsr-232) | Medium | One global anchor entry loses eligible alternatives |
+| [HCSR-233](#hcsr-233) | Medium | Anchor end edges subtract the opposite margins |
+| [HCSR-234](#hcsr-234) | Medium | Anchor fallback arguments are discarded |
+| [HCSR-235](#hcsr-235) | Medium | Snapping can reverse the remaining wheel delta |
+| [HCSR-236](#hcsr-236) | Medium | Small wheel increments can never escape a mandatory snap point |
+| [HCSR-237](#hcsr-237) | Medium | Overscroll containment cancels both axes |
+| [HCSR-238](#hcsr-238) | Medium | Smooth reveal can overshoot nested targets |
+| [HCSR-239](#hcsr-239) | Medium | Immediate reveal bypasses scroll notifications and snap resolution |
+| [HCSR-240](#hcsr-240) | Medium | Nearest reveal overscrolls large targets |
+| [HCSR-241](#hcsr-241) | Medium | Focused scroll containers are skipped by keyboard paging |
+| [HCSR-242](#hcsr-242) | Medium | Keyboard and scrollbar movement can miss visibility refresh |
+| [HCSR-243](#hcsr-243) | Medium | Hit testing ignores shaped clipping |
+| [HCSR-244](#hcsr-244) | Medium | A visible descendant cannot override hidden ancestry for input |
+| [HCSR-245](#hcsr-245) | Medium | Flex paint order ignores the order property |
+| [HCSR-246](#hcsr-246) | Medium | Tab traversal includes hidden and negative-tabindex elements |
+| [HCSR-247](#hcsr-247) | Medium | Scrollbar gestures can lose ownership and retain touch records |
+| [HCSR-248](#hcsr-248) | Medium | Intrinsic memory marks unsampled dimensions as valid |
+| [HCSR-249](#hcsr-249) | Medium | Singular scrollers retain stale snap points |
+| [HCSR-250](#hcsr-250) | Performance | Viewport and anchoring paths repeat full transform propagation |
+| [HCSR-251](#hcsr-251) | Performance | Smooth wheel fallback materializes the same tree twice |
+| [HCSR-252](#hcsr-252) | Performance | Scroll animation ticks scan inactive objects |
+| [HCSR-253](#hcsr-253) | Performance | Positioning partial updates still rebuild global dependencies |
+| [HCSR-254](#hcsr-254) | Performance | Snap and anchor selection revisit nested subtrees |
+| [HCSR-255](#hcsr-255) | Performance | Bounds helpers allocate arrays for four corners |
+| [HCSR-256](#hcsr-256) | Performance | Pointer misses perform ancestry checks before geometry rejection |
 
 ---
 
@@ -11627,3 +11670,435 @@ Even when detailed profiling is off, each layout call stores a node ID and hashe
 After normal flow evaluates collapsed margins, [LayoutNode](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutReplay.cs#L35) performs both recursive searches again to record the result. Nested empty blocks can revisit every remaining descendant at every depth and allocate child arrays repeatedly.
 
 **Recommendation** — Return the resolved margin data from the flow calculation or memoize it within the attempt by constraint and context. Invalidate at replay restart and compare parent placement with a full pass.
+
+---
+
+<a id="part-14"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 14 — Viewport, positioning, scrolling and input
+
+**First checks** — Click a wrapped inline link, compare cold and warm layouts at a container breakpoint, and relayout an already scrolled positioned panel. For performance, count transform traversals and allocations on root-only wheel input. All examples are static predictions. No runtime tests or timings were taken.
+
+**Earlier findings** — The viewport retries concern the root and do not resolve HCSR-153 for nested scrollbars. Positioned relayout still receives viewport dimensions at [the caller](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L86) as discussed in HCSR-156. [Scroll extent refresh](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L95) receives positioned nodes, leaving HCSR-208 open for ordinary transformed overflow. Preserve the hit projection cache checks against bounds, world and camera matrices. No independent defect was established in the convex mesh clipping helper.
+
+<a id="hcsr-215"></a>
+
+### HCSR-215 — Painted inline links can have empty hit bounds
+
+**High** · SceneLayoutSystem.cs · [981](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L981) · [2081–2117](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2081) · [2588–2625](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2588) · [4744](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4744) · [6914](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6914) · SceneInputSystem.cs · [66–75](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L66)
+
+A plain text link flattened into a paragraph gets fragments but the inline publisher never sets LocalBounds. The ordinary box and table paths do. A fresh empty hit rectangle rejects the link before projection, and a text node cannot substitute for an element. A single rectangle also cannot represent the column gaps discussed in HCSR-204.
+
+**Recommendation** — Publish hit regions from final fragments, with one broad bounding rectangle for rejection. Check hover, cursor and click on both lines of a wrapped link and in the gap.
+
+<a id="hcsr-216"></a>
+
+### HCSR-216 — Container styles can reflect the width before scrollbar reservation
+
+**High** · SceneViewportSystem.cs · [170–193](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L170)
+
+The container query loop ends before the root scrollbar loop begins. A 600px container that narrows to 585px after vertical overflow can retain its min-width 590px style.
+
+**Recommendation** — Recheck dependent queries whenever available size changes. Bound the combined loop and compare first paint with a clean layout at the final width.
+
+<a id="hcsr-217"></a>
+
+### HCSR-217 — Visibility retries can invalidate settled overflow and anchoring
+
+**High** · SceneViewportSystem.cs · [183–213](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L183)
+
+If an auto placeholder expands into a tall visible section, the late pass updates content extent, transforms and snap points. It does not revisit bar reservation, query results or the earlier anchor restoration. The first frame can wrap at the wrong width or jump.
+
+**Recommendation** — Include visibility changes in the same bounded layout loop. Restore the original sample once the geometry settles, then refresh dependent positions before publication.
+
+<a id="hcsr-218"></a>
+
+### HCSR-218 — Sticky positioning discards the 3D transform
+
+**High** · SceneViewportSystem.cs · [380–393](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L380)
+
+The sticky branch replaces the composed 4×4 world matrix with an embedded affine matrix even for zero displacement. A sticky card under perspective loses depth and its children inherit the replacement.
+
+**Recommendation** — Retain the original matrix and compose only the constraint displacement in the correct space. Compare static and sticky cards with rotateY before and after sticking.
+
+<a id="hcsr-219"></a>
+
+### HCSR-219 — Sticky children can jump into view before reaching the threshold
+
+**High** · SceneViewportSystem.cs · [482–513](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L482)
+
+The parent padding clamp applies on both axes to every block sticky box. A 20px child at y=500 with top zero in a 100px scrolling parent can be moved to y=80 at offset zero. Even an axis with both insets auto is clamped.
+
+**Recommendation** — Keep the normal position until a constraint actually moves it. Limit that movement in containing-block content coordinates and leave unconstrained axes alone.
+
+<a id="hcsr-220"></a>
+
+### HCSR-220 — Positioning can undo the containing scroller’s offset
+
+**High** · ScenePositioningSystem.cs · [271–285](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L271) · SceneViewportSystem.cs · [391–405](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L391) · [410–430](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L410)
+
+The target uses the containing element’s world matrix while the inverse uses the parent’s scrolled child space. With the same positioned scroller as parent and container, top 100 and offset 50 yield local 150 and visible 100 after placement. Scrolling after layout instead gives visible 50.
+
+**Recommendation** — Resolve in the containing block’s content coordinates and apply the scroll translation once. Compare relayout at a retained offset with scrolling to that offset after layout.
+
+<a id="hcsr-221"></a>
+
+### HCSR-221 — One-axis insets are selected in world axes
+
+**High** · ScenePositioningSystem.cs · [277–284](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L277)
+
+Under a 90 degree rotation local X maps to world Y. Supplying only left selects world X from the positioned point and keeps world Y from the static point, losing the requested displacement.
+
+**Recommendation** — Convert the static point into containing coordinates, replace specified axes there, then transform the complete point back.
+
+<a id="hcsr-222"></a>
+
+### HCSR-222 — Sibling anchors can read provisional positions
+
+**High** · ScenePositioningSystem.cs · [62–95](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L62) · [325–354](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L325) · [381–397](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L381)
+
+Placement groups by out-of-flow ancestry. An absolute anchor and its absolute tooltip can share a level. Moving the anchor updates local position while its world matrix stays unchanged until after the level. The tooltip can read the old edge.
+
+**Recommendation** — Order placement by actual anchor and containing-block dependencies. Refresh changed transforms before consumers and handle cycles explicitly. Test a three-link chain on full and partial layout.
+
+<a id="hcsr-223"></a>
+
+### HCSR-223 — Wheel input can scroll a covered sibling
+
+**High** · SceneInputSystem.cs · [451–466](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L451) · SceneViewportSystem.cs · [554–575](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L554) · [589–605](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L589) · [754–781](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L754)
+
+Wheel routing scans reverse tree order using affine border rectangles, independently of the visible hit. Two overlapping panels can scroll in the wrong order or pass unused motion sideways to an unrelated panel under a modal.
+
+**Recommendation** — Use the projected, clipped hit and walk its eligible scrolling ancestors. Keep gesture ownership explicit while an animation is active.
+
+<a id="hcsr-224"></a>
+
+### HCSR-224 — One-shot listeners can recursively call themselves
+
+**High** · SceneEventSystem.cs · [297–310](thirdparty/hcsr_newest/src/Renderer.Scene/SceneEventSystem.cs#L297)
+
+Removal follows the callback. A once listener synchronously dispatching the same event on its target can recurse until stack exhaustion. A listener removed by an earlier callback can also survive in the snapshot. See [DOM listener invocation](https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke).
+
+**Recommendation** — Check live registration before each invocation and remove once listeners before calling them. Restore passive state in a finally block. Test recursive dispatch with a depth guard.
+
+<a id="hcsr-225"></a>
+
+### HCSR-225 — Mouse release outside a pressed control can still activate it
+
+**High** · SceneInputSystem.cs · [292–310](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L292) · [345–371](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L345)
+
+Ordinary presses automatically capture the activation target. Release prefers capture over the fresh hit for activation too. Press a button, drag into empty space and release. The equality check still succeeds.
+
+**Recommendation** — Separate drag delivery from click eligibility. Limit implicit capture by pointer type and control behavior. Test ordinary buttons, explicit capture and slider drags separately.
+
+<a id="hcsr-226"></a>
+
+### HCSR-226 — Secondary buttons can edit range controls
+
+**High** · SceneInputSystem.cs · [226–230](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L226) · [299–321](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L299) · [350–354](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L350)
+
+The press branch deliberately skips edits for non-primary buttons but retains a pressed range. Release calls UpdateRange without checking that button. A right click can move the thumb before opening a context menu.
+
+**Recommendation** — Record whether editing began on a primary press and require that state on movement and release. Preserve secondary event delivery.
+
+<a id="hcsr-227"></a>
+
+### HCSR-227 — Zoomed relayout can discard a valid scroll offset
+
+**High** · SceneViewportSystem.cs · [195–203](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L195) · [222–232](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L222)
+
+Layout clamps against the unzoomed viewport first. For content 1000, viewport 500 and zoom 2, offset 700 is valid up to 750 but can be reduced to 500. The later camera clamp cannot recover it. Transforms also run before that final clamp.
+
+**Recommendation** — Compute the effective viewport and clamp once before propagating fixed and sticky transforms. Check zoom changes at both ends of the range.
+
+<a id="hcsr-228"></a>
+
+### HCSR-228 — Prior scrollbars can sustain unnecessary overflow
+
+**Medium** · SceneViewportSystem.cs · [156–172](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L156) · [183–193](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L183)
+
+A 100×100 viewport previously reserving two 15px bars starts at 85×85. Fixed 95×95 content then keeps both bars even though a fresh 100×100 layout can fit it. This depends on the reported content bounds.
+
+**Recommendation** — Probe the unreserved size when both bars may be self-sustaining. Preserve the fast path for unambiguous overflow and compare cold and warm layouts.
+
+<a id="hcsr-229"></a>
+
+### HCSR-229 — Partial and full sticky updates use different zoom bases
+
+**Medium** · SceneViewportSystem.cs · [275–279](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L275) · [315–337](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L315)
+
+Full propagation accounts for zoom in the root constraint. Subtree propagation starts with raw layout dimensions. A bottom-sticky footer at zoom 2 can move when only its subtree is refreshed.
+
+**Recommendation** — Share root constraint construction. Compare final matrices after equivalent partial and full updates at fractional zoom.
+
+<a id="hcsr-230"></a>
+
+### HCSR-230 — Scrollbar gutters count as usable space in several consumers
+
+**Medium** · SceneViewportSystem.cs · [403–405](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L403) · [704–717](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L704) · SceneScrollSnapSystem.cs · [15–16](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L15) · SceneScrollAnchoring.cs · [21–22](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollAnchoring.cs#L21)
+
+Nested sticky constraints, reveal, snap and anchoring start from the padding box. A reserved end track can obscure an end-aligned item. A start gutter also shifts the usable origin.
+
+**Recommendation** — Share a local scrollport computed from the reserved start and actual viewport extent. Apply scroll padding separately where required.
+
+<a id="hcsr-231"></a>
+
+### HCSR-231 — Fixed overlays bypass anchor placement
+
+**Medium** · ScenePositioningSystem.cs · [261–269](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L261) · [286–288](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L286)
+
+A viewport-fixed tooltip returns after resolving ordinary insets and never enters ApplyAnchorPositioning. Moving its named trigger can leave the tooltip at its static position.
+
+**Recommendation** — Resolve anchor coordinates for fixed boxes in viewport space before returning. Test a scrolled trigger with fixed and absolute overlays.
+
+<a id="hcsr-232"></a>
+
+### HCSR-232 — One global anchor entry loses eligible alternatives
+
+**Medium** · ScenePositioningSystem.cs · [306–315](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L306) · [318–329](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L318)
+
+Each later displayed name replaces the prior candidate. A consumer declaring the same name can resolve itself, and an unrelated duplicate can displace an eligible earlier trigger.
+
+**Recommendation** — Retain ordered candidates and check scope, generated boxes, self-reference and dependency eligibility per consumer.
+
+<a id="hcsr-233"></a>
+
+### HCSR-233 — Anchor end edges subtract the opposite margins
+
+**Medium** · ScenePositioningSystem.cs · [329–354](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L329)
+
+Right subtracts marginLeft and bottom subtracts marginTop. With left margin 0 and right margin 12 the anchored end misses the intended gap. Dimensions are also subtracted in local units from world positions under scale.
+
+**Recommendation** — Use the resolved end margins and measure the anchor and overlay in one containing coordinate system.
+
+<a id="hcsr-234"></a>
+
+### HCSR-234 — Anchor fallback arguments are discarded
+
+**Medium** · ScenePositioningSystem.cs · [357–369](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L357)
+
+Only the first comma group reaches the resolver. A missing trigger in anchor(--missing bottom, 12px) has no opportunity here to supply 12px.
+
+**Recommendation** — Resolve the fallback through the normal length evaluator on lookup failure and test missing and removed anchors.
+
+<a id="hcsr-235"></a>
+
+### HCSR-235 — Snapping can reverse the remaining wheel delta
+
+**Medium** · SceneViewportSystem.cs · [587–616](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L587) · SceneScrollSnapSystem.cs · [42–69](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L42)
+
+A request of +60 snapping a child from 0 to 100 leaves −40 for a parent already scrolled down. The extra snap movement becomes input in the opposite direction.
+
+**Recommendation** — Compute boundary consumption from the unsnapped request per axis, then apply snap to the local destination. Never create opposite-sign residual input.
+
+<a id="hcsr-236"></a>
+
+### HCSR-236 — Small wheel increments can never escape a mandatory snap point
+
+**Medium** · SceneScrollSnapSystem.cs · [52–69](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L52) · SceneViewportSystem.cs · [554–561](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L554) · [589–600](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L589)
+
+With points 0 and 300, each +60 request rounds back to 0. No motion accumulates and the parent can take every step. See [CSS Scroll Snap selection](https://www.w3.org/TR/css-scroll-snap-1/#choosing).
+
+**Recommendation** — Track unsnapped gesture intent or select the next directional point after an escape threshold. Preserve stop-always behavior.
+
+<a id="hcsr-237"></a>
+
+### HCSR-237 — Overscroll containment cancels both axes
+
+**Medium** · SceneViewportSystem.cs · [558–562](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L558) · [599–604](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L599) · [741–743](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L741)
+
+Horizontal containment converts a diagonal residual into zero on both axes even if vertical chaining is allowed.
+
+**Recommendation** — Filter the residual independently per axis on both smooth and immediate paths.
+
+<a id="hcsr-238"></a>
+
+### HCSR-238 — Smooth reveal can overshoot nested targets
+
+**Medium** · SceneViewportSystem.cs · [669–698](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L669) · [704–726](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L704)
+
+Animated inner movement is scheduled without changing current transforms. Outer reveal still measures the old target position. An inner panel that will reveal its own item can therefore also move the page unnecessarily.
+
+**Recommendation** — Plan inner to outer using predicted final offsets and absolute destinations. Compare completed smooth movement with immediate reveal and repeat midway.
+
+<a id="hcsr-239"></a>
+
+### HCSR-239 — Immediate reveal bypasses scroll notifications and snap resolution
+
+**Medium** · SceneViewportSystem.cs · [593–598](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L593) · [669–701](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L669) · SceneScrollSnapSystem.cs · [42–54](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L42)
+
+Direct ScrollBy changes geometry without the scroll dispatch used by wheel movement. Neither reveal branch selects the target’s snap position. A section indicator driven by scroll events can stay stale.
+
+**Recommendation** — Use a common offset commit path and resolve target-specific snap alignment before starting motion. Check event counts for unchanged and changed offsets.
+
+<a id="hcsr-240"></a>
+
+### HCSR-240 — Nearest reveal overscrolls large targets
+
+**Medium** · SceneScrollMetrics.cs · [40–46](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollMetrics.cs#L40)
+
+For a viewport spanning 0–100 and an item spanning 150–350 the end test returns 250 instead of 150. It skips the first half of the item. See [CSSOM View alignment](https://drafts.csswg.org/cssom-view/#determine-the-scroll-into-view-position).
+
+**Recommendation** — Compare item and viewport sizes when selecting the edge. Cover items above, below and spanning both edges.
+
+<a id="hcsr-241"></a>
+
+### HCSR-241 — Focused scroll containers are skipped by keyboard paging
+
+**Medium** · SceneInputSystem.cs · [626–651](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L626)
+
+The search begins at focused.Parent. Focus a scrollable panel itself and press PageDown. Its parent or the root receives the movement.
+
+**Recommendation** — Start at the focused box after handling control-specific keys and apply the same root normalization as wheel input.
+
+<a id="hcsr-242"></a>
+
+### HCSR-242 — Keyboard and scrollbar movement can miss visibility refresh
+
+**Medium** · SceneInputSystem.cs · [647–651](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L647) · SceneScrollbarSystem.cs · [96–103](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollbarSystem.cs#L96) · [128–133](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollbarSystem.cs#L128) · SceneViewportSystem.cs · [608–660](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L608)
+
+These paths update transforms and notify listeners without the explicit scroll geometry mark used by wheel input. If no other invalidation forces refresh, newly exposed auto content can remain a placeholder. This is a host integration risk.
+
+**Recommendation** — Route all input through one same-frame offset commit. Compare visibility decisions after a single key, thumb drag and wheel step with no later input.
+
+<a id="hcsr-243"></a>
+
+### HCSR-243 — Hit testing ignores shaped clipping
+
+**Medium** · SceneInputSystem.cs · [66–75](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L66) · [150–174](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L150)
+
+A circular clip-path on a rectangular button leaves the square corner eligible for hits. Ancestor rectangle tests also admit rounded overflow corners. This extends the paint concerns in HCSR-082 through HCSR-084.
+
+**Recommendation** — Reuse the applicable paint clip geometry for hit testing after broad rejection. Test a clickable object behind the cutout.
+
+<a id="hcsr-244"></a>
+
+### HCSR-244 — A visible descendant cannot override hidden ancestry for input
+
+**Medium** · SceneInputSystem.cs · [134–147](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L134)
+
+The ancestor walk rejects any hidden visibility. A child explicitly restoring visibility inside a hidden wrapper can lose hover and click.
+
+**Recommendation** — Use the child’s resolved visibility and independently reject nonparticipating, skipped and inert subtrees. Compare paint and hit eligibility.
+
+<a id="hcsr-245"></a>
+
+### HCSR-245 — Flex paint order ignores the order property
+
+**Medium** · SceneProjectedGeometry.cs · [24–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneProjectedGeometry.cs#L24) · [50–77](thirdparty/hcsr_newest/src/Renderer.Scene/SceneProjectedGeometry.cs#L50) · SceneInputSystem.cs · [62–66](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L62)
+
+Equal stacking keys retain document order. With overlapping flex items and the second assigned order −1, both painting and reverse hit traversal can pick the wrong upper item. See [flex item painting](https://www.w3.org/TR/css-flexbox-1/#painting).
+
+**Recommendation** — Use order-modified traversal for participating items in ordinary and promoted phases. Test opacity contexts and grid overlaps too.
+
+<a id="hcsr-246"></a>
+
+### HCSR-246 — Tab traversal includes hidden and negative-tabindex elements
+
+**Medium** · SceneInputSystem.cs · [729–745](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L729)
+
+The candidate filter accepts any tabindex and enabled controls without checking displayed ancestry or inert state. Hidden controls can swallow keyboard input and positive tabindex values remain in tree order.
+
+**Recommendation** — Separate sequential eligibility from programmatic focus. Filter inactive subtrees and use stable positive-index ordering before ordinary stops.
+
+<a id="hcsr-247"></a>
+
+### HCSR-247 — Scrollbar gestures can lose ownership and retain touch records
+
+**Medium** · SceneScrollbarSystem.cs · [74–88](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollbarSystem.cs#L74) · SceneInputSystem.cs · [343–344](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L343) · [378–379](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L378) · [393–394](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L393)
+
+Begin clears the existing interaction before establishing a hit. A second pointer missing the track can end the first drag. Successful scrollbar end also returns before normal touch cleanup.
+
+**Recommendation** — Check ownership and hit before replacing a drag. Use common pointer cleanup on release and cancellation. Test distinct touch IDs across repeated drags.
+
+<a id="hcsr-248"></a>
+
+### HCSR-248 — Intrinsic memory marks unsampled dimensions as valid
+
+**Medium** · SceneContainment.cs · [69–74](thirdparty/hcsr_newest/src/Renderer.Scene/SceneContainment.cs#L69) · [90–98](thirdparty/hcsr_newest/src/Renderer.Scene/SceneContainment.cs#L90)
+
+A contained width skips sampling but the shared remembered flag can still become true. If width memory is requested, a later placeholder may use an uninitialized zero instead of its fallback.
+
+**Recommendation** — Track validity separately for each sampled dimension. Test switching containment axes while alternating between active and skipped content.
+
+<a id="hcsr-249"></a>
+
+### HCSR-249 — Singular scrollers retain stale snap points
+
+**Medium** · SceneScrollSnapSystem.cs · [13–19](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L13) · [36–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L36)
+
+If the world transform becomes singular, the loop continues before replacing the old list. A panel scaled to zero while its children change can still snap to removed items.
+
+**Recommendation** — Invalidate the old points on inversion failure and rebuild when projection becomes usable again.
+
+<a id="hcsr-250"></a>
+
+### HCSR-250 — Viewport and anchoring paths repeat full transform propagation
+
+**Performance** · SceneViewportSystem.cs · [202–203](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L202) · [211](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L211) · [222–226](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L222) · SceneScrollAnchoring.cs · [57–58](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollAnchoring.cs#L57)
+
+Each explicit transform update is immediately followed by a camera update that invokes it again. Visibility retries and anchor correction multiply the duplicate traversals.
+
+**Recommendation** — Let one caller own propagation after clamping. Count Propagate visits and compare world matrices, dirty sets and packets before removing the redundant calls.
+
+<a id="hcsr-251"></a>
+
+### HCSR-251 — Smooth wheel fallback materializes the same tree twice
+
+**Performance** · SceneViewportSystem.cs · [554–575](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L554) · [754–764](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L754)
+
+When no nested candidate accepts the input, the first loop has already checked containment for each rejected candidate. The second loop repeats the checks and builds another full array even for root-only scrolling.
+
+**Recommendation** — Eliminate the redundant pass and reuse the hit ancestry. Track allocations per wheel event on a large page.
+
+<a id="hcsr-252"></a>
+
+### HCSR-252 — Scroll animation ticks scan inactive objects
+
+**Performance** · SceneViewportSystem.cs · [541–545](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L541) · [628–658](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L628) · [310–311](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L310)
+
+Advance walks the entire scene to find moving nested scrollers and may walk it again to find a known active ID. Retargeting also searches by ID despite the existing dictionary.
+
+**Recommendation** — Use ObjectsById and maintain an active list on animation start, cancellation, completion and removal. Preserve deterministic event order and conditional refresh on otherwise idle ticks.
+
+<a id="hcsr-253"></a>
+
+### HCSR-253 — Positioning partial updates still rebuild global dependencies
+
+**Performance** · ScenePositioningSystem.cs · [51–68](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L51) · [93–95](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L93) · [106–155](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L106) · [306–315](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L306)
+
+Even a single affected tooltip triggers a global anchor map, containing block assignment and candidate filtering. Dependency expansion repeats scans, and full placement performs transform propagation for each nesting level.
+
+**Recommendation** — Index anchor consumers and containing-block changes with explicit invalidation. Compare visited nodes on one moving tooltip and deeply nested absolute panels against full recomputation.
+
+<a id="hcsr-254"></a>
+
+### HCSR-254 — Snap and anchor selection revisit nested subtrees
+
+**Performance** · SceneScrollAnchoring.cs · [13–34](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollAnchoring.cs#L13) · SceneScrollSnapSystem.cs · [9–25](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs#L9) · SceneScrollMetrics.cs · [49–53](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollMetrics.cs#L49)
+
+Each eligible scroller traverses its descendants, then candidate checks walk ancestors to reject items owned by inner scrollers. Deep nested lists repeat the same work.
+
+**Recommendation** — Carry nearest ownership and exclusion state during one traversal or stop at nested owners after evaluating their own box. Preserve tie ordering and compare chosen IDs.
+
+<a id="hcsr-255"></a>
+
+### HCSR-255 — Bounds helpers allocate arrays for four corners
+
+**Performance** · SceneViewportSystem.cs · [516–529](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L516) · ScenePositioningSystem.cs · [381–397](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L381) · SceneScrollMetrics.cs · [56–62](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollMetrics.cs#L56)
+
+Sticky and anchor bounds allocate corner arrays and reduce them repeatedly. The scroll metrics helper already transforms four points directly.
+
+**Recommendation** — Share the allocation-free affine helper after checking degenerate and nonfinite cases. Keep perspective projection separate.
+
+<a id="hcsr-256"></a>
+
+### HCSR-256 — Pointer misses perform ancestry checks before geometry rejection
+
+**Performance** · SceneInputSystem.cs · [62–75](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L62) · [96–147](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L96)
+
+Every eligible box encountered in reverse paint order can walk its ancestry twice before finding the point is outside. A pointer over empty space in a deep document pays this cost for many nodes.
+
+**Recommendation** — Use a cheap cached bounds rejection before ancestry walks, then combine the ancestry checks. Measure cold cache allocation separately from stationary pointer movement.
