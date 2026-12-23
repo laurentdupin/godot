@@ -60,5 +60,26 @@ func run():
 	if view.get_texture().get_image().get_pixel(140, 40).r < .95 or int(stats().get("decoded_source_pixel_bytes", -1)) != 0:
 		fail("New raster demand failed to publish or retained duplicate pixels")
 		return
-	print("DECODED_OWNERSHIP_OK background=true mask=true ordinary_svg=true movement_decodes=0 decoded_source_pixel_bytes=0 resize=true")
+	# A non-scaling stroke is drawn at its displayed size, never at its natural one.
+	# Loading and removing many such images must not leave either behind.
+	view.html = "<style>body{margin:0}img{width:40px;height:30px}</style><div id='host'></div>"
+	await settle()
+	for round_index in 3:
+		var markup := ""
+		for index in 12:
+			var unique := "<svg xmlns='http://www.w3.org/2000/svg' width='256' height='256' viewBox='0 0 256 256'><path d='M0 %dH256' stroke='red' vector-effect='non-scaling-stroke'/></svg>" % (20 + round_index * 50 + index)
+			markup += "<img src='data:image/svg+xml;base64,%s'>" % Marshalls.utf8_to_base64(unique)
+		if view.set_element_inner_html("host", markup) != OK:
+			fail("The images were rejected")
+			return
+		await settle()
+		if int(stats().get("decoded_source_pixel_bytes", -1)) != 0:
+			fail("Non-scaling SVG images retain %s decoded bytes in round %d" % [stats().get("decoded_source_pixel_bytes"), round_index])
+			return
+	view.set_element_inner_html("host", "")
+	await settle()
+	if int(stats().get("decoded_source_pixel_bytes", -1)) != 0 or int(stats().get("image_entries", -1)) != 0:
+		fail("Removed images are still owned: " + str(stats()))
+		return
+	print("DECODED_OWNERSHIP_OK non_scaling_svg=true background=true mask=true ordinary_svg=true movement_decodes=0 decoded_source_pixel_bytes=0 resize=true")
 	quit()

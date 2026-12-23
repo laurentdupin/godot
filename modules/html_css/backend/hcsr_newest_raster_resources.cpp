@@ -26,6 +26,16 @@ Vector<Rect2i> HCSRNewestRasterResources::page_updates(int page) const {
     return result;
 }
 
+static String raster_suffix(const Size2i &raster, float stroke_scale) {
+    return raster.x <= 0 ? String() : "\nraster:" + itos(raster.x) + ":" + itos(raster.y) + (stroke_scale != 1 ? ":" + rtos(stroke_scale) : String());
+}
+
+// Caller holds image_mutex. Metadata stays, so another size decodes only its own raster.
+void HCSRNewestRasterResources::release_decoded(const String &source_key, const Size2i &raster, float stroke_scale) {
+    decoded_sources.erase(source_key);
+    if (raster.x > 0) decoded_sources.erase(source_key + raster_suffix(raster, stroke_scale));
+}
+
 static bool svg_has_filters(const Vector<uint8_t> &bytes) {
     XMLParser parser;
     if (parser.open_buffer(bytes) != OK) return false;
@@ -71,7 +81,7 @@ static bool read_image_bytes(const Ref<HTMLDocument> &document,const String &sou
 
 Ref<Image> HCSRNewestRasterResources::load_image(const Ref<HTMLDocument> &document, const String &source, int width, int height, float content_width, float content_height, float stroke_scale) {
     // Caller holds image_mutex. Metadata does not allocate atlas/GPU resources.
-    const String key = (document.is_valid() ? document->get_html_file() + "|" + document->get_resource_root() : String()) + "\n" + source + (width > 0 ? "\nraster:" + itos(width) + ":" + itos(height) + (stroke_scale != 1 ? ":" + rtos(stroke_scale) : String()) : String());
+    const String key = (document.is_valid() ? document->get_html_file() + "|" + document->get_resource_root() : String()) + "\n" + source + raster_suffix(Size2i(width, height), stroke_scale);
     const bool tile = content_width > 0 && content_height > 0;
     if (!tile) if (const Ref<Image> *cached = decoded_sources.getptr(key)) return *cached;
     Vector<uint8_t> bytes;String mime;
@@ -90,7 +100,7 @@ Ref<Image> HCSRNewestRasterResources::load_image(const Ref<HTMLDocument> &docume
             } else {
             non_scaling_stroke = hcsr_svg_has_non_scaling_stroke(bytes.ptr(), bytes.size());
             hcsr_decoded_image decoded = {};
-            if (tile ? hcsr_svg_decode_tile_bgra32(bytes.ptr(), bytes.size(), width, height, content_width, content_height, &decoded)
+            if (tile ? hcsr_svg_decode_stroked_tile_bgra32(bytes.ptr(), bytes.size(), width, height, content_width, content_height, stroke_scale, &decoded)
                      : hcsr_svg_decode_stroked_bgra32(bytes.ptr(), bytes.size(), width, height, stroke_scale, &decoded)) {
                 Vector<uint8_t> rgba;
                 rgba.resize(decoded.width * decoded.height * 4);
@@ -157,7 +167,7 @@ bool HCSRNewestRasterResources::copy_tile_pixels(const Ref<HTMLDocument> &docume
         int width,int height,float content_width,float content_height,Vector<uint8_t> &pixels,hcsr_image_pixels_t &output) {
     MutexLock lock(image_mutex);
     if (width <= 0 || height <= 0 || width > 2048 || height > 2048) return false;
-    Ref<Image> image=load_image(document,source,width,height,content_width,content_height);
+    Ref<Image> image=load_image(document,source,width,height,content_width,content_height,output.stroke_scale);
     if (image.is_null()) return false;
     const Vector<uint8_t> rgba=image->get_data();
     pixels.resize(rgba.size());
@@ -179,17 +189,19 @@ bool HCSRNewestRasterResources::copy_source_pixels(const Ref<HTMLDocument> &docu
     const String source_key = (document.is_valid() ? document->get_html_file() + "|" + document->get_resource_root() : String()) + "\n" + source;
     Ref<Image> image;
     Size2i natural;
-    if (const SourceMetadata *metadata=source_metadata.getptr(source_key)) natural=metadata->size;
-    else {
+    if (!source_metadata.has(source_key)) {
         image=load_image(document,source);
         if(image.is_null())return false;
-        natural=image->get_size();
     }
+    const SourceMetadata metadata=source_metadata[source_key];
+    natural=metadata.size;
+    // Density changes only the pixels of images with non-scaling strokes.
+    const float stroke_scale=metadata.non_scaling_stroke?output.stroke_scale:1.0f;
     if(natural.x<=0 || natural.y<=0)return false;
     const int raster_width=width>0?CLAMP(width,1,2048):natural.x;
     const int raster_height=height>0?CLAMP(height,1,2048):natural.y;
-    const bool rerasterize=natural!=Size2i(raster_width,raster_height);
-    if(rerasterize)image=load_image(document,source,raster_width,raster_height);
+    const bool rerasterize=natural!=Size2i(raster_width,raster_height) || stroke_scale!=1;
+    if(rerasterize)image=load_image(document,source,raster_width,raster_height,0,0,stroke_scale);
     else if(image.is_null())image=load_image(document,source);
     if (image.is_null()) return false;
     if (image->get_format() != Image::FORMAT_RGBA8) {
@@ -209,8 +221,7 @@ bool HCSRNewestRasterResources::copy_source_pixels(const Ref<HTMLDocument> &docu
     output.stride = output.width * 4; output.pixels = pixels.ptr(); output.length = pixels.size();
     // The scene asset owner now owns the copied pixels. Intrinsic metadata
     // survives, so another size request need not decode an unused base raster.
-    decoded_sources.erase(source_key);
-    if(rerasterize)decoded_sources.erase(source_key + "\nraster:" + itos(raster_width) + ":" + itos(raster_height));
+    release_decoded(source_key,rerasterize?Size2i(raster_width,raster_height):Size2i(),stroke_scale);
     return true;
 }
 
@@ -258,7 +269,9 @@ HCSRNewestRasterResources::Entry HCSRNewestRasterResources::resolve_image(const 
 	{
 		MutexLock lock(image_mutex);
 		image = load_image(document, source, key.raster.x, key.raster.y, 0, 0, key.stroke_scale);
-		decoded_sources.erase(source_key + (key.raster.x > 0 ? "\nraster:" + itos(key.raster.x) + ":" + itos(key.raster.y) + (key.stroke_scale != 1 ? ":" + rtos(key.stroke_scale) : String()) : String())); // Atlas owns pixels after packing; retain only metadata.
+		// The atlas owns the pixels after packing. Resolving the size also decoded the
+		// natural raster, which a non-scaling stroke never draws.
+		release_decoded(source_key, key.raster, key.stroke_scale);
 	}
     Entry entry = pack_image(image, level);
     if (entry.page < 0) WARN_PRINT("hcsr_newest image unavailable or atlas capacity exceeded: " + source.left(100));
@@ -293,6 +306,13 @@ void HCSRNewestRasterResources::retain_image_source(const String &source) {live_
 void HCSRNewestRasterResources::retain_glyph(const hcsr_glyph_material_t &glyph) {live_glyphs.insert({glyph.face,glyph.glyph,0});}
 void HCSRNewestRasterResources::end_asset_retention() {
     bool released=false;
+    {
+        // An image measured for layout but never drawn has nothing to hand its pixels to.
+        MutexLock lock(image_mutex);
+        Vector<String> unused;
+        for(const auto &item:decoded_sources)if(!live_images.has(item.key.get_slice("\nraster:",0)))unused.push_back(item.key);
+        for(const String &key:unused)decoded_sources.erase(key);
+    }
     for(const auto &item:entries)if(!live_images.has(item.key.source))retired_images.push_back(item.key);
     for(const auto &key:retired_images){released=release_entry(entries[key]) || released;entries.erase(key);}
     retired_images.clear();
