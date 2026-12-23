@@ -763,7 +763,11 @@ uint64_t HTMLRenderSurface::get_active_host_frame_number() const {
 }
 
 void HTMLRenderSurface::_prepare_host_frame() {
-	if (backend == nullptr || document.is_null() || !document->is_source_valid()) return;
+	if (backend == nullptr) return;
+	if (document.is_null() || !document->is_source_valid()) {
+		backend->prepare_without_document();
+		return;
+	}
 	const uint64_t host_frame = Engine::get_singleton()->get_process_frames();
 	// Every surface samples the same engine-frame instant, even if an earlier
 	// surface took a long time to prepare.

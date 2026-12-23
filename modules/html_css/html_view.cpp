@@ -435,6 +435,10 @@ void HTMLView::_frame_pre_draw() {
 	// and maintain the Control's wakeup without treating the newly registered
 	// packet as a blocked producer from a previous frame.
 	const HTMLPendingOutputState pending_state = surface->consume_pending_output_state();
+	// A redraw queued here comes after this frame's canvas drawing.
+	if (is_visible_in_tree()) {
+		RS::get_singleton()->canvas_item_set_render_target_preparation(get_canvas_item(), surface->get_canvas_render_target_preparation());
+	}
 	if (pending_state.presentation_changed) {
 		_update_backdrop_filter_canvas();
 		queue_redraw();
@@ -1618,6 +1622,11 @@ void HTMLView::_queue_frame_render() {
 	frame_render_pending = true;
 	if (is_inside_tree()) {
 		set_process_internal(true);
+#ifdef HTML_CSS_USE_HCSR_NEWEST
+		// In low-processor mode a frame without changes is skipped. The internal process
+		// step of this frame may be over, so ask for the frame itself here.
+		RenderingServer::get_singleton()->request_redraw();
+#endif
 	}
 }
 

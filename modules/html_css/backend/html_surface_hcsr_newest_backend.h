@@ -25,6 +25,7 @@ public:
 	static void _collect_atlas_statistics_on_render_thread(uint64_t p_state_pointer);
 	static void _prepare_canvas_on_render_thread(uint64_t p_state_pointer, const CanvasRenderTargetPreparation::Input &p_input);
 	static void _suspend_main_on_render_thread(uint64_t p_state_pointer);
+	static void _clear_targets_on_render_thread(uint64_t p_state_pointer);
 	static void _destroy_state_on_render_thread(uint64_t p_state_pointer);
 
 private:
@@ -97,6 +98,7 @@ public:
 	virtual Error set_form_control_checked(const StringName &p_id, bool p_checked) override;
 	virtual Error focus_element(const StringName &p_id) override;
 	virtual Error blur_focused_element() override;
+	virtual void prepare_without_document() override;
 	virtual Error set_text_selection(const StringName &p_id, int p_start, int p_end) override;
 	virtual bool get_form_control_state(const StringName &p_id, HTMLFormControlState &r_state) override;
 	virtual bool get_element_rect(const StringName &p_id, Rect2 &r_rect) const override;

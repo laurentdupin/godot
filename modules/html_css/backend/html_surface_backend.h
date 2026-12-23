@@ -99,6 +99,8 @@ public:
 	// Backends without an explicit host-frame contract retain their own scheduler.
 	virtual void set_main_presentation_suspended(bool p_suspended) {}
 	virtual Error prepare_host_frame(uint64_t p_host_frame, double p_time_seconds) { return OK; }
+	// The same boundary when there is no usable document.
+	virtual void prepare_without_document() {}
 	virtual Dictionary get_frame_synchronization() const { return Dictionary(); }
 	virtual Dictionary trim_process_managed_memory() { return Dictionary(); }
 	virtual Error capture_process_memory(const String &, int) { return ERR_UNAVAILABLE; }

@@ -383,6 +383,22 @@ void HTMLSurfaceHCSRNewestBackend::_suspend_main_on_render_thread(uint64_t p_sta
 	state->canvas_required = false;
 }
 
+void HTMLSurfaceHCSRNewestBackend::_clear_targets_on_render_thread(uint64_t p_state_pointer) {
+	State *state = (State *)(uintptr_t)p_state_pointer;
+	MutexLock lock(state->mutex);
+	auto server = RenderingServer::get_singleton();
+	auto device = server ? server->get_rendering_device() : nullptr;
+	state->scene_renderer.release_output_targets(device, state->rd_texture, state->canvas_texture);
+	state->texture->clear_external_texture();
+	release_gpu_target(state, server, device);
+	for (const KeyValue<uint64_t, HCSRNewestPresentationOutput *> &entry : state->outputs) {
+		state->scene_renderer.release_output_targets(device, entry.value->rd_texture, entry.value->canvas_texture);
+		entry.value->texture->clear_external_texture();
+		release_gpu_target(entry.value, server, device);
+	}
+	state->backdrop.release();
+}
+
 void HTMLSurfaceHCSRNewestBackend::_prepare_canvas_on_render_thread(uint64_t p_state_pointer, const CanvasRenderTargetPreparation::Input &p_input) {
 	State *state = (State *)(uintptr_t)p_state_pointer;
 	MutexLock lock(state->mutex);
@@ -952,8 +968,49 @@ Error HTMLSurfaceHCSRNewestBackend::prepare_host_frame(uint64_t p_host_frame, do
 	if (hcsr_draw_packet_get_view(state->pending_packet, &prepared_view) == HCSR_OK) state->queued_generation = state->generation_base + prepared_view.scene_generation;
 	state->prepared.generation_base = state->generation_base;
 	state->render_pending = true;
+	// The canvas item needs to know in this frame whether the drawing reads what is
+	// behind it, before the canvas is drawn. Recording confirms it afterwards.
+	hcsr_backdrop_view_t backdrop_view = {};
+	backdrop_view.struct_size = sizeof(backdrop_view);
+	if (state->canvas_enabled && state->renderer != HTML_SURFACE_HCSR_NEWEST_CPU && !state->main_suspended &&
+			hcsr_draw_packet_get_backdrop_view(state->pending_packet, &backdrop_view) == HCSR_OK) {
+		for (size_t index = 0; index < backdrop_view.effect_count; index++) {
+			state->canvas_required |= (backdrop_view.effects[index].flags & 1) != 0;
+		}
+	}
 	RenderingServer::get_singleton()->call_on_render_thread(callable_mp_static(&HTMLSurfaceHCSRNewestBackend::_render_on_render_thread).bind((uint64_t)(uintptr_t)state));
 	return OK;
+}
+
+void HTMLSurfaceHCSRNewestBackend::prepare_without_document() {
+	bool cleared = false;
+	{
+		MutexLock lock(state->mutex);
+		if (state->closing || state->render_pending) return;
+		// Nothing can be prepared until a document arrives, which asks for a frame itself.
+		state->needs_another_frame = false;
+		if (state->document.is_valid() || (state->scene == 0 && state->active_generation == 0)) return;
+		if (state->scene != 0) hcsr_scene_destroy(state->scene);
+		if (state->source != 0) hcsr_source_destroy(state->source);
+		state->scene = 0;
+		state->source = 0;
+		state->canvas_required = false;
+		state->prepared_backdrop.clear();
+		state->active_backdrop.clear();
+		state->active_generation = 0;
+		for (const KeyValue<uint64_t, HCSRNewestPresentationOutput *> &entry : state->outputs) entry.value->active_generation = 0;
+		cleared = true;
+		RenderingServer::get_singleton()->call_on_render_thread(callable_mp_static(&HTMLSurfaceHCSRNewestBackend::_clear_targets_on_render_thread).bind((uint64_t)(uintptr_t)state));
+	}
+	if (cleared) {
+		RenderingServer::get_singleton()->sync();
+		MutexLock lock(state->mutex);
+		if (!state->main_suspended) state->texture->update_placeholder(state->physical_size, Color(0, 0, 0, 0));
+		for (const KeyValue<uint64_t, HCSRNewestPresentationOutput *> &entry : state->outputs) {
+			if (!entry.value->closing) entry.value->texture->update_placeholder(entry.value->physical_size, Color(0, 0, 0, 0));
+		}
+		state->presentation_changed = true;
+	}
 }
 
 Ref<CanvasRenderTargetPreparation> HTMLSurfaceHCSRNewestBackend::get_canvas_render_target_preparation() const {
