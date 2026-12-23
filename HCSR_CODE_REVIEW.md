@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 345 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 394 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -26,6 +26,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [14](#part-14) | Viewport, positioning, scrolling and input | 215–256 |
 | [15](#part-15) | Motion, diagnostic geometry and document compilation | 257–300 |
 | [16](#part-16) | Computed styles, selectors and CSS values | 301–345 |
+| [17](#part-17) | CSS parsing, animation, images and text editing | 346–394 |
 
 ## Finding index
 
@@ -376,6 +377,55 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-343](#hcsr-343) | Performance | Rule validation repeatedly splits the same CSS sequence |
 | [HCSR-344](#hcsr-344) | Performance | Transform preparation builds two operation lists for affine styles |
 | [HCSR-345](#hcsr-345) | Performance | Custom property dependency traversal repeatedly searches the active chain |
+| [HCSR-346](#hcsr-346) | High | Mid-field insertion can erase the untouched suffix |
+| [HCSR-347](#hcsr-347) | High | Composition updates can overwrite text before the composition |
+| [HCSR-348](#hcsr-348) | High | Managed clipboard shortcuts can copy the raw password |
+| [HCSR-349](#hcsr-349) | High | Editing one styled span moves the whole editable value into the first span |
+| [HCSR-350](#hcsr-350) | High | A finished transition can keep overriding a running animation |
+| [HCSR-351](#hcsr-351) | High | A delayed zero-duration transition shows its destination immediately |
+| [HCSR-352](#hcsr-352) | High | Zero-duration animations lose their fill styles |
+| [HCSR-353](#hcsr-353) | High | Alternate scroll animations jump at internal iteration boundaries |
+| [HCSR-354](#hcsr-354) | High | Unregistered custom properties tween as ordinary numbers or lengths |
+| [HCSR-355](#hcsr-355) | High | Color mixing drops the channels when both alphas are missing |
+| [HCSR-356](#hcsr-356) | High | Matrix transforms can collapse midway through a rotation |
+| [HCSR-357](#hcsr-357) | High | A CSS comment can introduce a descendant combinator |
+| [HCSR-358](#hcsr-358) | Medium | Inline parsing can lose the final declaration before an unfinished comment |
+| [HCSR-359](#hcsr-359) | Medium | A stray closing delimiter can hide all subsequent CSS rules |
+| [HCSR-360](#hcsr-360) | Medium | Invalid layer blocks can apply at their parent’s priority |
+| [HCSR-361](#hcsr-361) | Medium | Quoted imports without a space bypass preparation |
+| [HCSR-362](#hcsr-362) | Medium | Godot stylesheet rebasing normalizes query text as path segments |
+| [HCSR-363](#hcsr-363) | Medium | Overflowing numeric literals enter the typed CSS tree |
+| [HCSR-364](#hcsr-364) | Medium | Logical scroll-state directions are rejected before evaluation |
+| [HCSR-365](#hcsr-365) | Medium | Boolean orientation container queries behave as landscape tests |
+| [HCSR-366](#hcsr-366) | Medium | Contradictory range syntax is accepted in media and container conditions |
+| [HCSR-367](#hcsr-367) | Medium | Media bounds at exact aspect ratios can miss |
+| [HCSR-368](#hcsr-368) | Medium | Negative media length thresholds are discarded |
+| [HCSR-369](#hcsr-369) | Medium | A single viewport segment can suppress the env fallback |
+| [HCSR-370](#hcsr-370) | Medium | Piecewise linear timing functions run at constant speed |
+| [HCSR-371](#hcsr-371) | Medium | Easing overshoot is clipped for transforms and lengths |
+| [HCSR-372](#hcsr-372) | Medium | Default visibility transitions are suppressed |
+| [HCSR-373](#hcsr-373) | Medium | Changing animation list order restarts unchanged effects |
+| [HCSR-374](#hcsr-374) | Medium | Animation shorthand leaves previous timeline and range bindings active |
+| [HCSR-375](#hcsr-375) | Medium | Keyframe parsing can replace a valid endpoint with an invalid one |
+| [HCSR-376](#hcsr-376) | Medium | Transition matching misses shorthand longhands and can repeat a property |
+| [HCSR-377](#hcsr-377) | Medium | Reversing a transition restarts its full duration |
+| [HCSR-378](#hcsr-378) | Medium | Additive keyframes double count implicit base values |
+| [HCSR-379](#hcsr-379) | Medium | Different length expression shapes force a discrete switch |
+| [HCSR-380](#hcsr-380) | Medium | An image-set MIME spelling can discard a supported image |
+| [HCSR-381](#hcsr-381) | Medium | Synthetic oblique angles collapse to a fixed slant or upright |
+| [HCSR-382](#hcsr-382) | Medium | An edit can leave the caret inside a new grapheme |
+| [HCSR-383](#hcsr-383) | Medium | Undo can modify a read-only editor |
+| [HCSR-384](#hcsr-384) | Medium | Multiline Home and End jump to document boundaries |
+| [HCSR-385](#hcsr-385) | Medium | Accessible labels use the wrong precedence and drop hidden reference text |
+| [HCSR-386](#hcsr-386) | Medium | Combining marks split words during automatic hyphenation |
+| [HCSR-387](#hcsr-387) | Performance | Animation advancement scans the scene and unrelated keyframes |
+| [HCSR-388](#hcsr-388) | Performance | Named timeline lookup repeatedly scans expanded scopes |
+| [HCSR-389](#hcsr-389) | Performance | Editable controls repeatedly rebuild the same Unicode map |
+| [HCSR-390](#hcsr-390) | Performance | Editable text lookup repeatedly traverses the document |
+| [HCSR-391](#hcsr-391) | Performance | Inherited semantic updates enumerate descendants repeatedly |
+| [HCSR-392](#hcsr-392) | Performance | Shared shape images can rebuild identical alpha contours per float |
+| [HCSR-393](#hcsr-393) | Performance | Nested imports have a depth cap but no aggregate expansion bound |
+| [HCSR-394](#hcsr-394) | Performance | Comment-free stylesheets are copied during rule parsing |
 
 ---
 
@@ -13107,3 +13157,505 @@ Every transform allocates two lists and decodes each function twice. For an affi
 Every visited reference calls path.IndexOf before checking visited state. Long alias chains need quadratic string comparisons and recursive traversal. Overlapping cycles also create the correctness problem in HCSR-305.
 
 **Recommendation** — Use indexed active state and a linear-time component traversal. Count references processed on chains and shared dependency graphs, including fallback edges.
+
+---
+
+<a id="part-17"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 17 — CSS parsing, animation, images and text editing
+
+**First checks** — Insert one character into the middle of a full field, repeat with IME composition and compare both the text and caret. Sample a delayed transition and an alternate scroll animation immediately around their boundaries. These are source-level predictions. No runtime tests, builds or benchmarks were performed.
+
+**Coverage and prior evidence** — Completed 34 files. SceneTextPaintEffects.cs lines 10–31 confirm HCSR-088. Animation keyframe dictionaries at SceneAnimationSystem.cs lines 618 and 634 also confirm the custom property case issue in HCSR-260, while CssAnimationOverrides.cs lines 10–16 already use the correct comparison. The EXIF coordinate permutations and basic contain, cover and scale-down arithmetic look consistent for positive dimensions. Cross-file checks outside the ledger entries do not add coverage.
+
+<a id="hcsr-346"></a>
+
+### HCSR-346 — Mid-field insertion can erase the untouched suffix
+
+**High** · SceneTextEditingSystem.cs · [163–187](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L163) · [223–240](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L223) · SceneDocumentCompiler.cs · [904–907](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L904)
+
+With maxlength 4, insert X after a in abcd. Replace produces aXbcd and EnforceMaximumLength keeps aXbc, deleting d even though nothing was selected. Pasting over a short selection can remove several following characters.
+
+**Recommendation** — Budget the replacement using UTF-16 length minus the selected range. Trim only the inserted text at a safe boundary, preserve both sides and skip history and input for a refused edit.
+
+<a id="hcsr-347"></a>
+
+### HCSR-347 — Composition updates can overwrite text before the composition
+
+**High** · SceneTextEditingSystem.cs · [190–203](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L190) · [232–240](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L232)
+
+Start with abc at its end under maxlength 4. A composition update of XY can commit only X. The range is reconstructed as 4 minus 2 through 4, so the next update replaces cX. A longer update can produce a negative start.
+
+**Recommendation** — Return the actual committed range from the edit. Preserve it across rejected updates and test successive IME events with a partially accepted grapheme sequence.
+
+<a id="hcsr-348"></a>
+
+### HCSR-348 — Managed clipboard shortcuts can copy the raw password
+
+**High** · SceneTextEditingSystem.cs · [29–45](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L29) · [273–283](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L273) · SceneDocumentCompiler.cs · [897–907](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L897) · InteractiveRenderView.cs · [386–390](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderView.cs#L386) · [423–438](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderView.cs#L423) · Exports.cs · [679–699](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L679)
+
+Password inputs receive ordinary editing state. The interactive viewer copies the real selected substring for Ctrl+C and Ctrl+X. The native SceneCopySelection export explicitly rejects password controls. This finding applies to the managed path.
+
+**Recommendation** — Share the native eligibility rule in the editing API and reject cut before mutation too. Check that the clipboard and field remain unchanged in both hosts.
+
+<a id="hcsr-349"></a>
+
+### HCSR-349 — Editing one styled span moves the whole editable value into the first span
+
+**High** · SceneTextEditingSystem.cs · [287–308](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L287)
+
+In an editable element with bold AB and italic CD, inserting E at the end writes ABCDE to the bold text node and empties the italic node. Restoring a flat value cannot restore the original style boundaries.
+
+**Recommendation** — Map selection offsets to source runs, splice only the affected range and retain structural undo data. Compare unchanged glyph styles, selection and hit positions in the edit frame.
+
+<a id="hcsr-350"></a>
+
+### HCSR-350 — A finished transition can keep overriding a running animation
+
+**High** · SceneAnimationSystem.cs · [224–258](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L224) · [503–543](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L503)
+
+Advance always writes transition values after animation values, even after the duration. If opacity continues animating after a short opacity transition, the expired transition can pin it to the end value until another configuration pass. The scheduling test only controls the frame request.
+
+**Recommendation** — Retire completed transitions at their end boundary and remove their overlay contribution in that sample. Verify that a longer animation takes over without a restyle.
+
+<a id="hcsr-351"></a>
+
+### HCSR-351 — A delayed zero-duration transition shows its destination immediately
+
+**High** · SceneAnimationSystem.cs · [246–255](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L246) · [513–541](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L513)
+
+A zero duration with a positive delay is intentionally admitted. During the delay local time is negative but the zero-duration branch assigns progress 1. Positive durations with step-start also sample the jump too early during the delay.
+
+**Recommendation** — Hold the start value throughout the delay, then sample the active interval or retire the effect. Compare just before, at and after the boundary.
+
+<a id="hcsr-352"></a>
+
+### HCSR-352 — Zero-duration animations lose their fill styles
+
+**High** · SceneAnimationSystem.cs · [227–234](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L227) · [325–363](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L325)
+
+A fade with 0s duration, 1s delay and forwards fill never applies its final opacity. Progress resolution returns false for every sample and the scheduler also skips the delayed boundary. Zero iterations bypass fill handling too.
+
+**Recommendation** — Compute before and after phases even for empty active intervals. Schedule the pending boundary and test both directions and fill modes without unrelated repaints.
+
+<a id="hcsr-353"></a>
+
+### HCSR-353 — Alternate scroll animations jump at internal iteration boundaries
+
+**High** · SceneAnimationSystem.cs · [331–341](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L331) · [373–382](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L373)
+
+With two alternate iterations at exactly 50% scroll, scaled progress is 1. Ceiling minus one picks iteration zero while the fractional part supplies progress zero. Both neighboring samples approach one.
+
+**Recommendation** — Use floor and the matching fraction at interior boundaries. Treat only the terminal boundary specially. Check 49.9%, 50% and 50.1% on both alternate directions.
+
+<a id="hcsr-354"></a>
+
+### HCSR-354 — Unregistered custom properties tween as ordinary numbers or lengths
+
+**High** · SceneAnimationValues.cs · [14–16](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L14) · [52–68](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L52) · SceneAnimationSystem.cs · [385–430](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L385) · [532–541](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L532)
+
+The transition capability check accepts every dashed name, and keyframe sampling applies generic arithmetic without consulting registration. A raw --gap changing from 0px to 100px can feed intermediate widths into var(--gap). Unregistered properties should change discretely and normally receive no transition.
+
+**Recommendation** — Use the document registration and its syntax to select interpolation. Compare unregistered, universal and length registrations with and without allow-discrete.
+
+<a id="hcsr-355"></a>
+
+### HCSR-355 — Color mixing drops the channels when both alphas are missing
+
+**High** · SceneColorInterpolation.cs · [167–190](thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorInterpolation.cs#L167) · SceneCssColor.cs · [106–121](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssColor.cs#L106) · [175–179](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssColor.cs#L175)
+
+Mix red and blue in sRGB with both alphas written as none. The missing bits survive but both working alphas become zero and channels become black. An outer mix with opaque white then supplies alpha to black instead of purple.
+
+**Recommendation** — When both alphas are missing, interpolate the channels without alpha weighting and keep the missing bit for later inheritance. Compare the nested mix to an explicit purple with missing alpha.
+
+<a id="hcsr-356"></a>
+
+### HCSR-356 — Matrix transforms can collapse midway through a rotation
+
+**High** · SceneAnimationValues.cs · [37–41](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L37) · [77–98](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L77) · CssValueMath.cs · [46–56](thirdparty/hcsr_newest/src/Renderer.Scene/CssValueMath.cs#L46)
+
+From none to matrix(-1,0,0,-1,0,0), the neutral matrix is identity. Arithmetic on the six entries yields a zero linear matrix at halfway. The expected intermediate transform is a quarter turn with unit scale. Different function lists can also fall back to a discrete jump.
+
+**Recommendation** — Match compatible transform primitives, then decompose and interpolate the remaining matrices. Compare painted bounds and hit testing halfway through a half turn.
+
+<a id="hcsr-357"></a>
+
+### HCSR-357 — A CSS comment can introduce a descendant combinator
+
+**High** · SceneCssRuleSyntax.cs · [9–29](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssRuleSyntax.cs#L9) · SceneDocumentCompiler.cs · [2520–2526](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2520)
+
+Replacing every comment character with whitespace changes .card/**/.active to a descendant selector. A single element carrying both classes loses its rule and a nested active child can gain it. Comments inside unquoted URL tokens are also treated as stylesheet comments.
+
+**Recommendation** — Use token boundaries with source spans. Preserve actual whitespace separately from comments and keep URL contents intact. Include adjacent identifiers so removal cannot merge tokens.
+
+<a id="hcsr-358"></a>
+
+### HCSR-358 — Inline parsing can lose the final declaration before an unfinished comment
+
+**Medium** · CssDeclarationSyntax.cs · [11–34](thirdparty/hcsr_newest/src/Renderer.Scene/CssDeclarationSyntax.cs#L11)
+
+In color:red/* the comment scan increments past the synthetic final semicolon. The valid value before the comment is never yielded. The full stylesheet path handles the same tail differently.
+
+**Recommendation** — Handle EOF as a separate finalization step and consume comments only up to the source boundary. Compare inline and stylesheet parsing.
+
+<a id="hcsr-359"></a>
+
+### HCSR-359 — A stray closing delimiter can hide all subsequent CSS rules
+
+**Medium** · SceneCssRuleSyntax.cs · [32–59](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssRuleSyntax.cs#L32) · CssDeclarationSyntax.cs · [15–31](thirdparty/hcsr_newest/src/Renderer.Scene/CssDeclarationSyntax.cs#L15)
+
+A malformed prelude such as .bad) followed by its block takes depth below zero. Subsequent opening braces are ignored, including the block of a valid .good rule. The declaration reader already guards against negative depth.
+
+**Recommendation** — Track matching component boundaries and recover at the malformed rule. Verify that an unrelated following rule still applies.
+
+<a id="hcsr-360"></a>
+
+### HCSR-360 — Invalid layer blocks can apply at their parent’s priority
+
+**Medium** · SceneCascadeLayers.cs · [19–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCascadeLayers.cs#L19) · SceneSelectorIdentifiers.cs · [26–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorIdentifiers.cs#L26) · SceneDocumentCompiler.cs · [2537–2542](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2537) · [2561–2565](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2561)
+
+For @layer bad name the path reader returns false with no segments. Register ignores the failure and returns the parent. The compiler descends into the invalid block and its rules can win at the enclosing level.
+
+**Recommendation** — Validate nonempty names before registration as for layer statements. Skip invalid bodies and keep anonymous layers distinct.
+
+<a id="hcsr-361"></a>
+
+### HCSR-361 — Quoted imports without a space bypass preparation
+
+**Medium** · SceneStyleSheetPreparation.cs · [25–40](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleSheetPreparation.cs#L25) · SceneDocumentCompiler.cs · [2608–2612](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2608)
+
+In @import"theme.css" the quote already ends the at-keyword token. The explicit whitespace gate skips the resolver, so an imported theme can disappear after minification.
+
+**Recommendation** — Recognize an import at-keyword followed by its tokenized argument. Compare quoted, spaced, escaped and lookalike names.
+
+<a id="hcsr-362"></a>
+
+### HCSR-362 — Godot stylesheet rebasing normalizes query text as path segments
+
+**Medium** · SceneStyleSheetPreparation.cs · [186–216](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleSheetPreparation.cs#L186)
+
+With a res:// base and icon.svg?next=folder/../tile, splitting the entire reference on slashes makes .. remove the segment containing the filename and query. The resulting asset is tile.
+
+**Recommendation** — Separate path, query and fragment before dot-segment removal. Preserve the suffix exactly and test both res:// and user://.
+
+<a id="hcsr-363"></a>
+
+### HCSR-363 — Overflowing numeric literals enter the typed CSS tree
+
+**Medium** · CssValueSyntax.cs · [193–217](thirdparty/hcsr_newest/src/Renderer.Scene/CssValueSyntax.cs#L193) · SceneDeclarationValidation.cs · [41–48](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L41) · SceneDocumentCompiler.cs · [5699–5717](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5699)
+
+On modern .NET a successful floating parse of 1e999 can return infinity. The dimension constructor accepts it and a nonnegative test cannot exclude it. This is a direct literal path distinct from arithmetic in HCSR-335. Final layout impact depends on the consumer.
+
+**Recommendation** — Apply a consistent finite range policy at numeric conversion, including narrowing to float. Check huge positive and negative dimensions before they reach geometry.
+
+<a id="hcsr-364"></a>
+
+### HCSR-364 — Logical scroll-state directions are rejected before evaluation
+
+**Medium** · CssContainerCondition.cs · [34–50](thirdparty/hcsr_newest/src/Renderer.Scene/CssContainerCondition.cs#L34) · SceneDocumentCompiler.cs · [2846–2857](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2846)
+
+scroll-state(scrollable: inline-end) has an explicit writing-mode-aware evaluator but the parser whitelist lacks all four logical start and end values. A more-content indicator can stay hidden in both LTR and RTL.
+
+**Recommendation** — Use one typed set of supported directions in both stages. Test both ends before and after scrolling in vertical and horizontal writing modes.
+
+<a id="hcsr-365"></a>
+
+### HCSR-365 — Boolean orientation container queries behave as landscape tests
+
+**Medium** · CssContainerCondition.cs · [56–63](thirdparty/hcsr_newest/src/Renderer.Scene/CssContainerCondition.cs#L56) · SceneDocumentCompiler.cs · [2877–2881](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2877)
+
+The boolean form (orientation) carries an empty value. Evaluation treats anything other than portrait as landscape, so portrait and square boxes fail although orientation is defined for both.
+
+**Recommendation** — Handle boolean orientation explicitly. Normalize the keyword case for valued queries and test portrait, square and landscape boxes.
+
+<a id="hcsr-366"></a>
+
+### HCSR-366 — Contradictory range syntax is accepted in media and container conditions
+
+**Medium** · CssMediaQuery.cs · [51–67](thirdparty/hcsr_newest/src/Renderer.Scene/CssMediaQuery.cs#L51) · CssContainerCondition.cs · [65–81](thirdparty/hcsr_newest/src/Renderer.Scene/CssContainerCondition.cs#L65)
+
+The halves of (400px < width > 300px) are evaluated independently. A width of 600px satisfies both, although a chained range must have a consistent direction. Equality can also be mixed into a chain.
+
+**Recommendation** — Validate both operators and the central feature together before constructing comparisons. Share that parser across both query types.
+
+<a id="hcsr-367"></a>
+
+### HCSR-367 — Media bounds at exact aspect ratios can miss
+
+**Medium** · CssMediaQuery.cs · [82–92](thirdparty/hcsr_newest/src/Renderer.Scene/CssMediaQuery.cs#L82) · [135–138](thirdparty/hcsr_newest/src/Renderer.Scene/CssMediaQuery.cs#L135)
+
+At 400 by 300 the viewport division rounds to float before promotion. It exceeds the double value of 4/3, so max-aspect-ratio: 4/3 can fail at equality even when the equality query passes.
+
+**Recommendation** — Compare ratio cross products in double with explicit zero cases. Include device dimensions and both inclusive bounds.
+
+<a id="hcsr-368"></a>
+
+### HCSR-368 — Negative media length thresholds are discarded
+
+**Medium** · CssMediaQuery.cs · [88–92](thirdparty/hcsr_newest/src/Renderer.Scene/CssMediaQuery.cs#L88) · [134–147](thirdparty/hcsr_newest/src/Renderer.Scene/CssMediaQuery.cs#L134)
+
+The final nonnegative check makes (width > -1px) unknown instead of true for an ordinary viewport. Negation preserves unknown, so inverted comparisons can also miss.
+
+**Recommendation** — Separate valid negative query values from invalid units and apply feature-specific range semantics before negation.
+
+<a id="hcsr-369"></a>
+
+### HCSR-369 — A single viewport segment can suppress the env fallback
+
+**Medium** · SceneEnvironmentInputs.cs · [65–76](thirdparty/hcsr_newest/src/Renderer.Scene/SceneEnvironmentInputs.cs#L65) · CssCustomPropertyResolver.cs · [91–99](thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs#L91)
+
+Without a supplied segment on a one-by-one display, env(viewport-segment-width 0 0, 20px) synthesizes the viewport width. Segment variables are defined for segmented viewports, so an ordinary display should use the fallback.
+
+**Recommendation** — Keep unavailable indexed variables unresolved and let the existing fallback run. Compare an ordinary screen with a two-segment host.
+
+<a id="hcsr-370"></a>
+
+### HCSR-370 — Piecewise linear timing functions run at constant speed
+
+**Medium** · SceneAnimationSystem.cs · [672–673](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L672) · SceneAnimationValues.cs · [101–145](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L101)
+
+The shorthand recognizes linear(0, 0 50%, 1). The evaluator handles the linear keyword, steps and Bézier curves, then returns unmodified progress for this function. At 25% the expected held value is zero.
+
+**Recommendation** — Compile the stops once with omitted and repeated positions resolved. Sample that table for both transitions and animations.
+
+<a id="hcsr-371"></a>
+
+### HCSR-371 — Easing overshoot is clipped for transforms and lengths
+
+**Medium** · SceneAnimationValues.cs · [7–11](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L7) · [101–137](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L101) · SceneAnimationSystem.cs · [421–424](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L421)
+
+A cubic-bezier with both Y controls above one can produce progress above one. The generic interpolator immediately returns the end value, preventing a translateX overshoot. Color interpolation follows a different path.
+
+**Recommendation** — Keep the input phase bounded and allow eased output to extrapolate. Apply limits only for properties with constrained ranges.
+
+<a id="hcsr-372"></a>
+
+### HCSR-372 — Default visibility transitions are suppressed
+
+**Medium** · SceneAnimationValues.cs · [17–22](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L17) · [58–62](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L58) · SceneAnimationSystem.cs · [535–536](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L535)
+
+A normal visibility transition from visible to hidden should keep the content visible while opacity fades. Eligibility explicitly rejects visibility unless allow-discrete is set, bypassing the special sampling logic.
+
+**Recommendation** — Admit transitions with a visible endpoint under normal behavior. Cover collapse separately and verify visibility and interaction through the last sample.
+
+<a id="hcsr-373"></a>
+
+### HCSR-373 — Changing animation list order restarts unchanged effects
+
+**Medium** · SceneAnimationSystem.cs · [120–152](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L120) · [591–603](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L591)
+
+Removing the first of two animations moves the second to index zero. Comparing names at the same index loses its start time. A different paused timeline can conversely inherit held progress from the old index.
+
+**Recommendation** — Match names from the end of the list, consuming each previous instance once. Carry clock and pause data only from the matched instance.
+
+<a id="hcsr-374"></a>
+
+### HCSR-374 — Animation shorthand leaves previous timeline and range bindings active
+
+**Medium** · SceneAnimationSystem.cs · [472–485](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L472) · [588–602](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L588) · SceneStyleShorthands.cs · [44–54](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L44) · [175](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs#L175)
+
+Set animation-timeline to scroll() and then assign animation: fade 1s. Expansion writes only eight longhands, leaving the scroll binding instead of resetting it to auto. Earlier range boundaries also survive.
+
+**Recommendation** — Emit reset-only timeline and range declarations at the shorthand’s cascade position. Compare both declaration orders.
+
+<a id="hcsr-375"></a>
+
+### HCSR-375 — Keyframe parsing can replace a valid endpoint with an invalid one
+
+**Medium** · SceneAnimationSystem.cs · [607–638](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L607) · [686–695](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L686)
+
+A 120% block is clamped onto 100% and can overwrite an earlier to block. Invalid selectors in a comma list are skipped individually, leaving partial rules.
+
+**Recommendation** — Reject invalid keyframe selector lists before merging declarations. Keep the existing source-order merge for repeated valid offsets.
+
+<a id="hcsr-376"></a>
+
+### HCSR-376 — Transition matching misses shorthand longhands and can repeat a property
+
+**Medium** · SceneAnimationSystem.cs · [519–543](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L519) · [559–567](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L559)
+
+transition-property: margin generates just a margin candidate when margin-left changes independently. Listing opacity twice instead emits two effects using the last item’s timing for both.
+
+**Recommendation** — Expand matching shorthand names to their longhands and select the last matching list index per unique property. Verify diagnostic samples and actual offsets.
+
+<a id="hcsr-377"></a>
+
+### HCSR-377 — Reversing a transition restarts its full duration
+
+**Medium** · SceneAnimationSystem.cs · [103–115](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L103) · [532–541](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L532)
+
+Reverse a one-second linear hover fade after 200 ms. The previous effect is reused only when its end is unchanged, so the short return trip gets a fresh second. Repeated hover toggles feel progressively slower.
+
+**Recommendation** — Retain reversal-adjusted start and shortening factor. Test interrupted linear and eased fades, including negative delays.
+
+<a id="hcsr-378"></a>
+
+### HCSR-378 — Additive keyframes double count implicit base values
+
+**Medium** · SceneAnimationSystem.cs · [385–395](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L385) · [416–443](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L416)
+
+With an underlying translateX(10px) and only a to transform in an additive animation, the missing start uses the base transform. Compose appends that start to the same base, giving 20px at time zero. Accumulate also follows the same path as add.
+
+**Recommendation** — Use neutral missing endpoints for additive composition and implement property-specific accumulation. Check the first and last samples with a nonidentity base.
+
+<a id="hcsr-379"></a>
+
+### HCSR-379 — Different length expression shapes force a discrete switch
+
+**Medium** · CssValueMath.cs · [40–56](thirdparty/hcsr_newest/src/Renderer.Scene/CssValueMath.cs#L40) · [78–84](thirdparty/hcsr_newest/src/Renderer.Scene/CssValueMath.cs#L78) · SceneAnimationValues.cs · [7–11](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L7) · [67–68](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs#L67)
+
+A width of 10px and a surviving calc(50% + 10px) cannot combine because the length predicate excludes functions. The quarter probe then rejects the transition. Keyframes can jump at halfway.
+
+**Recommendation** — Interpolate typed length-percentage expressions with deferred dependency bases. Compare intermediate widths while resizing the containing block.
+
+<a id="hcsr-380"></a>
+
+### HCSR-380 — An image-set MIME spelling can discard a supported image
+
+**Medium** · SceneImageSelection.cs · [25–51](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSelection.cs#L25) · SceneDeclarationValidation.cs · [101–108](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs#L101)
+
+type("IMAGE/PNG") passes the syntax check but fails the exact lowercase string pattern. A sole candidate becomes none and a fallback may win at the wrong density.
+
+**Recommendation** — Compare MIME types case-insensitively against host decoder support. Test uppercase PNG at two densities and an unsupported type.
+
+<a id="hcsr-381"></a>
+
+### HCSR-381 — Synthetic oblique angles collapse to a fixed slant or upright
+
+**Medium** · SceneFontStyle.cs · [19–41](thirdparty/hcsr_newest/src/Renderer.Scene/SceneFontStyle.cs#L19) · NativeSceneTextShaper.cs · [115](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs#L115)
+
+For a synthesis-allowed authored upright face, -15deg yields zero skew while 15deg and 45deg both yield 0.25. The requested slope survives parsing but loses direction and magnitude in the host. Static font compatibility is an explicit design choice here.
+
+**Recommendation** — Compare a roman-only author font against the intended browser target before changing synthesis. Preserve sign and requested angle where the target does, including in glyph identity.
+
+<a id="hcsr-382"></a>
+
+### HCSR-382 — An edit can leave the caret inside a new grapheme
+
+**Medium** · SceneTextEditingSystem.cs · [174–183](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L174) · [223–240](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L223) · SceneUnicodeText.cs · [24–40](thirdparty/hcsr_newest/src/Renderer.Scene/SceneUnicodeText.cs#L24)
+
+Insert a base letter immediately before a standalone combining mark. The new letter and mark form one cluster but Replace publishes the offset between them. Later normalization floors it back before the inserted letter.
+
+**Recommendation** — Normalize against the resulting text with explicit caret affinity before publishing selection. Test combining marks and joined emoji across edit boundaries.
+
+<a id="hcsr-383"></a>
+
+### HCSR-383 — Undo can modify a read-only editor
+
+**Medium** · SceneTextEditingSystem.cs · [121–143](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L121) · [205–220](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L205) · SceneInputSystem.cs · [585–587](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L585)
+
+If an editor retains history when switched to readonly, Ctrl+Z dispatches RestoreHistory before the read-only guard. Restoration writes directly and skips cancellable beforeinput. This depends on history surviving the state change.
+
+**Recommendation** — Check editability before consuming either stack and dispatch a cancellable history edit. Keep selection movement enabled.
+
+<a id="hcsr-384"></a>
+
+### HCSR-384 — Multiline Home and End jump to document boundaries
+
+**Medium** · SceneTextEditingSystem.cs · [127–141](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L127) · SceneDocumentCompiler.cs · [897–907](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L897)
+
+In the middle line of a textarea, unmodified Home always picks zero and End picks the full value length. Shift can therefore select several unintended lines.
+
+**Recommendation** — Use current visual line boundaries and caret affinity. Reserve whole-value navigation for the corresponding modifier and test wrapped RTL lines.
+
+<a id="hcsr-385"></a>
+
+### HCSR-385 — Accessible labels use the wrong precedence and drop hidden reference text
+
+**Medium** · SceneTextSemanticsSystem.cs · [158–178](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextSemanticsSystem.cs#L158) · [191–215](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextSemanticsSystem.cs#L191)
+
+A button with both aria-label and valid aria-labelledby takes the former. A directly referenced display-none label is also excluded by the ordinary visibility test. These are semantic output defects, independent of pixel rendering.
+
+**Recommendation** — Resolve valid labelled-by references first. Distinguish explicitly referenced hidden subtrees from ordinary content and protect recursive name resolution against cycles.
+
+<a id="hcsr-386"></a>
+
+### HCSR-386 — Combining marks split words during automatic hyphenation
+
+**Medium** · SceneHyphenation.cs · [15–30](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHyphenation.cs#L15) · [42–65](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHyphenation.cs#L42) · SceneTextShapingSystem.cs · [312](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L312)
+
+Decomposed French or German accents stop the char.IsLetter scan. A single word can become two dictionary lookups with artificial word boundaries and different line breaks from its composed equivalent.
+
+**Recommendation** — Segment by grapheme, normalize for lookup and map permitted boundaries back to original UTF-16 offsets. Compare composed and decomposed words at wrap thresholds.
+
+<a id="hcsr-387"></a>
+
+### HCSR-387 — Animation advancement scans the scene and unrelated keyframes
+
+**Performance** · SceneAnimationSystem.cs · [154–161](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L154) · [214–241](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L214) · [397–416](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L397)
+
+Every Advance walks the tree-order array. Each active effect then probes the node-wide union of properties and scans its frames for each, even if other effects own those properties. A single animated icon in a large document still pays the tree scan.
+
+**Recommendation** — Maintain an ordered active-player list and compile per-effect property tracks with indexed intervals. Keep filled and scroll-dependent effects responsive to same-frame changes. Count visited objects and frame probes.
+
+<a id="hcsr-388"></a>
+
+### HCSR-388 — Named timeline lookup repeatedly scans expanded scopes
+
+**Performance** · SceneProgressTimeline.cs · [79–108](thirdparty/hcsr_newest/src/Renderer.Scene/SceneProgressTimeline.cs#L79) · SceneAnimationSystem.cs · [331–335](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs#L331)
+
+For many descendants using the same sibling timeline, each lookup can walk the same scope in full to rule out duplicate names. A list of N consumers can require quadratic visits per scroll sample.
+
+**Recommendation** — Index definitions by scope and name, including ambiguity. Invalidate bindings on topology and relevant style changes and read live offsets during sampling.
+
+<a id="hcsr-389"></a>
+
+### HCSR-389 — Editable controls repeatedly rebuild the same Unicode map
+
+**Performance** · SceneTextEditingSystem.cs · [108–140](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L108) · [242–262](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L242) · SceneUnicodeText.cs · [24–31](thirdparty/hcsr_newest/src/Renderer.Scene/SceneUnicodeText.cs#L24)
+
+A plain arrow key normalizes selection, creates a movement map and normalizes again in SetSelection. Each construction segments the whole value and copies the boundary array. Long textareas pay this even for a one-cluster move.
+
+**Recommendation** — Reuse a map for the immutable value across movement and normalization. Invalidate immediately on value changes. Measure allocations per arrow command separately from hit testing in HCSR-148.
+
+<a id="hcsr-390"></a>
+
+### HCSR-390 — Editable text lookup repeatedly traverses the document
+
+**Performance** · SceneTextEditingSystem.cs · [273–276](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L273) · [293–305](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L293) · SceneTextSemanticsSystem.cs · [42–47](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextSemanticsSystem.cs#L42)
+
+FocusedEditor scans the tree for a known ID. Updating a rich editor repeats that traversal for every source run. Many runs near the document end multiply the cost of one keystroke.
+
+**Recommendation** — Use the scene ID lookup already used by semantics, check attachment, and mutate only affected runs. Compare visited nodes per edit.
+
+<a id="hcsr-391"></a>
+
+### HCSR-391 — Inherited semantic updates enumerate descendants repeatedly
+
+**Performance** · SceneTextSemanticsSystem.cs · [53–74](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextSemanticsSystem.cs#L53) · [114–121](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextSemanticsSystem.cs#L114)
+
+When language changes through a deep chain, recursion already adds each visited node. Every returning ancestor unions the entire child subtree again. The dirty-count threshold runs outside that descent. Small edits also scan all ARIA referrers.
+
+**Recommendation** — Propagate name dirtiness in one walk and maintain a reverse reference index. Measure descendants visited on a deep language change and unrelated reference checks on one edit.
+
+<a id="hcsr-392"></a>
+
+### HCSR-392 — Shared shape images can rebuild identical alpha contours per float
+
+**Performance** · SceneShapeAlphaContour.cs · [10–36](thirdparty/hcsr_newest/src/Renderer.Scene/SceneShapeAlphaContour.cs#L10) · SceneLayoutSystem.cs · [1617](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1617)
+
+Contour reuse is local to the shape. Repeating one image at one threshold across many floats allocates two arrays and scans every decoded pixel for each new owner even if the decoded image is shared.
+
+**Recommendation** — Share immutable contour rows by image identity, dimensions and threshold within the raster resource lifetime. Count scans and retained bytes on repeated floats.
+
+<a id="hcsr-393"></a>
+
+### HCSR-393 — Nested imports have a depth cap but no aggregate expansion bound
+
+**Performance** · SceneStyleSheetPreparation.cs · [13–21](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleSheetPreparation.cs#L13) · [42–57](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleSheetPreparation.cs#L42)
+
+Two imports of the next sheet at each level produce a branching expansion without a cycle. The active set prevents recursion along a path but repeated siblings invoke the resolver and append the same expanded text again.
+
+**Recommendation** — Share parsed sheet data per resolved identity and preserve each cascade occurrence. Track cumulative work and diagnose excessive expansion. Test a diamond and a repeated chain without changing rule order.
+
+<a id="hcsr-394"></a>
+
+### HCSR-394 — Comment-free stylesheets are copied during rule parsing
+
+**Performance** · SceneCssRuleSyntax.cs · [9–29](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssRuleSyntax.cs#L9) · SceneDocumentCompiler.cs · [2520–2526](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2520) · SceneStyleSheetPreparation.cs · [25–32](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleSheetPreparation.cs#L25)
+
+StripCssComments always builds a full string. Sheets with imports pass through it during preparation and rule parsing. Nested body parsing can copy the same bytes at several levels.
+
+**Recommendation** — Return the original string when there is no comment opener. Longer term share token spans between preparation and rule parsing. Measure bytes allocated with and without nested rules.
