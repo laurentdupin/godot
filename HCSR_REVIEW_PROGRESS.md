@@ -1,0 +1,1274 @@
+# HCSR review progress
+
+[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–11 complete · Next ID **HCSR-150**
+
+**26,817 of 215,650 lines reviewed (12.44%).** 108 of 1,225 text files complete. 188,833 lines in 1,117 files remain.
+
+## Resume here
+
+Continue sequentially with [SceneLayoutSystem.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs), starting at line 1. Trace wrapping, intrinsic sizing, baseline resolution and bidirectional ordering into paint. Earlier spot checks of callers do not count as complete coverage.
+
+Preserve same-frame latency and rendering accuracy. Keep source review read-only. For each installment, append findings with stable IDs, evidence, examples and recommended fixes. Separate measured results from predictions. Record any partial ranges explicitly and count each line once.
+
+## Scope and verification
+
+- Godot `605edc73599da4b38b08f1baa020bdfa84e04194` under `modules/html_css/`.
+
+- HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172` under `thirdparty/hcsr_newest/`, excluding `native/third_party/` within that repository.
+
+- Tracked text includes tests, examples, tools and documentation. Binary files are outside the line count. The original 474,719 lines included 259,069 vendored lines.
+
+- Reconstructed from the 11 installment ledgers. All 108 paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
+
+## Installments
+
+| Part | Files | Lines | Cumulative lines | New IDs |
+|---:|---:|---:|---:|---|
+| [1](HCSR_CODE_REVIEW.md#part-1) | 10 | 1,795 | 1,795 | 001–015 |
+| [2](HCSR_CODE_REVIEW.md#part-2) | 17 | 4,410 | 6,205 | 016–029 |
+| [3](HCSR_CODE_REVIEW.md#part-3) | 18 | 3,479 | 9,684 | 030–043 |
+| [4](HCSR_CODE_REVIEW.md#part-4) | 16 | 4,797 | 14,481 | 044–058 |
+| [5](HCSR_CODE_REVIEW.md#part-5) | 9 | 2,744 | 17,225 | 059–071 |
+| [6](HCSR_CODE_REVIEW.md#part-6) | 5 | 1,108 | 18,333 | 072–080 |
+| [7](HCSR_CODE_REVIEW.md#part-7) | 1 | 1,995 | 20,328 | 081–094 |
+| [8](HCSR_CODE_REVIEW.md#part-8) | 1 | 1,821 | 22,149 | 095–105 |
+| [9](HCSR_CODE_REVIEW.md#part-9) | 15 | 1,783 | 23,932 | 106–119 |
+| [10](HCSR_CODE_REVIEW.md#part-10) | 9 | 1,410 | 25,342 | 120–134 |
+| [11](HCSR_CODE_REVIEW.md#part-11) | 7 | 1,475 | 26,817 | 135–149 |
+
+## Completed files
+
+| Part | Path | Lines reviewed |
+|---:|---|---:|
+| 1 | [modules/html_css/backend/hcsr_newest_raster_resources.h](modules/html_css/backend/hcsr_newest_raster_resources.h) | 1–163 |
+| 1 | [modules/html_css/backend/hcsr_newest_raster_resources.cpp](modules/html_css/backend/hcsr_newest_raster_resources.cpp) | 1–575 |
+| 1 | [modules/html_css/backend/hcsr_newest_atlas_pool.cpp](modules/html_css/backend/hcsr_newest_atlas_pool.cpp) | 1–195 |
+| 1 | [modules/html_css/backend/hcsr_newest_atlas_debug.cpp](modules/html_css/backend/hcsr_newest_atlas_debug.cpp) | 1–199 |
+| 1 | [thirdparty/hcsr_newest/src/Renderer.Scene/RasterAtlas.cs](thirdparty/hcsr_newest/src/Renderer.Scene/RasterAtlas.cs) | 1–207 |
+| 1 | [thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.RasterAtlas.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.RasterAtlas.cs) | 1–93 |
+| 1 | [thirdparty/hcsr_newest/native/include/hcsr_atlas.h](thirdparty/hcsr_newest/native/include/hcsr_atlas.h) | 1–41 |
+| 1 | [modules/html_css/tests/hcsr_atlas_asset_lifetime_smoke.gd](modules/html_css/tests/hcsr_atlas_asset_lifetime_smoke.gd) | 1–79 |
+| 1 | [modules/html_css/tests/hcsr_newest_text_atlas_smoke.gd](modules/html_css/tests/hcsr_newest_text_atlas_smoke.gd) | 1–100 |
+| 1 | [modules/html_css/tests/hcsr_newest_image_atlas_smoke.gd](modules/html_css/tests/hcsr_newest_image_atlas_smoke.gd) | 1–143 |
+| 2 | [modules/html_css/backend/hcsr_newest_scene_renderer.h](modules/html_css/backend/hcsr_newest_scene_renderer.h) | 1–166 |
+| 2 | [modules/html_css/backend/hcsr_newest_scene_renderer.cpp](modules/html_css/backend/hcsr_newest_scene_renderer.cpp) | 1–1,781 |
+| 2 | [modules/html_css/backend/hcsr_newest_scene_renderer_gl.cpp](modules/html_css/backend/hcsr_newest_scene_renderer_gl.cpp) | 1–761 |
+| 2 | [modules/html_css/backend/hcsr_newest_backdrop.h](modules/html_css/backend/hcsr_newest_backdrop.h) | 1–30 |
+| 2 | [modules/html_css/backend/hcsr_newest_backdrop.cpp](modules/html_css/backend/hcsr_newest_backdrop.cpp) | 1–284 |
+| 2 | [thirdparty/hcsr_newest/native/include/hcsr_backdrop_submission.h](thirdparty/hcsr_newest/native/include/hcsr_backdrop_submission.h) | 1–68 |
+| 2 | [thirdparty/hcsr_newest/native/include/hcsr_scene_submission.h](thirdparty/hcsr_newest/native/include/hcsr_scene_submission.h) | 1–87 |
+| 2 | [thirdparty/hcsr_newest/native/include/hcsr_compositing.h](thirdparty/hcsr_newest/native/include/hcsr_compositing.h) | 1–360 |
+| 2 | [thirdparty/hcsr_newest/native/include/hcsr_gpu_packet.h](thirdparty/hcsr_newest/native/include/hcsr_gpu_packet.h) | 1–121 |
+| 2 | [thirdparty/hcsr_newest/native/include/hcsr_scene_clip.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_clip.inc) | 1–30 |
+| 2 | [thirdparty/hcsr_newest/native/include/hcsr_paint_shader.inc](thirdparty/hcsr_newest/native/include/hcsr_paint_shader.inc) | 1–260 |
+| 2 | [thirdparty/hcsr_newest/native/renderers/common/shaders/godot.vert](thirdparty/hcsr_newest/native/renderers/common/shaders/godot.vert) | 1–92 |
+| 2 | [thirdparty/hcsr_newest/native/renderers/common/shaders/opengl.vert](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl.vert) | 1–69 |
+| 2 | [modules/html_css/tests/hcsr_same_frame_appearance_smoke.gd](modules/html_css/tests/hcsr_same_frame_appearance_smoke.gd) | 1–53 |
+| 2 | [modules/html_css/tests/hcsr_newest_backdrop_mask_smoke.gd](modules/html_css/tests/hcsr_newest_backdrop_mask_smoke.gd) | 1–66 |
+| 2 | [modules/html_css/tests/hcsr_newest_backdrop_fusion_smoke.gd](modules/html_css/tests/hcsr_newest_backdrop_fusion_smoke.gd) | 1–72 |
+| 2 | [modules/html_css/tests/hcsr_gpu_group_coverage_smoke.gd](modules/html_css/tests/hcsr_gpu_group_coverage_smoke.gd) | 1–110 |
+| 3 | [modules/html_css/backend/html_surface_hcsr_newest_backend.h](modules/html_css/backend/html_surface_hcsr_newest_backend.h) | 1–113 |
+| 3 | [modules/html_css/backend/html_surface_hcsr_newest_backend.cpp](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp) | 1–1,726 |
+| 3 | [modules/html_css/html_texture.h](modules/html_css/html_texture.h) | 1–72 |
+| 3 | [modules/html_css/html_texture.cpp](modules/html_css/html_texture.cpp) | 1–243 |
+| 3 | [modules/html_css/html_view_output.h](modules/html_css/html_view_output.h) | 1–40 |
+| 3 | [modules/html_css/html_view_output.cpp](modules/html_css/html_view_output.cpp) | 1–107 |
+| 3 | [modules/html_css/doc_classes/HTMLViewOutput.xml](modules/html_css/doc_classes/HTMLViewOutput.xml) | 1–56 |
+| 3 | [thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.h](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.h) | 1–178 |
+| 3 | [thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.inc) | 1–34 |
+| 3 | [thirdparty/hcsr_newest/native/include/hcsr_scene_opacity.h](thirdparty/hcsr_newest/native/include/hcsr_scene_opacity.h) | 1–19 |
+| 3 | [thirdparty/hcsr_newest/native/include/hcsr_submission_contract.h](thirdparty/hcsr_newest/native/include/hcsr_submission_contract.h) | 1–21 |
+| 3 | [modules/html_css/tests/hcsr_render_recovery_smoke.gd](modules/html_css/tests/hcsr_render_recovery_smoke.gd) | 1–40 |
+| 3 | [modules/html_css/tests/hcsr_runtime_v9_multi_output_atomic_probe.gd](modules/html_css/tests/hcsr_runtime_v9_multi_output_atomic_probe.gd) | 1–63 |
+| 3 | [modules/html_css/tests/hcsr_runtime_v9_multi_output_resize_probe.gd](modules/html_css/tests/hcsr_runtime_v9_multi_output_resize_probe.gd) | 1–46 |
+| 3 | [modules/html_css/tests/hcsr_newest_secondary_output_smoke.gd](modules/html_css/tests/hcsr_newest_secondary_output_smoke.gd) | 1–88 |
+| 3 | [modules/html_css/tests/hcsr_hidden_output_low_processor_smoke.gd](modules/html_css/tests/hcsr_hidden_output_low_processor_smoke.gd) | 1–125 |
+| 3 | [modules/html_css/tests/hcsr_multi_output_smoke.gd](modules/html_css/tests/hcsr_multi_output_smoke.gd) | 1–387 |
+| 3 | [modules/html_css/tests/hcsr_retained_transition_multi_output_smoke.gd](modules/html_css/tests/hcsr_retained_transition_multi_output_smoke.gd) | 1–121 |
+| 4 | [modules/html_css/html_render_surface.cpp](modules/html_css/html_render_surface.cpp) | 1–806 |
+| 4 | [modules/html_css/html_render_surface.h](modules/html_css/html_render_surface.h) | 1–176 |
+| 4 | [modules/html_css/html_view.cpp](modules/html_css/html_view.cpp) | 1–2,336 |
+| 4 | [modules/html_css/html_view.h](modules/html_css/html_view.h) | 1–292 |
+| 4 | [modules/html_css/backend/html_surface_backend.h](modules/html_css/backend/html_surface_backend.h) | 1–175 |
+| 4 | [modules/html_css/backend/html_surface_backend_factory.h](modules/html_css/backend/html_surface_backend_factory.h) | 1–27 |
+| 4 | [modules/html_css/backend/html_surface_hcsr_newest_factory.cpp](modules/html_css/backend/html_surface_hcsr_newest_factory.cpp) | 1–87 |
+| 4 | [modules/html_css/bridge/html_activation_engine.cpp](modules/html_css/bridge/html_activation_engine.cpp) | 1–64 |
+| 4 | [modules/html_css/bridge/html_activation_engine.h](modules/html_css/bridge/html_activation_engine.h) | 1–49 |
+| 4 | [modules/html_css/tests/hcsr_first_frame_smoke.gd](modules/html_css/tests/hcsr_first_frame_smoke.gd) | 1–171 |
+| 4 | [modules/html_css/tests/hcsr_newest_startup_mutations_smoke.gd](modules/html_css/tests/hcsr_newest_startup_mutations_smoke.gd) | 1–147 |
+| 4 | [modules/html_css/tests/hcsr_pointer_phase_smoke.gd](modules/html_css/tests/hcsr_pointer_phase_smoke.gd) | 1–104 |
+| 4 | [modules/html_css/tests/hcsr_newest_pointer_leave_smoke.gd](modules/html_css/tests/hcsr_newest_pointer_leave_smoke.gd) | 1–58 |
+| 4 | [modules/html_css/tests/hcsr_pointer_cancel_target_smoke.gd](modules/html_css/tests/hcsr_pointer_cancel_target_smoke.gd) | 1–87 |
+| 4 | [modules/html_css/tests/hcsr_viewport_size_modes_smoke.gd](modules/html_css/tests/hcsr_viewport_size_modes_smoke.gd) | 1–106 |
+| 4 | [modules/html_css/tests/hcsr_frame_budget_smoke.gd](modules/html_css/tests/hcsr_frame_budget_smoke.gd) | 1–112 |
+| 5 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneRuntime.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRuntime.cs) | 1–87 |
+| 5 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneInvalidation.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInvalidation.cs) | 1–529 |
+| 5 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs) | 1–942 |
+| 5 | [thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationState.cs](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationState.cs) | 1–83 |
+| 5 | [thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationWork.cs](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationWork.cs) | 1–53 |
+| 5 | [thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationPages.cs](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationPages.cs) | 1–168 |
+| 5 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneStructuralStyles.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStructuralStyles.cs) | 1–214 |
+| 5 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneIncrementalStyles.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneIncrementalStyles.cs) | 1–460 |
+| 5 | [thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostImageResolver.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostImageResolver.cs) | 1–208 |
+| 6 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuHierarchy.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuHierarchy.cs) | 1–228 |
+| 6 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs) | 1–469 |
+| 6 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuAppearanceBindings.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuAppearanceBindings.cs) | 1–200 |
+| 6 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneSurfaceBindingRebase.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSurfaceBindingRebase.cs) | 1–144 |
+| 6 | [thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HierarchyStorage.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HierarchyStorage.cs) | 1–67 |
+| 7 | [thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs) | 1–1,995 |
+| 8 | [thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs) | 1–1,821 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs) | 1–218 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterImage.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterImage.cs) | 1–77 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneResourceLiveness.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneResourceLiveness.cs) | 1–70 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxAppearance.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxAppearance.cs) | 1–150 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxSurfacePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxSurfacePaint.cs) | 1–154 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxPaintGeometry.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxPaintGeometry.cs) | 1–278 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneLocalRasterizer.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLocalRasterizer.cs) | 1–69 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterTilePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterTilePaint.cs) | 1–36 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneShadowPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneShadowPaint.cs) | 1–155 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneAttachedBackground.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAttachedBackground.cs) | 1–92 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSourceMetadata.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSourceMetadata.cs) | 1–38 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackgroundImagePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackgroundImagePaint.cs) | 1–285 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageTileSampler.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageTileSampler.cs) | 1–67 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintWorkspace.cs](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintWorkspace.cs) | 1–29 |
+| 9 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSampling.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSampling.cs) | 1–65 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs) | 1–325 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientGrammar.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientGrammar.cs) | 1–71 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs) | 1–360 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneNineSlicePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNineSlicePaint.cs) | 1–162 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneBorderImagePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBorderImagePaint.cs) | 1–91 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneClipPathPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneClipPathPaint.cs) | 1–52 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorBlend.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorBlend.cs) | 1–93 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneNativeControlPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNativeControlPaint.cs) | 1–112 |
+| 10 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextDecorationPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextDecorationPaint.cs) | 1–144 |
+| 11 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs) | 1–701 |
+| 11 | [thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostTextShaper.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostTextShaper.cs) | 1–189 |
+| 11 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneEditableVisualLine.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneEditableVisualLine.cs) | 1–114 |
+| 11 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneGraphemeCarets.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGraphemeCarets.cs) | 1–81 |
+| 11 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextOverflow.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextOverflow.cs) | 1–179 |
+| 11 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextControlGeometry.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextControlGeometry.cs) | 1–144 |
+| 11 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextAnnotation.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextAnnotation.cs) | 1–67 |
+
+## Pending files
+
+Paths are relative to the Godot root. This inventory is sorted by path, independent of review priority.
+
+| Path | Lines |
+|---|---:|
+| `modules/html_css/IMAGE_ATLAS.md` | 13 |
+| `modules/html_css/README.md` | 408 |
+| `modules/html_css/SCsub` | 285 |
+| `modules/html_css/backend/hcsr_newest_canvas_input_probe.h` | 106 |
+| `modules/html_css/backend/hcsr_newest_performance_monitor.cpp` | 117 |
+| `modules/html_css/backend/hcsr_newest_performance_monitor.h` | 57 |
+| `modules/html_css/backend/hcsr_newest_text.cpp` | 542 |
+| `modules/html_css/backend/hcsr_newest_text.h` | 51 |
+| `modules/html_css/backend/html_surface_cpu_backend.cpp` | 178 |
+| `modules/html_css/backend/html_surface_cpu_backend.h` | 63 |
+| `modules/html_css/backend/html_surface_no_renderer_factory.cpp` | 49 |
+| `modules/html_css/backend/html_surface_unsupported_backend.cpp` | 45 |
+| `modules/html_css/backend/html_surface_unsupported_backend.h` | 43 |
+| `modules/html_css/bridge/html_asset_provider.cpp` | 246 |
+| `modules/html_css/bridge/html_asset_provider.h` | 47 |
+| `modules/html_css/bridge/html_frame_types.h` | 301 |
+| `modules/html_css/bridge/html_source_validator.cpp` | 152 |
+| `modules/html_css/bridge/html_source_validator.h` | 41 |
+| `modules/html_css/build_profiles/html_ui_release.build` | 10 |
+| `modules/html_css/config.py` | 40 |
+| `modules/html_css/doc_classes/CSSFile.xml` | 26 |
+| `modules/html_css/doc_classes/HTMLDocument.xml` | 80 |
+| `modules/html_css/doc_classes/HTMLFile.xml` | 26 |
+| `modules/html_css/doc_classes/HTMLRenderTarget.xml` | 215 |
+| `modules/html_css/doc_classes/HTMLSurface3D.xml` | 35 |
+| `modules/html_css/doc_classes/HTMLTexture2D.xml` | 28 |
+| `modules/html_css/doc_classes/HTMLView.xml` | 451 |
+| `modules/html_css/editor/html_css_syntax_highlighters.cpp` | 633 |
+| `modules/html_css/editor/html_css_syntax_highlighters.h` | 128 |
+| `modules/html_css/examples/backdrop_2d/.gitignore` | 5 |
+| `modules/html_css/examples/backdrop_2d/README.md` | 70 |
+| `modules/html_css/examples/backdrop_2d/benchmark.gd` | 70 |
+| `modules/html_css/examples/backdrop_2d/benchmark.gd.uid` | 1 |
+| `modules/html_css/examples/backdrop_2d/export_presets.cfg` | 39 |
+| `modules/html_css/examples/backdrop_2d/gallery.css` | 69 |
+| `modules/html_css/examples/backdrop_2d/gallery.html` | 18 |
+| `modules/html_css/examples/backdrop_2d/main.gd` | 83 |
+| `modules/html_css/examples/backdrop_2d/main.gd.uid` | 1 |
+| `modules/html_css/examples/backdrop_2d/main.tscn` | 7 |
+| `modules/html_css/examples/backdrop_2d/project.godot` | 31 |
+| `modules/html_css/examples/hcsr_interaction_mutation_profiler/.gitignore` | 1 |
+| `modules/html_css/examples/hcsr_interaction_mutation_profiler/README.md` | 77 |
+| `modules/html_css/examples/hcsr_interaction_mutation_profiler/main.gd` | 1,286 |
+| `modules/html_css/examples/hcsr_interaction_mutation_profiler/main.gd.uid` | 1 |
+| `modules/html_css/examples/hcsr_interaction_mutation_profiler/main.tscn` | 12 |
+| `modules/html_css/examples/hcsr_interaction_mutation_profiler/project.godot` | 34 |
+| `modules/html_css/examples/hcsr_slider_text_repaint/.gitignore` | 1 |
+| `modules/html_css/examples/hcsr_slider_text_repaint/README.md` | 19 |
+| `modules/html_css/examples/hcsr_slider_text_repaint/main.gd` | 295 |
+| `modules/html_css/examples/hcsr_slider_text_repaint/main.gd.uid` | 1 |
+| `modules/html_css/examples/hcsr_slider_text_repaint/main.tscn` | 12 |
+| `modules/html_css/examples/hcsr_slider_text_repaint/project.godot` | 33 |
+| `modules/html_css/examples/synchronized_3d_overlay/FRAME_CONTRACT.md` | 99 |
+| `modules/html_css/examples/synchronized_3d_overlay/README.md` | 67 |
+| `modules/html_css/examples/synchronized_3d_overlay/frame_contract.gd` | 142 |
+| `modules/html_css/examples/synchronized_3d_overlay/frame_contract.gd.uid` | 1 |
+| `modules/html_css/examples/synchronized_3d_overlay/frame_contract.tscn` | 6 |
+| `modules/html_css/examples/synchronized_3d_overlay/frame_cutoff_smoke.gd` | 139 |
+| `modules/html_css/examples/synchronized_3d_overlay/frame_cutoff_smoke.gd.uid` | 1 |
+| `modules/html_css/examples/synchronized_3d_overlay/frame_cutoff_smoke.tscn` | 6 |
+| `modules/html_css/examples/synchronized_3d_overlay/main.gd` | 228 |
+| `modules/html_css/examples/synchronized_3d_overlay/main.gd.uid` | 1 |
+| `modules/html_css/examples/synchronized_3d_overlay/main.tscn` | 6 |
+| `modules/html_css/examples/synchronized_3d_overlay/page_preload.gd` | 59 |
+| `modules/html_css/examples/synchronized_3d_overlay/page_preload.gd.uid` | 1 |
+| `modules/html_css/examples/synchronized_3d_overlay/pending_submission_teardown.gd` | 21 |
+| `modules/html_css/examples/synchronized_3d_overlay/pending_submission_teardown.gd.uid` | 1 |
+| `modules/html_css/examples/synchronized_3d_overlay/project.godot` | 31 |
+| `modules/html_css/hcsr_platform.py` | 67 |
+| `modules/html_css/html_document.cpp` | 276 |
+| `modules/html_css/html_document.h` | 89 |
+| `modules/html_css/html_render_target.cpp` | 398 |
+| `modules/html_css/html_render_target.h` | 100 |
+| `modules/html_css/html_surface_3d.cpp` | 138 |
+| `modules/html_css/html_surface_3d.h` | 72 |
+| `modules/html_css/html_text_files.cpp` | 128 |
+| `modules/html_css/html_text_files.h` | 84 |
+| `modules/html_css/icons/CSSFile.svg` | 1 |
+| `modules/html_css/icons/HTMLFile.svg` | 1 |
+| `modules/html_css/register_types.cpp` | 121 |
+| `modules/html_css/register_types.h` | 36 |
+| `modules/html_css/tests/PackedFont.css` | 17 |
+| `modules/html_css/tests/PackedFont.html` | 8 |
+| `modules/html_css/tests/android_svg/export_presets.cfg` | 34 |
+| `modules/html_css/tests/android_svg/hcsr_android_svg_fixture.html` | 10 |
+| `modules/html_css/tests/android_svg/hcsr_android_svg_fixture.svg` | 16 |
+| `modules/html_css/tests/android_svg/hcsr_android_svg_smoke.gd` | 68 |
+| `modules/html_css/tests/android_svg/hcsr_android_svg_smoke.tscn` | 6 |
+| `modules/html_css/tests/android_svg/project.godot` | 11 |
+| `modules/html_css/tests/export_presets.cfg` | 14 |
+| `modules/html_css/tests/hcsr_atlas_dump_smoke.gd` | 85 |
+| `modules/html_css/tests/hcsr_atlas_growth_smoke.gd` | 54 |
+| `modules/html_css/tests/hcsr_atlas_residency_smoke.gd` | 110 |
+| `modules/html_css/tests/hcsr_backdrop_canvas_smoke.gd` | 50 |
+| `modules/html_css/tests/hcsr_backdrop_smoke.gd` | 106 |
+| `modules/html_css/tests/hcsr_buffer_growth_smoke.gd` | 30 |
+| `modules/html_css/tests/hcsr_component_memory_probe.gd` | 55 |
+| `modules/html_css/tests/hcsr_control_groups_smoke.gd` | 76 |
+| `modules/html_css/tests/hcsr_css_geometry_smoke.gd` | 120 |
+| `modules/html_css/tests/hcsr_d3d12_mutation_smoke.gd` | 95 |
+| `modules/html_css/tests/hcsr_d3d12_shared_surface_stress.gd` | 144 |
+| `modules/html_css/tests/hcsr_data_uri_image_smoke.gd` | 47 |
+| `modules/html_css/tests/hcsr_decoded_ownership_smoke.gd` | 85 |
+| `modules/html_css/tests/hcsr_document_lifetime_smoke.gd` | 120 |
+| `modules/html_css/tests/hcsr_dom_mutation_journal_smoke.gd` | 158 |
+| `modules/html_css/tests/hcsr_element_geometry_smoke.gd` | 145 |
+| `modules/html_css/tests/hcsr_fixed_viewport_device_scale_smoke.gd` | 61 |
+| `modules/html_css/tests/hcsr_font_mapping_probe.gd` | 80 |
+| `modules/html_css/tests/hcsr_form_state_smoke.gd` | 49 |
+| `modules/html_css/tests/hcsr_fragment_control_state_smoke.gd` | 75 |
+| `modules/html_css/tests/hcsr_frame_alignment_smoke.gd` | 96 |
+| `modules/html_css/tests/hcsr_frame_generation_signal_smoke.gd` | 108 |
+| `modules/html_css/tests/hcsr_generated_control_hover_smoke.gd` | 128 |
+| `modules/html_css/tests/hcsr_generation_hit_test_smoke.gd` | 99 |
+| `modules/html_css/tests/hcsr_generation_numbering_smoke.gd` | 77 |
+| `modules/html_css/tests/hcsr_glyph_fallback_smoke.gd` | 70 |
+| `modules/html_css/tests/hcsr_gpu_backdrop_prefix_smoke.gd` | 99 |
+| `modules/html_css/tests/hcsr_gpu_follow_up_frame_smoke.gd` | 90 |
+| `modules/html_css/tests/hcsr_gpu_nested_groups_smoke.gd` | 85 |
+| `modules/html_css/tests/hcsr_hidden_positioned_subtree_smoke.gd` | 77 |
+| `modules/html_css/tests/hcsr_host_frame_evidence_smoke.gd` | 76 |
+| `modules/html_css/tests/hcsr_hover_animation_cadence_smoke.gd` | 210 |
+| `modules/html_css/tests/hcsr_hover_sweep_smoke.gd` | 110 |
+| `modules/html_css/tests/hcsr_html_view_generation_composition_smoke.gd` | 129 |
+| `modules/html_css/tests/hcsr_incremental_hover_smoke.gd` | 156 |
+| `modules/html_css/tests/hcsr_invalid_fragment_smoke.gd` | 70 |
+| `modules/html_css/tests/hcsr_localized_appearance_smoke.gd` | 79 |
+| `modules/html_css/tests/hcsr_long_text_memory_smoke.gd` | 54 |
+| `modules/html_css/tests/hcsr_native_select_rebuild_smoke.gd` | 115 |
+| `modules/html_css/tests/hcsr_nested_scroll_smoke.gd` | 109 |
+| `modules/html_css/tests/hcsr_newest_3d_mipmap_smoke.gd` | 59 |
+| `modules/html_css/tests/hcsr_newest_backdrop_gallery_smoke.gd` | 34 |
+| `modules/html_css/tests/hcsr_newest_backdrop_sampling_smoke.gd` | 58 |
+| `modules/html_css/tests/hcsr_newest_browser_defaults_smoke.gd` | 57 |
+| `modules/html_css/tests/hcsr_newest_deepdesktop_quickstart_smoke.gd` | 76 |
+| `modules/html_css/tests/hcsr_newest_definite_size_smoke.gd` | 48 |
+| `modules/html_css/tests/hcsr_newest_direct_paint_smoke.gd` | 64 |
+| `modules/html_css/tests/hcsr_newest_document_defaults_smoke.gd` | 53 |
+| `modules/html_css/tests/hcsr_newest_document_region_smoke.gd` | 84 |
+| `modules/html_css/tests/hcsr_newest_editable_metrics_smoke.gd` | 76 |
+| `modules/html_css/tests/hcsr_newest_font_resource_reuse_smoke.gd` | 78 |
+| `modules/html_css/tests/hcsr_newest_font_weight_smoke.gd` | 83 |
+| `modules/html_css/tests/hcsr_newest_gpu_geometry_smoke.gd` | 88 |
+| `modules/html_css/tests/hcsr_newest_group_opacity_smoke.gd` | 78 |
+| `modules/html_css/tests/hcsr_newest_host_hover_smoke.gd` | 54 |
+| `modules/html_css/tests/hcsr_newest_interaction_smoke.gd` | 113 |
+| `modules/html_css/tests/hcsr_newest_layout_features_smoke.gd` | 66 |
+| `modules/html_css/tests/hcsr_newest_metal_smoke.gd` | 106 |
+| `modules/html_css/tests/hcsr_newest_motion_path_smoke.gd` | 52 |
+| `modules/html_css/tests/hcsr_newest_normal_line_metrics_smoke.gd` | 53 |
+| `modules/html_css/tests/hcsr_newest_opengl_backdrop_smoke.gd` | 75 |
+| `modules/html_css/tests/hcsr_newest_opengl_smoke.gd` | 84 |
+| `modules/html_css/tests/hcsr_newest_paint_accuracy_smoke.gd` | 71 |
+| `modules/html_css/tests/hcsr_newest_raster_surface_smoke.gd` | 63 |
+| `modules/html_css/tests/hcsr_newest_scroll_alignment_smoke.gd` | 52 |
+| `modules/html_css/tests/hcsr_newest_scrollbar_input_order_smoke.gd` | 63 |
+| `modules/html_css/tests/hcsr_newest_select_metrics_smoke.gd` | 44 |
+| `modules/html_css/tests/hcsr_newest_shader_sampling_smoke.gd` | 62 |
+| `modules/html_css/tests/hcsr_newest_submission_smoke.gd` | 53 |
+| `modules/html_css/tests/hcsr_newest_subviewport_click_smoke.gd` | 116 |
+| `modules/html_css/tests/hcsr_newest_svg_opacity_smoke.gd` | 31 |
+| `modules/html_css/tests/hcsr_newest_vertical_history_smoke.gd` | 57 |
+| `modules/html_css/tests/hcsr_newest_vulkan_orientation_smoke.gd` | 78 |
+| `modules/html_css/tests/hcsr_non_scrollable_wheel_smoke.gd` | 72 |
+| `modules/html_css/tests/hcsr_packed_font_resource_smoke.gd` | 55 |
+| `modules/html_css/tests/hcsr_page_replacement_smoke.gd` | 74 |
+| `modules/html_css/tests/hcsr_pan_gesture_scroll_smoke.gd` | 92 |
+| `modules/html_css/tests/hcsr_physical_adjusted_resize_state_smoke.gd` | 195 |
+| `modules/html_css/tests/hcsr_pointer_events_smoke.gd` | 111 |
+| `modules/html_css/tests/hcsr_property_tree_smoke.gd` | 55 |
+| `modules/html_css/tests/hcsr_resize_presentation_smoke.gd` | 132 |
+| `modules/html_css/tests/hcsr_resolution_lifetime_smoke.gd` | 44 |
+| `modules/html_css/tests/hcsr_retained_transform_layer_smoke.gd` | 83 |
+| `modules/html_css/tests/hcsr_runtime_inner_html_bootstrap_smoke.gd` | 126 |
+| `modules/html_css/tests/hcsr_runtime_v9_primary_probe.gd` | 23 |
+| `modules/html_css/tests/hcsr_scroll_element_into_view_smoke.gd` | 212 |
+| `modules/html_css/tests/hcsr_scrollbar_drag_smoke.gd` | 85 |
+| `modules/html_css/tests/hcsr_select_value_repaint_smoke.gd` | 85 |
+| `modules/html_css/tests/hcsr_shared_atlas_interaction_probe.gd` | 59 |
+| `modules/html_css/tests/hcsr_shared_atlas_smoke.gd` | 127 |
+| `modules/html_css/tests/hcsr_sibling_scroll_smoke.gd` | 62 |
+| `modules/html_css/tests/hcsr_static_idle_smoke.gd` | 73 |
+| `modules/html_css/tests/hcsr_static_smoke.gd` | 87 |
+| `modules/html_css/tests/hcsr_svg_dense_stroke_smoke.gd` | 50 |
+| `modules/html_css/tests/hcsr_svg_non_scaling_stroke_smoke.gd` | 109 |
+| `modules/html_css/tests/hcsr_texture_3d_sampling_smoke.gd` | 131 |
+| `modules/html_css/tests/hcsr_view_memory_smoke.gd` | 98 |
+| `modules/html_css/tests/hcsr_xr_desktop_hover_smoke.gd` | 163 |
+| `modules/html_css/tests/native_stylebox_alpha_smoke.gd` | 87 |
+| `modules/html_css/tests/project.godot` | 9 |
+| `modules/html_css/tests/rendering_screen_composition_smoke.gd` | 101 |
+| `modules/html_css/tests/run_html_css_assets_test.py` | 162 |
+| `modules/html_css/tests/run_html_package_export_smoke.ps1` | 81 |
+| `modules/html_css/tests/test_hcsr_platform.py` | 159 |
+| `modules/html_css/tests/test_html_document.h` | 64 |
+| `modules/html_css/tests/test_html_surface_cpu_backend.h` | 64 |
+| `modules/html_css/tests/verify_external_pack_entries.gd` | 16 |
+| `modules/html_css/tools/build_html_ui_android.ps1` | 148 |
+| `modules/html_css/tools/build_html_ui_release.ps1` | 97 |
+| `thirdparty/hcsr_newest/.editorconfig` | 59 |
+| `thirdparty/hcsr_newest/.gitattributes` | 3 |
+| `thirdparty/hcsr_newest/.gitignore` | 409 |
+| `thirdparty/hcsr_newest/AGENTS.md` | 36 |
+| `thirdparty/hcsr_newest/Directory.Build.props` | 11 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/AbiImageGallery.css` | 182 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/AbiImageGallery.html` | 1,037 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/gallery-00.svg` | 8 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/gallery-01.svg` | 8 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/gallery-02.svg` | 8 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/gallery-03.svg` | 8 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/gallery-04.svg` | 8 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/gallery-05.svg` | 8 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/gallery-06.svg` | 8 |
+| `thirdparty/hcsr_newest/Examples/AbiImageGallery/gallery-07.svg` | 8 |
+| `thirdparty/hcsr_newest/Examples/AbiLiveDashboard/AbiLiveDashboard.css` | 199 |
+| `thirdparty/hcsr_newest/Examples/AbiLiveDashboard/AbiLiveDashboard.html` | 7,049 |
+| `thirdparty/hcsr_newest/Examples/AbiLiveDashboard/status-amber.svg` | 4 |
+| `thirdparty/hcsr_newest/Examples/AbiLiveDashboard/status-green.svg` | 4 |
+| `thirdparty/hcsr_newest/Examples/AbiLiveDashboard/status-red.svg` | 4 |
+| `thirdparty/hcsr_newest/Examples/AbiPointerGrid/AbiPointerGrid.css` | 127 |
+| `thirdparty/hcsr_newest/Examples/AbiPointerGrid/AbiPointerGrid.html` | 1,268 |
+| `thirdparty/hcsr_newest/Examples/AbiPointerGrid/signal-active.svg` | 4 |
+| `thirdparty/hcsr_newest/Examples/AbiPointerGrid/signal.svg` | 4 |
+| `thirdparty/hcsr_newest/Examples/AbiVirtualizedFeed/AbiVirtualizedFeed.css` | 154 |
+| `thirdparty/hcsr_newest/Examples/AbiVirtualizedFeed/AbiVirtualizedFeed.html` | 891 |
+| `thirdparty/hcsr_newest/Examples/AbiVirtualizedFeed/thumb-a.svg` | 5 |
+| `thirdparty/hcsr_newest/Examples/AbiVirtualizedFeed/thumb-b.svg` | 5 |
+| `thirdparty/hcsr_newest/Examples/AbiVirtualizedFeed/thumb-c.svg` | 5 |
+| `thirdparty/hcsr_newest/Examples/Acid2FeatureDiscovery/Acid2FeatureDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/Acid2FeatureDiscovery/Acid2FeatureDiscovery.html` | 11 |
+| `thirdparty/hcsr_newest/Examples/AdvancedTextFlow/index.html` | 37 |
+| `thirdparty/hcsr_newest/Examples/AlignSelfPlayground/AlignSelfPlayground.css` | 99 |
+| `thirdparty/hcsr_newest/Examples/AlignSelfPlayground/AlignSelfPlayground.html` | 35 |
+| `thirdparty/hcsr_newest/Examples/AlignmentPositioningAudit/AlignmentPositioningAudit.css` | 53 |
+| `thirdparty/hcsr_newest/Examples/AlignmentPositioningAudit/AlignmentPositioningAudit.html` | 73 |
+| `thirdparty/hcsr_newest/Examples/AnimatedPropertiesMatrix/AnimatedPropertiesMatrix.css` | 38 |
+| `thirdparty/hcsr_newest/Examples/AnimatedPropertiesMatrix/AnimatedPropertiesMatrix.html` | 27 |
+| `thirdparty/hcsr_newest/Examples/AnimationPlayground/AnimationPlayground.css` | 236 |
+| `thirdparty/hcsr_newest/Examples/AnimationPlayground/AnimationPlayground.html` | 69 |
+| `thirdparty/hcsr_newest/Examples/AnimationTimingMatrix/AnimationTimingMatrix.css` | 35 |
+| `thirdparty/hcsr_newest/Examples/AnimationTimingMatrix/AnimationTimingMatrix.html` | 47 |
+| `thirdparty/hcsr_newest/Examples/BackdropSurfaceCoverage/README.md` | 7 |
+| `thirdparty/hcsr_newest/Examples/BackdropSurfaceCoverage/index.html` | 22 |
+| `thirdparty/hcsr_newest/Examples/BackgroundBlending/index.html` | 30 |
+| `thirdparty/hcsr_newest/Examples/BackgroundLayers/index.html` | 26 |
+| `thirdparty/hcsr_newest/Examples/BackofficeHeavy/BackofficeHeavy.css` | 146 |
+| `thirdparty/hcsr_newest/Examples/BackofficeHeavy/BackofficeHeavy.html` | 179 |
+| `thirdparty/hcsr_newest/Examples/BouncingBall/BouncingBall.css` | 161 |
+| `thirdparty/hcsr_newest/Examples/BouncingBall/BouncingBall.html` | 26 |
+| `thirdparty/hcsr_newest/Examples/CalcPlayground/CalcPlayground.css` | 151 |
+| `thirdparty/hcsr_newest/Examples/CalcPlayground/CalcPlayground.html` | 72 |
+| `thirdparty/hcsr_newest/Examples/CallbackMenuPlayground/CallbackMenuPlayground.css` | 260 |
+| `thirdparty/hcsr_newest/Examples/CallbackMenuPlayground/CallbackMenuPlayground.html` | 66 |
+| `thirdparty/hcsr_newest/Examples/ColorInterpolationCompletion/ColorInterpolationCompletion.html` | 62 |
+| `thirdparty/hcsr_newest/Examples/ColorInterpolationCompletion/cases.json` | 272 |
+| `thirdparty/hcsr_newest/Examples/CommerceHeavy/CommerceHeavy.css` | 193 |
+| `thirdparty/hcsr_newest/Examples/CommerceHeavy/CommerceHeavy.html` | 264 |
+| `thirdparty/hcsr_newest/Examples/CompositingPlayground/CompositingPlayground.css` | 156 |
+| `thirdparty/hcsr_newest/Examples/CompositingPlayground/CompositingPlayground.html` | 68 |
+| `thirdparty/hcsr_newest/Examples/ConicGradientLayers/index.html` | 16 |
+| `thirdparty/hcsr_newest/Examples/ContainmentEnvironmentCompletion/ContainmentEnvironmentCompletion.html` | 30 |
+| `thirdparty/hcsr_newest/Examples/ControlCenterHeavy/ControlCenterHeavy.css` | 154 |
+| `thirdparty/hcsr_newest/Examples/ControlCenterHeavy/ControlCenterHeavy.html` | 180 |
+| `thirdparty/hcsr_newest/Examples/ControlsPlayground/ControlsPlayground.css` | 137 |
+| `thirdparty/hcsr_newest/Examples/ControlsPlayground/ControlsPlayground.html` | 108 |
+| `thirdparty/hcsr_newest/Examples/CssAnimationDiscovery/CssAnimationDiscovery.css` | 8 |
+| `thirdparty/hcsr_newest/Examples/CssAnimationDiscovery/CssAnimationDiscovery.html` | 10 |
+| `thirdparty/hcsr_newest/Examples/CssCascadeValuesDiscovery/CssCascadeValuesDiscovery.css` | 2 |
+| `thirdparty/hcsr_newest/Examples/CssCascadeValuesDiscovery/CssCascadeValuesDiscovery.html` | 10 |
+| `thirdparty/hcsr_newest/Examples/CssContainmentQueriesDiscovery/CssContainmentQueriesDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssContainmentQueriesDiscovery/CssContainmentQueriesDiscovery.html` | 10 |
+| `thirdparty/hcsr_newest/Examples/CssCoverageMatrix/CssCoverageMatrix.css` | 36 |
+| `thirdparty/hcsr_newest/Examples/CssCoverageMatrix/CssCoverageMatrix.html` | 58 |
+| `thirdparty/hcsr_newest/Examples/CssFontsTextDiscovery/CssFontsTextDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssFontsTextDiscovery/CssFontsTextDiscovery.html` | 15 |
+| `thirdparty/hcsr_newest/Examples/CssGridFlexDeepDiscovery/CssGridFlexDeepDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssGridFlexDeepDiscovery/CssGridFlexDeepDiscovery.html` | 14 |
+| `thirdparty/hcsr_newest/Examples/CssKeywordValuesDiscovery/CssKeywordValuesDiscovery.css` | 3 |
+| `thirdparty/hcsr_newest/Examples/CssKeywordValuesDiscovery/CssKeywordValuesDiscovery.html` | 32 |
+| `thirdparty/hcsr_newest/Examples/CssKeywordValuesDiscovery/ObjectFitSource.svg` | 5 |
+| `thirdparty/hcsr_newest/Examples/CssLayoutDiscovery/CssLayoutDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssLayoutDiscovery/CssLayoutDiscovery.html` | 10 |
+| `thirdparty/hcsr_newest/Examples/CssListsShapesDiscovery/CssListsShapesDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssListsShapesDiscovery/CssListsShapesDiscovery.html` | 10 |
+| `thirdparty/hcsr_newest/Examples/CssScrollUiDiscovery/CssScrollUiDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssScrollUiDiscovery/CssScrollUiDiscovery.html` | 10 |
+| `thirdparty/hcsr_newest/Examples/CssSelectorsDiscovery/CssSelectorsDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssSelectorsDiscovery/CssSelectorsDiscovery.html` | 41 |
+| `thirdparty/hcsr_newest/Examples/CssTransformsPositionDiscovery/CssTransformsPositionDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssTransformsPositionDiscovery/CssTransformsPositionDiscovery.html` | 10 |
+| `thirdparty/hcsr_newest/Examples/CssTransitionDiscovery/CssTransitionDiscovery.css` | 29 |
+| `thirdparty/hcsr_newest/Examples/CssTransitionDiscovery/CssTransitionDiscovery.html` | 23 |
+| `thirdparty/hcsr_newest/Examples/CssVisualDiscovery/CssVisualDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/CssVisualDiscovery/CssVisualDiscovery.html` | 11 |
+| `thirdparty/hcsr_newest/Examples/CssVisualDiscovery/CssVisualDiscovery.mix-blend.css` | 15 |
+| `thirdparty/hcsr_newest/Examples/CustomPropertiesPlayground/CustomPropertiesPlayground.css` | 94 |
+| `thirdparty/hcsr_newest/Examples/CustomPropertiesPlayground/CustomPropertiesPlayground.html` | 39 |
+| `thirdparty/hcsr_newest/Examples/DashboardHeavy/DashboardHeavy.css` | 246 |
+| `thirdparty/hcsr_newest/Examples/DashboardHeavy/DashboardHeavy.html` | 208 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopModels/DeepDesktop.css` | 1,272 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopModels/DeepDesktopModels.html` | 11 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopOptions/OptionsInitial.fragment.html` | 1 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopOptions/OptionsLocalized.fragment.html` | 1 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopQuickStart/DeepDesktop.css` | 1,654 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopQuickStart/DeepDesktopFonts.css` | 5 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopQuickStart/DeepDesktopQuickStart.html` | 80 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktop.css` | 3,357 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/anaglyph.svg` | 28 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/anaglyph.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_image.svg` | 9 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_image.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_monitor.svg` | 9 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_monitor.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_splat.svg` | 23 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_splat.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_video.svg` | 11 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_video.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_window.svg` | 10 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/capture_window.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/content_filters.svg` | 20 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/content_filters.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/content_screen.svg` | 20 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/content_screen.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/display_2d.svg` | 20 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/display_2d.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/display_language_globe.svg` | 7 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/display_language_globe.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/file_browser_drive.svg` | 7 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/file_browser_drive.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/file_browser_filter.svg` | 5 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/file_browser_filter.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/file_browser_home.svg` | 6 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/file_browser_home.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/file_browser_pin.svg` | 6 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/file_browser_pin.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/sbs.svg` | 19 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/sbs.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_advanced.svg` | 16 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_advanced.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_background.svg` | 17 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_background.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_directory.svg` | 16 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_directory.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_gpu.svg` | 31 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_gpu.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_harness.svg` | 21 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_harness.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_weights.svg` | 17 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/setup_weights.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/vr.svg` | 23 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopAssets/vr.svg.import` | 44 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/DeepDesktopUI.html` | 40 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/RetainedUI.css` | 1,794 |
+| `thirdparty/hcsr_newest/Examples/DeepDesktopUI/RetainedUIFonts.css` | 16 |
+| `thirdparty/hcsr_newest/Examples/DirectPaint/index.html` | 13 |
+| `thirdparty/hcsr_newest/Examples/DiscoveryFeatureCells.json` | 428 |
+| `thirdparty/hcsr_newest/Examples/DiscoveryFeatureCells.schema.json` | 391 |
+| `thirdparty/hcsr_newest/Examples/DocsHeavy/DocsHeavy.css` | 138 |
+| `thirdparty/hcsr_newest/Examples/DocsHeavy/DocsHeavy.html` | 175 |
+| `thirdparty/hcsr_newest/Examples/EditorialHeavy/EditorialHeavy.css` | 201 |
+| `thirdparty/hcsr_newest/Examples/EditorialHeavy/EditorialHeavy.html` | 148 |
+| `thirdparty/hcsr_newest/Examples/ElementBlending/color-modes.html` | 1 |
+| `thirdparty/hcsr_newest/Examples/ElementBlending/index.html` | 28 |
+| `thirdparty/hcsr_newest/Examples/ExampleCatalog.json` | 280 |
+| `thirdparty/hcsr_newest/Examples/Examples.css` | 24 |
+| `thirdparty/hcsr_newest/Examples/FeatureShowcase/FeatureShowcase.css` | 50 |
+| `thirdparty/hcsr_newest/Examples/FeatureShowcase/FeatureShowcase.html` | 27 |
+| `thirdparty/hcsr_newest/Examples/FlexAlgorithmRegression/FlexAlgorithmRegression.html` | 24 |
+| `thirdparty/hcsr_newest/Examples/FlexPlayground/FlexPlayground.css` | 86 |
+| `thirdparty/hcsr_newest/Examples/FlexPlayground/FlexPlayground.html` | 31 |
+| `thirdparty/hcsr_newest/Examples/FlexSizingPlayground/FlexSizingPlayground.css` | 148 |
+| `thirdparty/hcsr_newest/Examples/FlexSizingPlayground/FlexSizingPlayground.html` | 61 |
+| `thirdparty/hcsr_newest/Examples/FontStyle/index.html` | 4 |
+| `thirdparty/hcsr_newest/Examples/ForegroundFilters/blur-chains.html` | 1 |
+| `thirdparty/hcsr_newest/Examples/ForegroundFilters/colors.html` | 1 |
+| `thirdparty/hcsr_newest/Examples/ForegroundFilters/index.html` | 25 |
+| `thirdparty/hcsr_newest/Examples/ForegroundFilters/shadow-chains.html` | 1 |
+| `thirdparty/hcsr_newest/Examples/GameUiBaseline/FourCardHover.html` | 44 |
+| `thirdparty/hcsr_newest/Examples/GameUiBaseline/HelloWorld.html` | 19 |
+| `thirdparty/hcsr_newest/Examples/GeneratedFragmentationCompletion/GeneratedFragmentationCompletion.css` | 22 |
+| `thirdparty/hcsr_newest/Examples/GeneratedFragmentationCompletion/GeneratedFragmentationCompletion.html` | 62 |
+| `thirdparty/hcsr_newest/Examples/GeneratedFragmentationCompletion/marker-dense.svg` | 1 |
+| `thirdparty/hcsr_newest/Examples/GeneratedFragmentationCompletion/marker.svg` | 1 |
+| `thirdparty/hcsr_newest/Examples/GpuClipPlacement/index.html` | 28 |
+| `thirdparty/hcsr_newest/Examples/GradientRasterDensity/index.html` | 16 |
+| `thirdparty/hcsr_newest/Examples/GridAlignmentCompletion/GridAlignmentCompletion.html` | 26 |
+| `thirdparty/hcsr_newest/Examples/GridPlayground/GridPlayground.css` | 319 |
+| `thirdparty/hcsr_newest/Examples/GridPlayground/GridPlayground.html` | 156 |
+| `thirdparty/hcsr_newest/Examples/GroupOpacity/index.html` | 12 |
+| `thirdparty/hcsr_newest/Examples/HeavyAssets/city-route.svg` | 26 |
+| `thirdparty/hcsr_newest/Examples/HeavyAssets/status-orbit.svg` | 14 |
+| `thirdparty/hcsr_newest/Examples/HeavyExamples.css` | 378 |
+| `thirdparty/hcsr_newest/Examples/HtmlBehaviorPlayground/HtmlBehaviorPlayground.css` | 6 |
+| `thirdparty/hcsr_newest/Examples/HtmlBehaviorPlayground/HtmlBehaviorPlayground.html` | 30 |
+| `thirdparty/hcsr_newest/Examples/HtmlElementsMatrix/HtmlElementsMatrix.css` | 37 |
+| `thirdparty/hcsr_newest/Examples/HtmlElementsMatrix/HtmlElementsMatrix.html` | 75 |
+| `thirdparty/hcsr_newest/Examples/HtmlModernDiscovery/HtmlModernDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/HtmlModernDiscovery/HtmlModernDiscovery.html` | 10 |
+| `thirdparty/hcsr_newest/Examples/HtmlPlatformDiscovery/HtmlPlatformDiscovery.css` | 1 |
+| `thirdparty/hcsr_newest/Examples/HtmlPlatformDiscovery/HtmlPlatformDiscovery.html` | 37 |
+| `thirdparty/hcsr_newest/Examples/ImageAtlas/index.html` | 18 |
+| `thirdparty/hcsr_newest/Examples/ImageAtlas/vector.svg` | 1 |
+| `thirdparty/hcsr_newest/Examples/ImageFormatsPlayground/ImageFormatsPlayground.css` | 130 |
+| `thirdparty/hcsr_newest/Examples/ImageFormatsPlayground/ImageFormatsPlayground.html` | 64 |
+| `thirdparty/hcsr_newest/Examples/ImagePlacementCompletion/ImagePlacementCompletion.html` | 36 |
+| `thirdparty/hcsr_newest/Examples/ImagePlacementCompletion/cases.json` | 177 |
+| `thirdparty/hcsr_newest/Examples/ImagePlacementCompletion/mask-definitions.svg` | 6 |
+| `thirdparty/hcsr_newest/Examples/ImageShapeExclusions/index.html` | 22 |
+| `thirdparty/hcsr_newest/Examples/ImageShapeExclusions/step.svg` | 1 |
+| `thirdparty/hcsr_newest/Examples/ImageShowcase/ImageShowcase.css` | 52 |
+| `thirdparty/hcsr_newest/Examples/ImageShowcase/ImageShowcase.html` | 31 |
+| `thirdparty/hcsr_newest/Examples/Index.html` | 151 |
+| `thirdparty/hcsr_newest/Examples/InlinePlacementCompletion/index.html` | 54 |
+| `thirdparty/hcsr_newest/Examples/InteractionPlayground/InteractionPlayground.css` | 21 |
+| `thirdparty/hcsr_newest/Examples/InteractionPlayground/InteractionPlayground.html` | 12 |
+| `thirdparty/hcsr_newest/Examples/IntrinsicSizingPlayground/IntrinsicSizingPlayground.css` | 216 |
+| `thirdparty/hcsr_newest/Examples/IntrinsicSizingPlayground/IntrinsicSizingPlayground.html` | 56 |
+| `thirdparty/hcsr_newest/Examples/MarketingHeavy/MarketingHeavy.css` | 241 |
+| `thirdparty/hcsr_newest/Examples/MarketingHeavy/MarketingHeavy.html` | 177 |
+| `thirdparty/hcsr_newest/Examples/MaskLayers/index.html` | 21 |
+| `thirdparty/hcsr_newest/Examples/MaskRasterDensity/index.html` | 15 |
+| `thirdparty/hcsr_newest/Examples/MaskSubpixelEdges/index.html` | 11 |
+| `thirdparty/hcsr_newest/Examples/MaskSubpixelEdges/nested-basis.html` | 7 |
+| `thirdparty/hcsr_newest/Examples/MaskSubpixelEdges/raster-basis.html` | 59 |
+| `thirdparty/hcsr_newest/Examples/MaskSubpixelEdges/translated.html` | 13 |
+| `thirdparty/hcsr_newest/Examples/MediaQueryPlayground/MediaQueryPlayground.css` | 204 |
+| `thirdparty/hcsr_newest/Examples/MediaQueryPlayground/MediaQueryPlayground.html` | 51 |
+| `thirdparty/hcsr_newest/Examples/MixedBackgroundDensity/density.html` | 9 |
+| `thirdparty/hcsr_newest/Examples/MixedBackgroundDensity/index.html` | 24 |
+| `thirdparty/hcsr_newest/Examples/ModernPlatformCoverage.json` | 52 |
+| `thirdparty/hcsr_newest/Examples/MutationSnakeLoop/MutationSnakeLoop.html` | 203 |
+| `thirdparty/hcsr_newest/Examples/NativeControlSurfaces/index.html` | 32 |
+| `thirdparty/hcsr_newest/Examples/NestedStackingPlayground/NestedStackingPlayground.css` | 159 |
+| `thirdparty/hcsr_newest/Examples/NestedStackingPlayground/NestedStackingPlayground.html` | 69 |
+| `thirdparty/hcsr_newest/Examples/NewspaperHeavy/NewspaperHeavy.css` | 118 |
+| `thirdparty/hcsr_newest/Examples/NewspaperHeavy/NewspaperHeavy.html` | 123 |
+| `thirdparty/hcsr_newest/Examples/OpacitySurfaceLifecycle/OpacitySurfaceLifecycle.html` | 22 |
+| `thirdparty/hcsr_newest/Examples/OpacitySurfaceLifecycle/README.md` | 11 |
+| `thirdparty/hcsr_newest/Examples/OrderedBackdropRoots/document-input.html` | 16 |
+| `thirdparty/hcsr_newest/Examples/OrderedBackdropRoots/index.html` | 24 |
+| `thirdparty/hcsr_newest/Examples/OrderedBackdropRoots/intervening-alpha.html` | 18 |
+| `thirdparty/hcsr_newest/Examples/OrderedBackdropRoots/intervening.html` | 16 |
+| `thirdparty/hcsr_newest/Examples/OrderedBackdropRoots/native-document.html` | 1 |
+| `thirdparty/hcsr_newest/Examples/OrderedBackdropRoots/nested-blur.html` | 7 |
+| `thirdparty/hcsr_newest/Examples/OrderedBackdropRoots/scaled-nested-blur.html` | 8 |
+| `thirdparty/hcsr_newest/Examples/OrderedBackdropRoots/transformed-blur.html` | 1 |
+| `thirdparty/hcsr_newest/Examples/OverflowPlayground/OverflowPlayground.css` | 86 |
+| `thirdparty/hcsr_newest/Examples/OverflowPlayground/OverflowPlayground.html` | 37 |
+| `thirdparty/hcsr_newest/Examples/PaintControls/index.html` | 9 |
+| `thirdparty/hcsr_newest/Examples/PaintDecorations/index.html` | 8 |
+| `thirdparty/hcsr_newest/Examples/PercentageHeightFlexPlayground/PercentageHeightFlexPlayground.css` | 82 |
+| `thirdparty/hcsr_newest/Examples/PercentageHeightFlexPlayground/PercentageHeightFlexPlayground.html` | 28 |
+| `thirdparty/hcsr_newest/Examples/PositionedContextOrder/README.md` | 8 |
+| `thirdparty/hcsr_newest/Examples/PositionedContextOrder/index.html` | 26 |
+| `thirdparty/hcsr_newest/Examples/PositioningPlayground/PositioningPlayground.css` | 118 |
+| `thirdparty/hcsr_newest/Examples/PositioningPlayground/PositioningPlayground.html` | 53 |
+| `thirdparty/hcsr_newest/Examples/ReplacementBaseline/SynchronizedOverlay.html` | 11 |
+| `thirdparty/hcsr_newest/Examples/SceneCameraScrolling/SceneCameraScrolling.css` | 7 |
+| `thirdparty/hcsr_newest/Examples/SceneCameraScrolling/SceneCameraScrolling.html` | 22 |
+| `thirdparty/hcsr_newest/Examples/SceneInputPlayground/SceneInputPlayground.css` | 44 |
+| `thirdparty/hcsr_newest/Examples/SceneInputPlayground/SceneInputPlayground.html` | 22 |
+| `thirdparty/hcsr_newest/Examples/SceneSizingCatalog/SceneSizingCatalog.css` | 35 |
+| `thirdparty/hcsr_newest/Examples/SceneSizingCatalog/SceneSizingCatalog.html` | 34 |
+| `thirdparty/hcsr_newest/Examples/ScrollBehaviorCompletion/ScrollBehaviorCompletion.css` | 3 |
+| `thirdparty/hcsr_newest/Examples/ScrollBehaviorCompletion/ScrollBehaviorCompletion.html` | 14 |
+| `thirdparty/hcsr_newest/Examples/SelectPlayground/SelectPlayground.css` | 62 |
+| `thirdparty/hcsr_newest/Examples/SelectPlayground/SelectPlayground.html` | 27 |
+| `thirdparty/hcsr_newest/Examples/SelectorStateParity/index.html` | 35 |
+| `thirdparty/hcsr_newest/Examples/SemanticScrollPlayground/SemanticScrollPlayground.css` | 7 |
+| `thirdparty/hcsr_newest/Examples/SemanticScrollPlayground/SemanticScrollPlayground.html` | 25 |
+| `thirdparty/hcsr_newest/Examples/ShadowAtlasPacking/ShadowAtlasPacking.html` | 8 |
+| `thirdparty/hcsr_newest/Examples/StackingPlayground/StackingPlayground.css` | 123 |
+| `thirdparty/hcsr_newest/Examples/StackingPlayground/StackingPlayground.html` | 45 |
+| `thirdparty/hcsr_newest/Examples/StyleConsumerCoverage/index.html` | 19 |
+| `thirdparty/hcsr_newest/Examples/SurfaceAppearanceTiles/index.html` | 32 |
+| `thirdparty/hcsr_newest/Examples/SvgOpacity/glow.svg` | 5 |
+| `thirdparty/hcsr_newest/Examples/SvgOpacity/index.html` | 9 |
+| `thirdparty/hcsr_newest/Examples/TablePlayground/TablePlayground.css` | 186 |
+| `thirdparty/hcsr_newest/Examples/TablePlayground/TablePlayground.html` | 212 |
+| `thirdparty/hcsr_newest/Examples/TextAndShadowPlayground/TextAndShadowPlayground.css` | 179 |
+| `thirdparty/hcsr_newest/Examples/TextAndShadowPlayground/TextAndShadowPlayground.html` | 90 |
+| `thirdparty/hcsr_newest/Examples/TextAtlas/index.html` | 8 |
+| `thirdparty/hcsr_newest/Examples/TextEditingPlayground/TextEditingPlayground.css` | 7 |
+| `thirdparty/hcsr_newest/Examples/TextEditingPlayground/TextEditingPlayground.html` | 17 |
+| `thirdparty/hcsr_newest/Examples/TextMetricsPlayground/TextMetricsPlayground.css` | 67 |
+| `thirdparty/hcsr_newest/Examples/TextMetricsPlayground/TextMetricsPlayground.html` | 34 |
+| `thirdparty/hcsr_newest/Examples/TransformPlayground/TransformPlayground.css` | 191 |
+| `thirdparty/hcsr_newest/Examples/TransformPlayground/TransformPlayground.html` | 71 |
+| `thirdparty/hcsr_newest/Examples/TransitionPlayground/TransitionPlayground.css` | 185 |
+| `thirdparty/hcsr_newest/Examples/TransitionPlayground/TransitionPlayground.html` | 73 |
+| `thirdparty/hcsr_newest/Examples/TypographyCompletion/index.html` | 59 |
+| `thirdparty/hcsr_newest/Examples/TypographyPlayground/TypographyPlayground.css` | 62 |
+| `thirdparty/hcsr_newest/Examples/TypographyPlayground/TypographyPlayground.html` | 26 |
+| `thirdparty/hcsr_newest/Examples/VerticalBlocks/index.html` | 23 |
+| `thirdparty/hcsr_newest/Examples/VerticalFormatting/index.html` | 49 |
+| `thirdparty/hcsr_newest/Examples/VerticalHistory/index.html` | 11 |
+| `thirdparty/hcsr_newest/Examples/VerticalText/index.html` | 40 |
+| `thirdparty/hcsr_newest/Examples/ViewportPositioningPlayground/ViewportPositioningPlayground.css` | 115 |
+| `thirdparty/hcsr_newest/Examples/ViewportPositioningPlayground/ViewportPositioningPlayground.html` | 38 |
+| `thirdparty/hcsr_newest/HtmlCssRenderer.sln` | 108 |
+| `thirdparty/hcsr_newest/README.md` | 75 |
+| `thirdparty/hcsr_newest/docs/ACCURACY_GAPS_2026-09-14.md` | 154 |
+| `thirdparty/hcsr_newest/docs/ALLOCATION_TYPES_2026-09-13.md` | 170 |
+| `thirdparty/hcsr_newest/docs/ALLOCATION_TYPES_2026-09-14.md` | 152 |
+| `thirdparty/hcsr_newest/docs/ALLOCATION_TYPES_REMEASURE_2026-09-14.md` | 138 |
+| `thirdparty/hcsr_newest/docs/ALLOCATION_TYPES_TYPED_2026-09-13.md` | 145 |
+| `thirdparty/hcsr_newest/docs/APPEARANCE_SURFACE_MIGRATION_2026-10-02.md` | 110 |
+| `thirdparty/hcsr_newest/docs/ARCHITECTURE_CONSOLIDATION_2026-09-12.md` | 48 |
+| `thirdparty/hcsr_newest/docs/ARCHITECTURE_DIRECTION_REVIEW_2026-09-12.md` | 154 |
+| `thirdparty/hcsr_newest/docs/ARCHITECTURE_DIRECTION_REVIEW_2026-09-12_COVERAGE.csv` | 347 |
+| `thirdparty/hcsr_newest/docs/ATLAS_RESIDENCY_2026-10-03.md` | 98 |
+| `thirdparty/hcsr_newest/docs/BACKDROP_MASKS.md` | 49 |
+| `thirdparty/hcsr_newest/docs/BACKDROP_PLACEMENT_2026-10-01.md` | 121 |
+| `thirdparty/hcsr_newest/docs/BUFFER_ALLOCATION_DETAIL_2026-09-14.md` | 209 |
+| `thirdparty/hcsr_newest/docs/CACHED_BACKDROP_SURFACES_2026-10-02.md` | 47 |
+| `thirdparty/hcsr_newest/docs/CARD_ANIMATION_2026-09-13.md` | 45 |
+| `thirdparty/hcsr_newest/docs/CHROMIUM_CURSOR_PARITY_2026_09.md` | 132 |
+| `thirdparty/hcsr_newest/docs/CHROMIUM_DOCUMENT_DEFAULTS_2026-09-12.md` | 81 |
+| `thirdparty/hcsr_newest/docs/CHROMIUM_EDITABLE_GEOMETRY_2026-09-12.md` | 81 |
+| `thirdparty/hcsr_newest/docs/CHROMIUM_LEGEND_RTL_FONTS_2026-09-12.md` | 96 |
+| `thirdparty/hcsr_newest/docs/CHROMIUM_METRICS_AND_QUOTES_2026-09-12.md` | 61 |
+| `thirdparty/hcsr_newest/docs/CHROMIUM_PARITY_2026-09-12.md` | 43 |
+| `thirdparty/hcsr_newest/docs/CODE_REVIEW_2026_09.md` | 118 |
+| `thirdparty/hcsr_newest/docs/COMPACT_SURFACE_INSTANCES_2026-10-03.md` | 81 |
+| `thirdparty/hcsr_newest/docs/COMPOSITING_FOLLOWUP_2026-09-13.md` | 164 |
+| `thirdparty/hcsr_newest/docs/COMPOSITING_OPACITY_MIGRATION_2026-10-02.md` | 100 |
+| `thirdparty/hcsr_newest/docs/COMPOSITING_UPDATE_PROFILE_2026-10-02.md` | 112 |
+| `thirdparty/hcsr_newest/docs/CONTINUOUS_POINTER_COST_2026_09.md` | 81 |
+| `thirdparty/hcsr_newest/docs/CSS_IMPLEMENTATION_GAPS_2026-10-09.md` | 923 |
+| `thirdparty/hcsr_newest/docs/CSS_IMPLEMENTATION_PROGRESS_2026-10-09.md` | 874 |
+| `thirdparty/hcsr_newest/docs/CSS_PROPERTY_IDS_2026-09-13.md` | 127 |
+| `thirdparty/hcsr_newest/docs/CSS_PROPERTY_INVENTORY_2026-10-09.csv` | 928 |
+| `thirdparty/hcsr_newest/docs/CSS_PROPERTY_INVENTORY_BASELINE_2026-10-09.csv` | 928 |
+| `thirdparty/hcsr_newest/docs/CURSOR_PERFORMANCE_AUDIT.md` | 168 |
+| `thirdparty/hcsr_newest/docs/DECODED_IMAGE_OWNERSHIP_2026-10-03.md` | 41 |
+| `thirdparty/hcsr_newest/docs/DIRECT_BOX_PAINT.md` | 88 |
+| `thirdparty/hcsr_newest/docs/DIRECT_RECTANGLE_APPEND_2026-09-14.md` | 56 |
+| `thirdparty/hcsr_newest/docs/DOCUMENT_BACKDROP_INTEGRATION_GATE_2026-10-02.md` | 77 |
+| `thirdparty/hcsr_newest/docs/EXAMPLE_BENCHMARK_2026-09-12.md` | 246 |
+| `thirdparty/hcsr_newest/docs/FONT_LAYOUT_PARITY_2026-09-14.md` | 123 |
+| `thirdparty/hcsr_newest/docs/FONT_STYLE_PARITY_2026-09-14.md` | 128 |
+| `thirdparty/hcsr_newest/docs/FRACTIONAL_RASTER_EDGES_2026-10-01.md` | 90 |
+| `thirdparty/hcsr_newest/docs/GODOT_BACKDROP_BATCHING_2026-10-03.md` | 257 |
+| `thirdparty/hcsr_newest/docs/GODOT_BACKDROP_GALLERY_COST_2026-10-03.md` | 81 |
+| `thirdparty/hcsr_newest/docs/GODOT_CANVAS_INPUT_HANDOFF_2026-10-02.md` | 101 |
+| `thirdparty/hcsr_newest/docs/GODOT_DECODED_IMAGE_OWNERSHIP_2026-10-03.md` | 63 |
+| `thirdparty/hcsr_newest/docs/GODOT_DOCUMENT_INPUT_VALIDATION_2026-10-02.md` | 88 |
+| `thirdparty/hcsr_newest/docs/GODOT_OPENGL_BACKDROPS_2026-10-05.md` | 98 |
+| `thirdparty/hcsr_newest/docs/GODOT_OPENGL_FIRST_PASS_2026-10-05.md` | 104 |
+| `thirdparty/hcsr_newest/docs/GPU_ATLAS_RESIDENCY_2026-10-03.md` | 152 |
+| `thirdparty/hcsr_newest/docs/GPU_BACKDROP_PREFIX_2026-10-03.md` | 67 |
+| `thirdparty/hcsr_newest/docs/GPU_BLEND_REGION_COPY_2026-10-03.md` | 72 |
+| `thirdparty/hcsr_newest/docs/GPU_CLIP_PLACEMENT_2026-10-02.md` | 110 |
+| `thirdparty/hcsr_newest/docs/GPU_COMPOSITING_REGIONS_2026-10-02.md` | 708 |
+| `thirdparty/hcsr_newest/docs/GPU_GROUP_COVERAGE_2026-10-03.md` | 69 |
+| `thirdparty/hcsr_newest/docs/GPU_HIERARCHY_KERNEL_2026-10-02.md` | 137 |
+| `thirdparty/hcsr_newest/docs/GPU_NESTED_GROUP_SCHEDULING_2026-10-03.md` | 66 |
+| `thirdparty/hcsr_newest/docs/GPU_SCENE_GEOMETRY_2026-09-13.md` | 209 |
+| `thirdparty/hcsr_newest/docs/GPU_SURFACE_RECORDS_2026-10-03.md` | 228 |
+| `thirdparty/hcsr_newest/docs/GPU_VISIBILITY_2026-10-02.md` | 36 |
+| `thirdparty/hcsr_newest/docs/GROUP_OPACITY_2026-09-13.md` | 118 |
+| `thirdparty/hcsr_newest/docs/HOVER_HIT_TEST_PROFILE_2026-09-12.md` | 119 |
+| `thirdparty/hcsr_newest/docs/HOVER_TRANSFORM_DIAGNOSIS.md` | 43 |
+| `thirdparty/hcsr_newest/docs/IMMUTABLE_NATIVE_CLIP_TABLES_2026-10-02.md` | 55 |
+| `thirdparty/hcsr_newest/docs/INITIAL_GPU_PLACEMENT_2026-10-03.md` | 87 |
+| `thirdparty/hcsr_newest/docs/INTEGER_SURFACE_DENSITY_2026-10-02.md` | 75 |
+| `thirdparty/hcsr_newest/docs/INTERACTIVE_GPU_PARITY_2026-09-14.md` | 116 |
+| `thirdparty/hcsr_newest/docs/INTERACTIVE_IMAGE_ATLAS.md` | 53 |
+| `thirdparty/hcsr_newest/docs/INTERACTIVE_RESOURCE_TEARDOWN_2026-10-03.md` | 49 |
+| `thirdparty/hcsr_newest/docs/INTERACTIVE_TEXT_ATLAS.md` | 64 |
+| `thirdparty/hcsr_newest/docs/INTERVENING_BACKDROP_GROUPS_2026-10-02.md` | 93 |
+| `thirdparty/hcsr_newest/docs/INVALIDATION_AUDIT.md` | 42 |
+| `thirdparty/hcsr_newest/docs/LAYOUT_FEATURES_2026-10-09.md` | 32 |
+| `thirdparty/hcsr_newest/docs/LOCALIZED_UPDATES_2026-12-23.md` | 62 |
+| `thirdparty/hcsr_newest/docs/LOCAL_BOX_APPEARANCES_2026-10-03.md` | 140 |
+| `thirdparty/hcsr_newest/docs/LOCAL_HIERARCHY_ABI_2026-10-02.md` | 330 |
+| `thirdparty/hcsr_newest/docs/LOCAL_STYLE_DEPENDENCIES_2026-10-02.md` | 145 |
+| `thirdparty/hcsr_newest/docs/MANAGED_NATIVE_CLIP_MARSHALLING_2026-10-02.md` | 67 |
+| `thirdparty/hcsr_newest/docs/MASK_RASTER_DENSITY_2026-10-02.md` | 96 |
+| `thirdparty/hcsr_newest/docs/MESH_CLIPPING_PERFORMANCE.md` | 77 |
+| `thirdparty/hcsr_newest/docs/MIXED_BACKGROUND_DENSITY_2026-10-02.md` | 89 |
+| `thirdparty/hcsr_newest/docs/MOTION_PATH_PARITY_2026-09-14.md` | 101 |
+| `thirdparty/hcsr_newest/docs/NATIVE_ATLAS_RESIDENCY_2026-10-03.md` | 77 |
+| `thirdparty/hcsr_newest/docs/NATIVE_CONTROL_SURFACES_2026-10-02.md` | 74 |
+| `thirdparty/hcsr_newest/docs/NATIVE_COVERAGE_CONSUMERS_2026-10-03.md` | 70 |
+| `thirdparty/hcsr_newest/docs/NATIVE_D3D12_SAMPLED_GROUPS_2026-10-04.md` | 99 |
+| `thirdparty/hcsr_newest/docs/NATIVE_GPU_BLEND_SNAPSHOTS_2026-10-04.md` | 207 |
+| `thirdparty/hcsr_newest/docs/NATIVE_GPU_GROUP_REGIONS_2026-10-03.md` | 127 |
+| `thirdparty/hcsr_newest/docs/NATIVE_ORDERED_BACKDROP_SAMPLING_2026-10-04.md` | 130 |
+| `thirdparty/hcsr_newest/docs/NATIVE_ORDERED_BACKDROP_VALIDATION_2026-10-02.md` | 95 |
+| `thirdparty/hcsr_newest/docs/NATIVE_VULKAN_SAMPLED_GROUPS_2026-10-04.md` | 132 |
+| `thirdparty/hcsr_newest/docs/ORDERED_BACKDROP_FOUNDATION_VALIDATION_2026-10-02.md` | 103 |
+| `thirdparty/hcsr_newest/docs/ORDERED_BACKDROP_GPU_VALIDATION_2026-10-02.md` | 82 |
+| `thirdparty/hcsr_newest/docs/ORDERED_BACKDROP_MIGRATION_NOTES_2026-10-02.md` | 83 |
+| `thirdparty/hcsr_newest/docs/PACKET_GEOMETRY_COST_2026_09.md` | 145 |
+| `thirdparty/hcsr_newest/docs/PAGES_AND_CONTROLS_2026-12-23.md` | 52 |
+| `thirdparty/hcsr_newest/docs/PAINT_BUILDER_REUSE_2026-09-14.md` | 106 |
+| `thirdparty/hcsr_newest/docs/PAINT_ORDER_ZERO_PHASE_2026-10-03.md` | 89 |
+| `thirdparty/hcsr_newest/docs/PAINT_PARITY_AUDIT.md` | 144 |
+| `thirdparty/hcsr_newest/docs/PARTIAL_UPDATE_AUDIT.md` | 48 |
+| `thirdparty/hcsr_newest/docs/POPUP_PLACEMENT_2026-10-01.md` | 98 |
+| `thirdparty/hcsr_newest/docs/PROPOSED_SCENE_ABI.md` | 677 |
+| `thirdparty/hcsr_newest/docs/RASTER_GROUP_EFFECTS_2026-10-01.md` | 137 |
+| `thirdparty/hcsr_newest/docs/RASTER_OWNER_LIFETIME_2026-10-02.md` | 75 |
+| `thirdparty/hcsr_newest/docs/RASTER_SURFACE_MIGRATION_2026-09-13.md` | 255 |
+| `thirdparty/hcsr_newest/docs/REPORTED_PAINT_PARITY_2026-10-02.md` | 21 |
+| `thirdparty/hcsr_newest/docs/RETIRED_COLOR_PATCH_CONTRACT_2026-10-02.md` | 87 |
+| `thirdparty/hcsr_newest/docs/SCENE_COMPONENT_SCHEMA.md` | 191 |
+| `thirdparty/hcsr_newest/docs/SCENE_STORAGE_REUSE_2026-09-14.md` | 127 |
+| `thirdparty/hcsr_newest/docs/SCROLL_PLACEMENT_2026-10-01.md` | 84 |
+| `thirdparty/hcsr_newest/docs/SETUP_POPUP_MUTATIONS_2026-09-13.md` | 66 |
+| `thirdparty/hcsr_newest/docs/SHARED_DRAW_RECORDS_2026-09-14.md` | 88 |
+| `thirdparty/hcsr_newest/docs/SHARED_PAINT_SHADERS_2026-09-12.md` | 65 |
+| `thirdparty/hcsr_newest/docs/STABLE_NATIVE_INSTANCE_TABLES_2026-10-02.md` | 25 |
+| `thirdparty/hcsr_newest/docs/STRING_ALLOCATION_FIXES_2026-09-14.md` | 115 |
+| `thirdparty/hcsr_newest/docs/STRING_ALLOCATION_SITES_2026-09-14.md` | 126 |
+| `thirdparty/hcsr_newest/docs/STYLE_ALLOCATION_CLEANUP_2026-09-14.md` | 127 |
+| `thirdparty/hcsr_newest/docs/STYLE_SEMANTICS_INVALIDATION_2026-10-02.md` | 35 |
+| `thirdparty/hcsr_newest/docs/STYLE_STORAGE_2026-09-13.md` | 159 |
+| `thirdparty/hcsr_newest/docs/SUBMISSION_LIFETIME_2026-10-03.md` | 88 |
+| `thirdparty/hcsr_newest/docs/SUBMISSION_PLAN_2026-10-03.md` | 88 |
+| `thirdparty/hcsr_newest/docs/SUBPIXEL_FILTERING_2026-09-17.md` | 57 |
+| `thirdparty/hcsr_newest/docs/SURFACE_ABI_2026-10-03.md` | 124 |
+| `thirdparty/hcsr_newest/docs/SURFACE_REFERENCE_TABLES_2026-10-03.md` | 87 |
+| `thirdparty/hcsr_newest/docs/SURFACE_SEAM_FIX_2026-09-17.md` | 31 |
+| `thirdparty/hcsr_newest/docs/SYNCHRONOUS_REPLACEMENT_PROFILE.md` | 55 |
+| `thirdparty/hcsr_newest/docs/TEXT_GLYPH_ATLAS.md` | 51 |
+| `thirdparty/hcsr_newest/docs/TEXT_PLACEMENT_CONSOLIDATION_2026-10-02.md` | 76 |
+| `thirdparty/hcsr_newest/docs/TOPOLOGY_QUERY_CONSOLIDATION_2026-10-02.md` | 87 |
+| `thirdparty/hcsr_newest/docs/TRANSFORMED_BACKDROP_BLUR_2026-10-02.md` | 76 |
+| `thirdparty/hcsr_newest/docs/TRANSFORM_OVERFLOW_PARITY_2026-09-14.md` | 84 |
+| `thirdparty/hcsr_newest/docs/TYPED_CSS_PIPELINE_2026-09-13.md` | 63 |
+| `thirdparty/hcsr_newest/docs/TYPED_CSS_VALUES_2026-09-13.md` | 62 |
+| `thirdparty/hcsr_newest/docs/TYPED_MIGRATION_REVIEW_2026-09-14.md` | 135 |
+| `thirdparty/hcsr_newest/docs/VERTICAL_TEXT_PARITY_2026-09-14.md` | 137 |
+| `thirdparty/hcsr_newest/docs/ZERO_OPACITY_SUBMISSION_2026-10-03.md` | 86 |
+| `thirdparty/hcsr_newest/docs/architecture/cache-ownership.md` | 70 |
+| `thirdparty/hcsr_newest/docs/architecture/memory-census.md` | 97 |
+| `thirdparty/hcsr_newest/docs/architecture/memory-reduction-plan.md` | 41 |
+| `thirdparty/hcsr_newest/docs/architecture/memory-work-handoff-2026-11-06.md` | 147 |
+| `thirdparty/hcsr_newest/docs/architecture/shared-atlas-ownership.md` | 112 |
+| `thirdparty/hcsr_newest/docs/audits/CSS_CLASSIFICATION_REVIEW_2026-10-10.json` | 934 |
+| `thirdparty/hcsr_newest/docs/audits/update_css_inventory_2026-10-10.py` | 213 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-sampled-sizes-2026-09-14.csv` | 919 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-types-2026-09-13.csv` | 1,032 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-types-2026-09-14.csv` | 919 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-types-2026-09-14.json` | 8,703 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-types-remeasure-2026-09-14.csv` | 37 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-types-remeasure-2026-09-14.json` | 853 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-types-remeasure-2026-09-14.sampled.csv` | 877 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-types-typed-2026-09-13.csv` | 1,080 |
+| `thirdparty/hcsr_newest/docs/benchmarks/allocation-types-typed-2026-09-13.json` | 579 |
+| `thirdparty/hcsr_newest/docs/benchmarks/buffer-allocation-detail-2026-09-14.csv` | 37 |
+| `thirdparty/hcsr_newest/docs/benchmarks/buffer-allocation-detail-2026-09-14.json` | 857 |
+| `thirdparty/hcsr_newest/docs/benchmarks/buffer-allocation-detail-2026-09-14.sampled.csv` | 918 |
+| `thirdparty/hcsr_newest/docs/benchmarks/cache-consolidation-2026-10-29.md` | 153 |
+| `thirdparty/hcsr_newest/docs/benchmarks/component-memory-followup-2026-11-06.md` | 135 |
+| `thirdparty/hcsr_newest/docs/benchmarks/css-property-ids-2026-09-13.json` | 1,316 |
+| `thirdparty/hcsr_newest/docs/benchmarks/direct-rectangle-append-2026-09-14.json` | 81 |
+| `thirdparty/hcsr_newest/docs/benchmarks/font-mapping-memory-2026-11-05.md` | 134 |
+| `thirdparty/hcsr_newest/docs/benchmarks/history-construction-2026-10-28.md` | 206 |
+| `thirdparty/hcsr_newest/docs/benchmarks/history-transitions-2026-10-28.md` | 210 |
+| `thirdparty/hcsr_newest/docs/benchmarks/malformed-fragments-2026-10-29.md` | 51 |
+| `thirdparty/hcsr_newest/docs/benchmarks/memory-sequential-followup-2026-11-06.md` | 170 |
+| `thirdparty/hcsr_newest/docs/benchmarks/nativeaot-heap-census-2026-11-06.md` | 120 |
+| `thirdparty/hcsr_newest/docs/benchmarks/paint-builder-reuse-2026-09-14.json` | 1,014 |
+| `thirdparty/hcsr_newest/docs/benchmarks/scene-storage-reuse-2026-09-14.csv` | 37 |
+| `thirdparty/hcsr_newest/docs/benchmarks/scene-storage-reuse-2026-09-14.json` | 853 |
+| `thirdparty/hcsr_newest/docs/benchmarks/scene-storage-reuse-2026-09-14.sampled.csv` | 879 |
+| `thirdparty/hcsr_newest/docs/benchmarks/scene-storage-reuse-timing-2026-09-14.json` | 200 |
+| `thirdparty/hcsr_newest/docs/benchmarks/shared-draw-records-2026-09-14.json` | 59 |
+| `thirdparty/hcsr_newest/docs/benchmarks/shared-gpu-atlas-2026-11-06.md` | 63 |
+| `thirdparty/hcsr_newest/docs/benchmarks/string-allocation-fixes-2026-09-14.csv` | 37 |
+| `thirdparty/hcsr_newest/docs/benchmarks/string-allocation-fixes-2026-09-14.json` | 853 |
+| `thirdparty/hcsr_newest/docs/benchmarks/string-allocation-fixes-2026-09-14.sampled.csv` | 855 |
+| `thirdparty/hcsr_newest/docs/benchmarks/string-allocation-fixes-timing-2026-09-14.json` | 200 |
+| `thirdparty/hcsr_newest/docs/benchmarks/string-allocation-sites-2026-09-14.json` | 182 |
+| `thirdparty/hcsr_newest/docs/benchmarks/style-allocation-cleanup-2026-09-14.csv` | 37 |
+| `thirdparty/hcsr_newest/docs/benchmarks/style-allocation-cleanup-2026-09-14.json` | 853 |
+| `thirdparty/hcsr_newest/docs/benchmarks/style-allocation-cleanup-2026-09-14.sampled.csv` | 854 |
+| `thirdparty/hcsr_newest/docs/benchmarks/style-allocation-cleanup-timing-2026-09-14.json` | 200 |
+| `thirdparty/hcsr_newest/docs/benchmarks/style-instances-2026-10-29.md` | 142 |
+| `thirdparty/hcsr_newest/docs/benchmarks/style-storage-2026-09-13.json` | 1,225 |
+| `thirdparty/hcsr_newest/docs/benchmarks/style-storage-types-2026-09-13.csv` | 772 |
+| `thirdparty/hcsr_newest/docs/benchmarks/typed-css-pipeline-2026-09-13.json` | 644 |
+| `thirdparty/hcsr_newest/docs/benchmarks/typed-css-values-2026-09-13.json` | 326 |
+| `thirdparty/hcsr_newest/docs/diagnostics/PartialUpdateAudit.cs` | 45 |
+| `thirdparty/hcsr_newest/docs/godot-platforms.md` | 54 |
+| `thirdparty/hcsr_newest/docs/per-view-memory-2026-10-16.md` | 129 |
+| `thirdparty/hcsr_newest/native/codecs/CMakeLists.txt` | 126 |
+| `thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp` | 1,188 |
+| `thirdparty/hcsr_newest/native/codecs/hcsr_image_codec.c` | 186 |
+| `thirdparty/hcsr_newest/native/codecs/hcsr_svg_codec.cpp` | 296 |
+| `thirdparty/hcsr_newest/native/codecs/tests/font_engine_tests.c` | 442 |
+| `thirdparty/hcsr_newest/native/codecs/tests/image_codec_tests.c` | 272 |
+| `thirdparty/hcsr_newest/native/hcsr_linux_exports.map` | 5 |
+| `thirdparty/hcsr_newest/native/include/hcsr.h` | 5 |
+| `thirdparty/hcsr_newest/native/include/hcsr_document_input_shader.h` | 45 |
+| `thirdparty/hcsr_newest/native/include/hcsr_font_engine.h` | 207 |
+| `thirdparty/hcsr_newest/native/include/hcsr_gpu_coverage.h` | 111 |
+| `thirdparty/hcsr_newest/native/include/hcsr_group_effects_shader.inc` | 70 |
+| `thirdparty/hcsr_newest/native/include/hcsr_image_codec.h` | 116 |
+| `thirdparty/hcsr_newest/native/include/hcsr_prepared_drawing.h` | 39 |
+| `thirdparty/hcsr_newest/native/include/hcsr_render.h` | 156 |
+| `thirdparty/hcsr_newest/native/include/hcsr_render_d3d12.h` | 92 |
+| `thirdparty/hcsr_newest/native/include/hcsr_render_metal.h` | 125 |
+| `thirdparty/hcsr_newest/native/include/hcsr_render_vulkan.h` | 115 |
+| `thirdparty/hcsr_newest/native/include/hcsr_scene.h` | 1,021 |
+| `thirdparty/hcsr_newest/native/include/hcsr_scene_coverage.inc` | 63 |
+| `thirdparty/hcsr_newest/native/include/hcsr_scene_region.inc` | 12 |
+| `thirdparty/hcsr_newest/native/include/hcsr_scene_region_pixels.inc` | 8 |
+| `thirdparty/hcsr_newest/native/include/hcsr_scene_region_vertex.inc` | 6 |
+| `thirdparty/hcsr_newest/native/include/hcsr_scene_snapshot.inc` | 6 |
+| `thirdparty/hcsr_newest/native/include/hcsr_scene_vertex.inc` | 51 |
+| `thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h` | 3,863 |
+| `thirdparty/hcsr_newest/native/renderers/CMakeLists.txt` | 242 |
+| `thirdparty/hcsr_newest/native/renderers/common/hcsr_atlas_updates.hpp` | 75 |
+| `thirdparty/hcsr_newest/native/renderers/common/hcsr_render_common.cpp` | 142 |
+| `thirdparty/hcsr_newest/native/renderers/common/hcsr_render_common.hpp` | 86 |
+| `thirdparty/hcsr_newest/native/renderers/common/hcsr_scene_frame.hpp` | 405 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/backdrop_region.glsl` | 36 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/d3d12.prefix` | 58 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/document_region.comp` | 52 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/metal.prefix` | 32 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/metal.suffix` | 9 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/native_scene.glsl` | 17 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_clear.frag` | 2 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_coverage.frag` | 42 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_data.glsl` | 8 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_document.frag` | 22 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_hierarchy.frag` | 27 |
+| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_region.glsl` | 15 |
+| `thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp` | 961 |
+| `thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm` | 549 |
+| `thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal_stub.cpp` | 47 |
+| `thirdparty/hcsr_newest/native/renderers/tests/atlas_updates_test.cpp` | 49 |
+| `thirdparty/hcsr_newest/native/renderers/tests/backdrop_fixture.h` | 53 |
+| `thirdparty/hcsr_newest/native/renderers/tests/coverage_contract_test.cpp` | 167 |
+| `thirdparty/hcsr_newest/native/renderers/tests/d3d12_engine_smoke.cpp` | 425 |
+| `thirdparty/hcsr_newest/native/renderers/tests/gpu_fixture.h` | 43 |
+| `thirdparty/hcsr_newest/native/renderers/tests/group_fixture.h` | 174 |
+| `thirdparty/hcsr_newest/native/renderers/tests/hierarchy_contract_test.cpp` | 130 |
+| `thirdparty/hcsr_newest/native/renderers/tests/hierarchy_fixture.h` | 44 |
+| `thirdparty/hcsr_newest/native/renderers/tests/metal_engine_smoke.mm` | 410 |
+| `thirdparty/hcsr_newest/native/renderers/tests/prepared_drawing_test.cpp` | 470 |
+| `thirdparty/hcsr_newest/native/renderers/tests/submission_headers_test.cpp` | 64 |
+| `thirdparty/hcsr_newest/native/renderers/tests/vulkan_engine_smoke.cpp` | 416 |
+| `thirdparty/hcsr_newest/native/renderers/tests/vulkan_failure_test.cpp` | 78 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp` | 1,494 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/artifacts.sha256` | 26 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/coverage.comp` | 98 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/coverage_comp.inc` | 391 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag` | 426 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.vert` | 123 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_frag.inc` | 2,526 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_texture.frag` | 427 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_texture_frag.inc` | 2,515 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_vert.inc` | 527 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/hierarchy.comp` | 53 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/hierarchy_comp.inc` | 341 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region.comp` | 31 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_clear.comp` | 20 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_clear_comp.inc` | 70 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_comp.inc` | 172 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_copy.comp` | 21 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_copy_comp.inc` | 76 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad.frag` | 3 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad.vert` | 13 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad_frag.inc` | 13 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad_vert.inc` | 96 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve.frag` | 4 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve.vert` | 2 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve_frag.inc` | 24 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve_vert.inc` | 38 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/snapshot.comp` | 31 |
+| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/snapshot_comp.inc` | 109 |
+| `thirdparty/hcsr_newest/native/scene/CMakeLists.txt` | 37 |
+| `thirdparty/hcsr_newest/native/scene/PRELOADING.md` | 75 |
+| `thirdparty/hcsr_newest/native/scene/tests/atlas_abi_smoke.c` | 45 |
+| `thirdparty/hcsr_newest/native/scene/tests/hierarchy_abi_smoke.c` | 158 |
+| `thirdparty/hcsr_newest/native/scene/tests/scene_abi_smoke.c` | 1,701 |
+| `thirdparty/hcsr_newest/native/scene/tests/submission_abi_smoke.c` | 88 |
+| `thirdparty/hcsr_newest/native/scene/tests/unix_bundle_smoke.c` | 30 |
+| `thirdparty/hcsr_newest/src/Hcsr.Render.D3D12/Hcsr.Render.D3D12.csproj` | 24 |
+| `thirdparty/hcsr_newest/src/Hcsr.Render.Metal/Hcsr.Render.Metal.csproj` | 29 |
+| `thirdparty/hcsr_newest/src/Hcsr.Render.Vulkan/Hcsr.Render.Vulkan.csproj` | 30 |
+| `thirdparty/hcsr_newest/src/Hcsr.Scene.Native/AppearanceRecord.cs` | 91 |
+| `thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.HeapCapture.cs` | 206 |
+| `thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.Memory.cs` | 142 |
+| `thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Hcsr.Scene.Native.csproj` | 17 |
+| `thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostStyleSheetResolver.cs` | 62 |
+| `thirdparty/hcsr_newest/src/Hcsr.Scene.Native/QueuedRadioGroups.cs` | 122 |
+| `thirdparty/hcsr_newest/src/Hcsr.Scene.Native/SubmissionInputs.cs` | 88 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/AppearancePublicationTests.cs` | 553 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/AtlasAssetLifetimeTests.cs` | 92 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/BackdropOrderTests.cs` | 80 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/BackdropPlacementTests.cs` | 108 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/BackgroundBlendPaintTests.cs` | 104 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/BackgroundImagePaintTests.cs` | 107 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/BackgroundPaintTests.cs` | 146 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/BlendPaintTests.cs` | 24 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/BoxSurfaceTests.cs` | 185 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/BoxTileSurfaceTests.cs` | 45 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/CascadeCompletionTests.cs` | 154 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ColorInterpolationCompletionTests.cs` | 106 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/CompactComponentTests.cs` | 55 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/CompositingUpdateProfile.cs` | 123 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/CompositingUpdateTests.cs` | 133 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ContainerQueryParityTests.cs` | 68 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ContainmentEnvironmentCompletionTests.cs` | 147 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ControlPartSurfaceTests.cs` | 46 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/CurrentColorTests.cs` | 73 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/DenseHistoryTransitionBenchmark.cs` | 163 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/DirectPaintTests.cs` | 264 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/DocumentMemoryGraph.cs` | 223 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/DocumentMemoryGraphTests.cs` | 35 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/DormantDocumentExperiment.cs` | 92 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/FontLayoutParityTests.cs` | 123 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/FontStyleParityTests.cs` | 117 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ForegroundColorPaintTests.cs` | 61 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/GeneratedFragmentationCompletionTests.cs` | 207 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/GlyphPacketRegressionTests.cs` | 42 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/GlyphQualityTests.cs` | 101 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/GridAlignmentCompletionTests.cs` | 175 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/GroupEffectMutationTests.cs` | 78 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/GroupOpacityTests.cs` | 38 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ImagePlacementCompletionTests.cs` | 95 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InlinePlacementCompletionTests.cs` | 124 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InlineStyleDependencyTests.cs` | 162 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InputTopologyTests.cs` | 157 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveAuthorFontSources.cs` | 106 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveGpuSceneTests.cs` | 395 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageAtlasTests.cs` | 80 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveImageResources.cs` | 152 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractivePaintAtlas.cs` | 413 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderDemoCatalog.cs` | 118 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderForm.cs` | 188 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderView.cs` | 542 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveSystemFontCatalog.cs` | 322 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveTextAtlasTests.cs` | 112 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/InvalidationAuditTests.cs` | 168 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/LayoutFeatureTests.cs` | 283 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/LocalizedUpdateProfile.cs` | 65 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/LocalizedUpdateTests.cs` | 360 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/LongTextWorkExperiment.cs` | 98 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/MaskPaintTests.cs` | 96 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/MemoryCensusTests.cs` | 73 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/MemoryStorageExperiment.cs` | 78 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/MeshClippingTests.cs` | 85 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeBackdropTests.cs` | 47 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeControlSurfaceTests.cs` | 71 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeCursorBenchmark.cs` | 83 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeGpuPresenters.cs` | 613 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeInteractiveProgram.cs` | 2,292 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeMarshallingTests.cs` | 37 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneImageMetadataLoader.cs` | 89 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/NativeSceneTextShaper.cs` | 509 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/PageAndControlTests.cs` | 207 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/PaintCatalogCapture.cs` | 39 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/PaintDecorationTests.cs` | 88 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/PartialUpdateRegressionTests.cs` | 85 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/PlacementStyleTests.cs` | 54 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/PopupPlacementTests.cs` | 96 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/PublicationOwnershipTests.cs` | 63 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/RecentMutationReviewTests.cs` | 78 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ReferenceGroupFilters.cs` | 111 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/Renderer.Interactive.csproj` | 32 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/SceneAreaRenderer.cs` | 15 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/SceneConstructionTests.cs` | 107 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/SceneHierarchyTests.cs` | 175 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/SceneReplacementBenchmark.cs` | 709 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ScrollBehaviorCompletionTests.cs` | 110 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/SelectPopupPaintTests.cs` | 134 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/ShadowAtlasParityTests.cs` | 29 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/SharedAtlasPackingTests.cs` | 25 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/SiblingScrollTests.cs` | 63 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/StyleInstanceTests.cs` | 67 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/TextDecorationSurfaceTests.cs` | 44 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/TypographyFeatureTests.cs` | 141 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/VerticalTextTests.cs` | 185 |
+| `thirdparty/hcsr_newest/src/Renderer.Interactive/WindowsFontFallback.cs` | 116 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/AssemblyInfo.cs` | 4 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/BrowserStateComponents.cs` | 871 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Compatibility/IsExternalInit.cs` | 3 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssAnimationOverrides.cs` | 59 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssContainerCondition.cs` | 119 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssCustomPropertyResolver.cs` | 130 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssDeclarationSyntax.cs` | 61 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs` | 454 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssMediaQuery.cs` | 165 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssPropertyIds.g.cs` | 635 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssPropertyMap.cs` | 231 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssPropertyNames.txt` | 311 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssValueList.cs` | 47 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssValueMath.cs` | 85 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssValueNames.cs` | 289 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssValueSyntax.cs` | 379 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/CssValues.cs` | 206 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs` | 456 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/HtmlOmittedTags.cs` | 128 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs` | 276 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/LGPL-2.1.txt` | 501 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/LPPL-1.3c.txt` | 416 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/SOURCES.txt` | 5 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/de-license.txt` | 42 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/en-GB-license.txt` | 198 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/en-US-license.txt` | 59 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Hyphenation/fr-license.txt` | 87 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/LayoutComponents.cs` | 667 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/PresentationComponents.cs` | 209 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/Renderer.Scene.csproj` | 6 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneAllocationProfiling.cs` | 181 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationSystem.cs` | 733 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneAnimationValues.cs` | 152 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneAttributeStyles.cs` | 130 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackdropEffect.cs` | 95 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneCascadeLayers.cs` | 132 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorContextSystem.cs` | 93 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorInterpolation.cs` | 221 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneColumnRulePaint.cs` | 57 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneCompiledSelector.cs` | 124 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneConditionalStateSystem.cs` | 12 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneContainment.cs` | 100 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneContentVisibilitySystem.cs` | 94 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs` | 446 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounters.cs` | 144 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssColor.cs` | 213 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneCssRuleSyntax.cs` | 61 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneDeclarationValidation.cs` | 315 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs` | 5,883 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneEnvironmentInputs.cs` | 80 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneEventSystem.cs` | 345 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFieldsetGeometry.cs` | 57 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFilterColor.cs` | 33 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFontFeatures.cs` | 25 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFontStyle.cs` | 42 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFontVariations.cs` | 22 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFormattingAxes.cs` | 24 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFragmentPaintGeometry.cs` | 39 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneFunctionalColors.cs` | 19 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeneratedContentGrammar.cs` | 57 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeometrySnapshot.cs` | 153 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneGridLines.cs` | 53 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneGridSyntax.cs` | 96 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneGridTrackExpansion.cs` | 56 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs` | 340 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlFragment.cs` | 35 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlSelectorState.cs` | 93 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneHyphenation.cs` | 110 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageOrientation.cs` | 24 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneImagePlacement.cs` | 24 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneImagePosition.cs` | 76 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageReferences.cs` | 12 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSelection.cs` | 59 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs` | 953 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutReplay.cs` | 147 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs` | 7,231 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneLengthResolver.cs` | 123 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMemoryCensus.cs` | 160 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMemoryDiagnostics.cs` | 20 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMeshClipping.cs` | 154 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs` | 650 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMotionPath.cs` | 223 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/ScenePacketProfiling.cs` | 70 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/ScenePagePreload.cs` | 43 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs` | 436 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/ScenePredefinedCounterStyles.cs` | 96 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneProgressTimeline.cs` | 111 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneProjectedGeometry.cs` | 177 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneRangePaint.cs` | 84 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterDensity.cs` | 41 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneResourceLifecycle.cs` | 23 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollAnchoring.cs` | 71 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollMetrics.cs` | 63 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollSnapSystem.cs` | 72 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollbarSystem.cs` | 192 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs` | 191 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorIdentifiers.cs` | 153 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorSyntax.cs` | 180 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectorValidation.cs` | 145 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneShapeAlphaContour.cs` | 57 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleInstances.cs` | 82 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleMemoryInspection.cs` | 76 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleProfileComponent.cs` | 36 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleResolver.InlinePreparation.cs` | 30 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleSheetPreparation.cs` | 223 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneStyleShorthands.cs` | 460 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneSubmissionPlan.cs` | 82 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneSurfaceVertices.cs` | 45 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneTableCellContent.cs` | 40 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs` | 310 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEmphasis.cs` | 32 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextPaintEffects.cs` | 34 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextSemanticsSystem.cs` | 266 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneTransitionProfileComponent.cs` | 85 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneUnicodeText.cs` | 93 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneVerticalOrientation.g.cs` | 114 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs` | 908 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneWhitespaceSystem.cs` | 109 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/StyleSchema.cs` | 160 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/TrackedPaintBufferList.cs` | 66 |
+| `thirdparty/hcsr_newest/src/Renderer.Scene/UserAgentStyleProfile.cs` | 112 |
+| `thirdparty/hcsr_newest/tools/BufferAllocationAudit/BufferAllocationAudit.csproj` | 7 |
+| `thirdparty/hcsr_newest/tools/BufferAllocationAudit/Program.cs` | 49 |
+| `thirdparty/hcsr_newest/tools/CURSOR_BENCHMARKS.md` | 94 |
+| `thirdparty/hcsr_newest/tools/NativeAotMemoryCapture/Analyzer.cs` | 393 |
+| `thirdparty/hcsr_newest/tools/NativeAotMemoryCapture/HeapSnapshot.cs` | 128 |
+| `thirdparty/hcsr_newest/tools/NativeAotMemoryCapture/NativeAotMemoryCapture.csproj` | 13 |
+| `thirdparty/hcsr_newest/tools/NativeAotMemoryCapture/Program.cs` | 156 |
+| `thirdparty/hcsr_newest/tools/NativeAotMemoryCapture/SelfTest.cs` | 105 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/AccuracyGapAudit.cs` | 119 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/ArchitectureInvariants.cs` | 96 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/BoxAppearanceAudit.cs` | 147 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/BrowserDefaultsAudit.cs` | 85 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/CardAnimationAudit.cs` | 84 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/ContainerQueryAudit.cs` | 36 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/DefiniteSizeAudit.cs` | 64 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/DocumentDefaultsAudit.cs` | 73 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/EditableMetricsAudit.cs` | 85 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/FlexCrossSizeAudit.cs` | 32 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/GpuGeometryAudit.cs` | 158 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/HitProjectionAudit.cs` | 71 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/LongTextAudit.cs` | 57 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/LongTextAudit.csproj` | 4 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/MigrationReviewAudit.cs` | 140 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/MotionPathAudit.cs` | 101 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/PaintAccuracyAudit.cs` | 87 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/PaintOrderAudit.cs` | 60 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/PopupMutationAudit.cs` | 137 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/Program.cs` | 247 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/PropertyNamesAudit.cs` | 85 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/QuotesAudit.cs` | 43 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/README.md` | 93 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/RasterOwnerAudit.cs` | 117 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/SceneStorageReuseAudit.cs` | 104 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/ScrollbarAudit.cs` | 94 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/SelectMetricsAudit.cs` | 55 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/ShadowPackingAudit.cs` | 61 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/ShadowPackingAudit.csproj` | 13 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/StorageAudit.cs` | 148 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/StyleAllocationAudit.cs` | 150 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/StyleRecalculationAudit.csproj` | 9 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/SubmissionLifetimeAudit.cs` | 119 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/SubmissionPlanAudit.cs` | 74 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/SurfaceInstanceAudit.cs` | 105 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/TypedValuesAudit.cs` | 194 |
+| `thirdparty/hcsr_newest/tools/StyleRecalculationAudit/deepdesktop-rule-audit.gd` | 118 |
+| `thirdparty/hcsr_newest/tools/analyze-mask-raster-basis.py` | 87 |
+| `thirdparty/hcsr_newest/tools/animation-chromium-harness.html` | 71 |
+| `thirdparty/hcsr_newest/tools/backdrop-surface-cases.json` | 82 |
+| `thirdparty/hcsr_newest/tools/benchmark-deepdesktop-continuous-motion.gd` | 59 |
+| `thirdparty/hcsr_newest/tools/benchmark-deepdesktop-cursor.gd` | 70 |
+| `thirdparty/hcsr_newest/tools/benchmark-deepdesktop-dropdowns.gd` | 84 |
+| `thirdparty/hcsr_newest/tools/benchmark-deepdesktop-settled.gd` | 94 |
+| `thirdparty/hcsr_newest/tools/benchmark-example-baseline.gd` | 84 |
+| `thirdparty/hcsr_newest/tools/benchmark-godot-backdrop.gd` | 55 |
+| `thirdparty/hcsr_newest/tools/benchmark-gpu-scroll.gd` | 86 |
+| `thirdparty/hcsr_newest/tools/build-hcsr-bundle-android.ps1` | 81 |
+| `thirdparty/hcsr_newest/tools/build-hcsr-bundle-unix.sh` | 294 |
+| `thirdparty/hcsr_newest/tools/build-hcsr-bundle.ps1` | 123 |
+| `thirdparty/hcsr_newest/tools/build-hcsr-renderers.ps1` | 47 |
+| `thirdparty/hcsr_newest/tools/build-hcsr-scene.ps1` | 23 |
+| `thirdparty/hcsr_newest/tools/build-interactive-shaders.py` | 25 |
+| `thirdparty/hcsr_newest/tools/build-native-codecs.ps1` | 22 |
+| `thirdparty/hcsr_newest/tools/capture-godot-paint-catalog.gd` | 107 |
+| `thirdparty/hcsr_newest/tools/chromium-scene-reference.mjs` | 590 |
+| `thirdparty/hcsr_newest/tools/compare-chromium-scene.ps1` | 134 |
+| `thirdparty/hcsr_newest/tools/compare-cursor-states.py` | 36 |
+| `thirdparty/hcsr_newest/tools/compare-native-cursor-benchmark.py` | 90 |
+| `thirdparty/hcsr_newest/tools/compare-paint-catalog.py` | 39 |
+| `thirdparty/hcsr_newest/tools/cursor-benchmark-pass.gd` | 87 |
+| `thirdparty/hcsr_newest/tools/generate-css-property-ids.py` | 31 |
+| `thirdparty/hcsr_newest/tools/generate-paint-shaders.py` | 470 |
+| `thirdparty/hcsr_newest/tools/generate-vertical-orientation.py` | 41 |
+| `thirdparty/hcsr_newest/tools/gpu-region-validation.gd` | 162 |
+| `thirdparty/hcsr_newest/tools/hcsr-atlas-sharing-experiment.py` | 110 |
+| `thirdparty/hcsr_newest/tools/hcsr-gc-configuration.py` | 49 |
+| `thirdparty/hcsr_newest/tools/hcsr-source-identity.py` | 27 |
+| `thirdparty/hcsr_newest/tools/instrument-string-allocation-sites.py` | 109 |
+| `thirdparty/hcsr_newest/tools/prepare-mask-density-references.py` | 40 |
+| `thirdparty/hcsr_newest/tools/run-example-baseline.py` | 131 |
+| `thirdparty/hcsr_newest/tools/summarize-allocation-types.py` | 125 |
+| `thirdparty/hcsr_newest/tools/summarize-buffer-allocations.py` | 140 |
+| `thirdparty/hcsr_newest/tools/summarize-cursor-benchmarks.py` | 82 |
+| `thirdparty/hcsr_newest/tools/summarize-example-baseline.py` | 129 |
+| `thirdparty/hcsr_newest/tools/summarize-packet-profile.py` | 67 |
+| `thirdparty/hcsr_newest/tools/summarize-property-id-benchmark.py` | 37 |
+| `thirdparty/hcsr_newest/tools/test-source-identity.py` | 28 |
+| `thirdparty/hcsr_newest/tools/test-summarize-buffer-allocations.py` | 58 |
+| `thirdparty/hcsr_newest/tools/text-editing-chromium-harness.html` | 21 |
+| `thirdparty/hcsr_newest/tools/validate-godot-paint-shaders.py` | 39 |
+| `thirdparty/hcsr_newest/tools/verify-backdrop-surfaces.gd` | 46 |
+| `thirdparty/hcsr_newest/tools/verify-godot-backdrop-order.gd` | 37 |
+| `thirdparty/hcsr_newest/tools/verify-godot-backdrop-overlap.gd` | 34 |
+| `thirdparty/hcsr_newest/tools/verify-godot-backdrop-placement.gd` | 86 |
+| `thirdparty/hcsr_newest/tools/verify-godot-canvas-input.gd` | 93 |
+| `thirdparty/hcsr_newest/tools/verify-godot-clip-placement.gd` | 69 |
+| `thirdparty/hcsr_newest/tools/verify-godot-compositing-opacity.gd` | 71 |
+| `thirdparty/hcsr_newest/tools/verify-godot-control-part-surfaces.gd` | 67 |
+| `thirdparty/hcsr_newest/tools/verify-godot-document-backdrop.gd` | 110 |
+| `thirdparty/hcsr_newest/tools/verify-godot-font-style.gd` | 66 |
+| `thirdparty/hcsr_newest/tools/verify-godot-gpu-compositing.gd` | 75 |
+| `thirdparty/hcsr_newest/tools/verify-godot-gpu-hierarchy.gd` | 226 |
+| `thirdparty/hcsr_newest/tools/verify-godot-gpu-visibility.gd` | 33 |
+| `thirdparty/hcsr_newest/tools/verify-godot-inline-style-dependency.gd` | 69 |
+| `thirdparty/hcsr_newest/tools/verify-godot-mask-edges.gd` | 74 |
+| `thirdparty/hcsr_newest/tools/verify-godot-native-control-surfaces.gd` | 60 |
+| `thirdparty/hcsr_newest/tools/verify-godot-ordered-backdrop-render.gd` | 57 |
+| `thirdparty/hcsr_newest/tools/verify-godot-popup-placement.gd` | 66 |
+| `thirdparty/hcsr_newest/tools/verify-godot-raster-density.gd` | 89 |
+| `thirdparty/hcsr_newest/tools/verify-godot-region-resize.gd` | 56 |
+| `thirdparty/hcsr_newest/tools/verify-godot-scroll-surfaces.gd` | 61 |
+| `thirdparty/hcsr_newest/tools/verify-godot-surface-minification.gd` | 49 |
+| `thirdparty/hcsr_newest/tools/verify-godot-surface-seams.gd` | 52 |
+| `thirdparty/hcsr_newest/tools/verify-godot-surface-tiles.gd` | 56 |
+| `thirdparty/hcsr_newest/tools/verify-godot-transformed-blur.gd` | 63 |
+| `thirdparty/hcsr_newest/tools/verify-gpu-coverage.gd` | 110 |

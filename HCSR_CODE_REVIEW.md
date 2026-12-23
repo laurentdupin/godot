@@ -1,0 +1,10880 @@
+# HCSR rendering and performance review
+
+[Coverage and handoff](HCSR_REVIEW_PROGRESS.md) · [Finding index](#finding-index)
+
+The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
+
+The 149 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+
+The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
+
+| Part | Subject | New IDs |
+|---:|---|---|
+| [1](#part-1) | Raster resources and atlas management | 001–015 |
+| [2](#part-2) | Scene rendering, compositing and backdrops | 016–029 |
+| [3](#part-3) | Frame publication and multiple outputs | 030–043 |
+| [4](#part-4) | HTMLView lifecycle, input and scheduling | 044–058 |
+| [5](#part-5) | Invalidation, mutations and publication | 059–071 |
+| [6](#part-6) | GPU hierarchy and transforms | 072–080 |
+| [7](#part-7) | Paint packets and text emission | 081–094 |
+| [8](#part-8) | Native exports and packet ownership | 095–105 |
+| [9](#part-9) | Raster resources and box painting | 106–119 |
+| [10](#part-10) | Gradients, masks, borders and decorations | 120–134 |
+| [11](#part-11) | Text shaping and typography | 135–149 |
+
+## Finding index
+
+| ID | Original severity or priority | Finding |
+|---|---|---|
+| [HCSR-001](#hcsr-001) | High | Duplicate glyph upgrades can leak shared atlas allocations |
+| [HCSR-002](#hcsr-002) | High | Image metadata survives indefinitely and can become stale |
+| [HCSR-003](#hcsr-003) | High for rendering accuracy | Image reduction produces incorrect weighting for odd dimensions |
+| [HCSR-004](#hcsr-004) | Medium-high | OpenGL can recreate the entire atlas when one page changes size |
+| [HCSR-005](#hcsr-005) | Medium-high | Every dirty atlas rectangle can create a temporary GPU texture |
+| [HCSR-006](#hcsr-006) | Medium-high | Excessive pixel conversions and intermediate allocations |
+| [HCSR-007](#hcsr-007) | Medium | Resolving an image's dimensions requires decoding its pixels |
+| [HCSR-008](#hcsr-008) | Medium | Fallback glyphs can bypass the quality threshold |
+| [HCSR-009](#hcsr-009) | Medium | Glyph upgrade scheduling can starve older requests |
+| [HCSR-010](#hcsr-010) | Medium | Resource retirement repeatedly scans complete collections |
+| [HCSR-011](#hcsr-011) | Medium | Atlas allocation and deallocation can become expensive under fragmentation |
+| [HCSR-012](#hcsr-012) | Medium | The image metadata mutex protects expensive work |
+| [HCSR-013](#hcsr-013) | Low-medium | Repeated XML parsing for SVG filter detection |
+| [HCSR-014](#hcsr-014) | Low-medium, diagnostics only | Atlas dumping can significantly distort benchmark results |
+| [HCSR-015](#hcsr-015) | Low-medium for implementation, high importance for acceptance testing | Existing atlas tests can miss first-frame regressions |
+| [HCSR-016](#hcsr-016) | High | An image can remain missing permanently after atlas exhaustion |
+| [HCSR-017](#hcsr-017) | High | Failed geometry preparation can be accepted as valid on retry |
+| [HCSR-018](#hcsr-018) | High | Fragmented CSS masks lose their fragment boundaries |
+| [HCSR-019](#hcsr-019) | High | A moving ancestor clip can leave a stale backdrop mask |
+| [HCSR-020](#hcsr-020) | High | The disjoint compositing optimization has quadratic complexity |
+| [HCSR-021](#hcsr-021) | High | OpenGL performs excessive texture upload calls |
+| [HCSR-022](#hcsr-022) | High for dynamic documents | GPU buffers grow by exactly the requested amount |
+| [HCSR-023](#hcsr-023) | Medium to high | OpenGL allocates unused full-screen backdrop targets |
+| [HCSR-024](#hcsr-024) | High for software rendering | CPU compositing processes the entire output for small effects |
+| [HCSR-025](#hcsr-025) | Medium | CPU rendering can repeatedly materialize complete atlas pages |
+| [HCSR-026](#hcsr-026) | Medium | OpenGL repeatedly looks up shader uniform locations |
+| [HCSR-027](#hcsr-027) | Medium | Backdrop mask resources can survive after all effects disappear |
+| [HCSR-028](#hcsr-028) | Medium | The backdrop cache test cannot establish whether a redraw occurred |
+| [HCSR-029](#hcsr-029) | Medium | Backdrop fusion tests can succeed without checking visual equivalence |
+| [HCSR-030](#hcsr-030) | High | A frame can be published before the main canvas is rendered |
+| [HCSR-031](#hcsr-031) | High | Introducing the first backdrop effect can miss the current canvas preparation |
+| [HCSR-032](#hcsr-032) | High | A failed secondary output can expose inconsistent generations and pixels |
+| [HCSR-033](#hcsr-033) | High | Resizing can destroy the last valid texture before its replacement exists |
+| [HCSR-034](#hcsr-034) | High for output APIs and testing | The GPU texture readback path discards mipmaps |
+| [HCSR-035](#hcsr-035) | Medium | Frame metadata can retain an obsolete device scale |
+| [HCSR-036](#hcsr-036) | High for CSS accuracy | HTML stylesheet discovery can activate commented-out or inappropriate stylesheets |
+| [HCSR-037](#hcsr-037) | High | OpenGL can accumulate obsolete compositing pools during backdrop resizing |
+| [HCSR-038](#hcsr-038) | High for secondary-output applications | A suspended main view can still force high-resolution rasterization |
+| [HCSR-039](#hcsr-039) | Medium to high | Secondary output rendering holds the scene mutex for the whole drawing operation |
+| [HCSR-040](#hcsr-040) | Medium for diagnostics, potentially high for applications using readback frequently | GPU texture readback allocates and copies an entire additional texture |
+| [HCSR-041](#hcsr-041) | Medium | Deep hierarchy evaluation repeats ancestor calculations |
+| [HCSR-042](#hcsr-042) | High for regression protection | The render recovery test can pass with stale geometry |
+| [HCSR-043](#hcsr-043) | Medium to high | Multi-output synchronization tests can conceal temporary presentation failures |
+| [HCSR-044](#hcsr-044) | High | Switching backends can discard accepted startup mutations |
+| [HCSR-045](#hcsr-045) | High | Clearing a live document can leave its previous pixels visible |
+| [HCSR-046](#hcsr-046) | High for idle applications | A missing or invalid document can keep the rendering scheduler awake indefinitely |
+| [HCSR-047](#hcsr-047) | High | The first GPU presentation can retain the placeholder canvas command |
+| [HCSR-048](#hcsr-048) | Medium to high | Secondary output coordinate conversion can disagree with the actual CSS viewport |
+| [HCSR-049](#hcsr-049) | Medium | Changing viewport mode can invalidate existing output aspect ratios |
+| [HCSR-050](#hcsr-050) | Medium to high for interactive forms | Public focus APIs are unimplemented in the current HCSR backend |
+| [HCSR-051](#hcsr-051) | Medium to high | Pointer interaction can survive document replacement |
+| [HCSR-052](#hcsr-052) | Medium | Reentrant hover callbacks can produce duplicate leave events or erase new interactions |
+| [HCSR-053](#hcsr-053) | Medium to high for applications with many views | Every HTMLView constructs a backdrop shader and auxiliary Control |
+| [HCSR-054](#hcsr-054) | Medium | A single presentation update can perform redundant backdrop and canvas refreshes |
+| [HCSR-055](#hcsr-055) | Medium | Document and viewport updates repeatedly synchronize the entire backend state |
+| [HCSR-056](#hcsr-056) | Medium to high for input-heavy applications | Mouse interaction performs avoidable hit testing, allocations and string formatting |
+| [HCSR-057](#hcsr-057) | Medium | The active renderer reports scheduler counters that it never updates |
+| [HCSR-058](#hcsr-058) | High for desktop applications | A late script mutation may fail to wake rendering during the current process frame |
+| [HCSR-059](#hcsr-059) | High | Interactive CSS selectors can fail when multiple adjacent sibling combinators are involved |
+| [HCSR-060](#hcsr-060) | High | Replacing a stylesheet can modify the wrong stylesheet |
+| [HCSR-061](#hcsr-061) | High | Updating an initially empty stylesheet can terminate rendering |
+| [HCSR-062](#hcsr-062) | Medium to high | Changing an option's displayed text can leave its submitted value stale |
+| [HCSR-063](#hcsr-063) | Medium to high | The style invalidation cache can reuse an incorrect classification for `offset-path` |
+| [HCSR-064](#hcsr-064) | Very high | Every nonempty DOM mutation batch triggers a document-wide image scan |
+| [HCSR-065](#hcsr-065) | Very high | Every style-changing transaction performs a document-wide details-element scan |
+| [HCSR-066](#hcsr-066) | Very high | Changing one CSS class takes a complete computed-style snapshot of the document |
+| [HCSR-067](#hcsr-067) | High | Class and attribute invalidation repeatedly search the entire document for already-known nodes |
+| [HCSR-068](#hcsr-068) | High | Interactive pseudo-element rules can scan the entire document twice per rule |
+| [HCSR-069](#hcsr-069) | High | Unrelated mutations in one transaction can contaminate each other's invalidation domains |
+| [HCSR-070](#hcsr-070) | Medium to high | Localized publication splices still traverse the complete drawing list |
+| [HCSR-071](#hcsr-071) | Medium | Publication pages can retain oversized backing arrays and become fragmented after repeated edits |
+| [HCSR-072](#hcsr-072) | High | Non-invertible transforms can apply placement twice |
+| [HCSR-073](#hcsr-073) | Medium-high | The managed reference and GPU multiply transforms in different orders |
+| [HCSR-074](#hcsr-074) | Medium | Raster density can underestimate the resolution needed by sheared elements |
+| [HCSR-075](#hcsr-075) | Medium | Raster reuse tolerance can hide significant changes on one axis |
+| [HCSR-076](#hcsr-076) | High | The hierarchy can be evaluated three times for one appearance update |
+| [HCSR-077](#hcsr-077) | High | Appearance changes invalidate the entire native hierarchy |
+| [HCSR-078](#hcsr-078) | High | Local appearance edits can have quadratic complexity |
+| [HCSR-079](#hcsr-079) | Medium-high | State lookup falls back to scanning every binding |
+| [HCSR-080](#hcsr-080) | Medium-high | Binding and clip recycling repeatedly search entire collections |
+| [HCSR-081](#hcsr-081) | High | Reusing an appearance can silently remove background blending |
+| [HCSR-082](#hcsr-082) | High | Empty clip paths can reveal the entire element |
+| [HCSR-083](#hcsr-083) | High | Perspective clip paths do not use perspective projection |
+| [HCSR-084](#hcsr-084) | High | Valid concave CSS polygons lose their clipping entirely |
+| [HCSR-085](#hcsr-085) | Medium-high | Password placeholders are masked as passwords |
+| [HCSR-086](#hcsr-086) | Medium-high | Editable text loses the actual raster font size |
+| [HCSR-087](#hcsr-087) | Medium-high | Text selection and resize handles use diagnostic grayscale materials |
+| [HCSR-088](#hcsr-088) | Medium-high | Blurred text shadows are discarded |
+| [HCSR-089](#hcsr-089) | High for text-heavy interfaces | Text strokes multiply glyph submission by seventeen |
+| [HCSR-090](#hcsr-090) | Medium | Aligned control labels calculate the wrong text width |
+| [HCSR-091](#hcsr-091) | Medium | Incremental root scrollbar painting loses the HTML style source |
+| [HCSR-092](#hcsr-092) | High | Moving appearance ranges after edits has quadratic complexity |
+| [HCSR-093](#hcsr-093) | Medium-high | Surface-count changes perform another quadratic placement search |
+| [HCSR-094](#hcsr-094) | Medium-high | Polygon winding and area calculations lose precision at large coordinates |
+| [HCSR-095](#hcsr-095) | High | Every mutation batch triggers a complete image discovery traversal |
+| [HCSR-096](#hcsr-096) | High | A small appearance change still reconstructs the complete native drawing buffers |
+| [HCSR-097](#hcsr-097) | Medium-high | Unchanged raster resources are repeatedly pinned and unpinned |
+| [HCSR-098](#hcsr-098) | Medium | The raster page image collector accidentally retains the previous page's working list |
+| [HCSR-099](#hcsr-099) | Medium-high | Resource liveness is reconstructed in full for every new appearance publication |
+| [HCSR-100](#hcsr-100) | High for ABI compatibility | Legacy input event arrays are read using the wrong stride |
+| [HCSR-101](#hcsr-101) | Medium | A rejected input batch can leave earlier events queued |
+| [HCSR-102](#hcsr-102) | Medium-high | Clipboard reads can consume mutation rejections before Godot receives them |
+| [HCSR-103](#hcsr-103) | Medium | Queued form-state queries can resolve against obsolete DOM identities |
+| [HCSR-104](#hcsr-104) | High for optimization decisions | The profiler can underreport layout time and misattribute it to styling |
+| [HCSR-105](#hcsr-105) | Low-medium | UTF-8 sizing queries allocate and encode complete strings unnecessarily |
+| [HCSR-106](#hcsr-106) | High | Attached backgrounds can reuse rasterized SVG pixels from the wrong resolution |
+| [HCSR-107](#hcsr-107) | High | Rounded overflow clipping ignores perspective projection |
+| [HCSR-108](#hcsr-108) | High | An attached background without an explicit image can throw during painting |
+| [HCSR-109](#hcsr-109) | Medium-high | Null raster results can remain cached indefinitely |
+| [HCSR-110](#hcsr-110) | Medium-high | Box shadows ignore output density and transform magnification |
+| [HCSR-111](#hcsr-111) | Medium-high | Large shadows lose resolution before nine-slice compression is applied |
+| [HCSR-112](#hcsr-112) | Medium | Background raster downscaling can alias fine image details |
+| [HCSR-113](#hcsr-113) | High | The same bitmap can be decoded and retained multiple times at different requested sizes |
+| [HCSR-114](#hcsr-114) | High | The active raster cache has no memory budget |
+| [HCSR-115](#hcsr-115) | High | Large local backgrounds eagerly rasterize their complete scrollable area |
+| [HCSR-116](#hcsr-116) | Medium-high | Intermediate source images are treated as permanently active box resources |
+| [HCSR-117](#hcsr-117) | High | A localized repaint still scans all raster resources and box bindings |
+| [HCSR-118](#hcsr-118) | Medium-high | Resource liveness rebuilds complete hash sets despite having cached page summaries |
+| [HCSR-119](#hcsr-119) | High for large tiled appearances | Large tiled boxes rebuild their entire vector geometry for every tile |
+| [HCSR-120](#hcsr-120) | High | Explicit radial gradient dimensions are accepted and ignored |
+| [HCSR-121](#hcsr-121) | High | Unitless zero produces an inverted linear gradient |
+| [HCSR-122](#hcsr-122) | High | Gradient positions and stops lose relative lengths and mathematical expressions |
+| [HCSR-123](#hcsr-123) | High | Multiple gradient layers share a single background origin and clipping rectangle |
+| [HCSR-124](#hcsr-124) | Medium-high | Independently evaluated gradient layers can use the first layer's axis positions |
+| [HCSR-125](#hcsr-125) | Medium | Radial gradient position keywords can be assigned to the wrong axis |
+| [HCSR-126](#hcsr-126) | Medium | Degenerate repeating gradients produce the last color instead of the average color |
+| [HCSR-127](#hcsr-127) | High | Oversized inset clips can reveal a rectangle that should be empty |
+| [HCSR-128](#hcsr-128) | High | Mask-border outsets bypass the intended raster size limit |
+| [HCSR-129](#hcsr-129) | Medium-high | Filtered clip paths can allocate excessive stack space |
+| [HCSR-130](#hcsr-130) | High | Border image widths can use unresolved CSS length magnitudes |
+| [HCSR-131](#hcsr-131) | High | Border images allocate an entire element-sized bitmap even when its center is empty |
+| [HCSR-132](#hcsr-132) | Medium-high | Text decoration propagation crosses boundaries where it should stop |
+| [HCSR-133](#hcsr-133) | High for large text documents | Text decoration generation has multiple quadratic operations |
+| [HCSR-134](#hcsr-134) | Medium | Text decorations ignore physical output density |
+| [HCSR-135](#hcsr-135) | High | A single shaping failure disables rendering for an entire text node |
+| [HCSR-136](#hcsr-136) | High | Incorrect bidirectional classification |
+| [HCSR-137](#hcsr-137) | High | Line breaking can split grapheme clusters |
+| [HCSR-138](#hcsr-138) | High | Non-breaking spaces become wrapping and trimming opportunities |
+| [HCSR-139](#hcsr-139) | High | Letter spacing is applied per glyph |
+| [HCSR-140](#hcsr-140) | High | Excessive negative letter spacing reverses its effect |
+| [HCSR-141](#hcsr-141) | Medium | Intrinsic text width disagrees with wrapping rules |
+| [HCSR-142](#hcsr-142) | Medium | Ellipsis can completely replace the first character |
+| [HCSR-143](#hcsr-143) | Medium | Ellipsis placement leaves unnecessary gaps |
+| [HCSR-144](#hcsr-144) | Medium | Password clicks can select the wrong character |
+| [HCSR-145](#hcsr-145) | High | Quadratic native shaping result conversion |
+| [HCSR-146](#hcsr-146) | High | Quadratic segment metrics calculation |
+| [HCSR-147](#hcsr-147) | High | Overflow publication repeatedly scans all glyphs and lines |
+| [HCSR-148](#hcsr-148) | Medium | Editable text hit testing generates unnecessary allocations |
+| [HCSR-149](#hcsr-149) | Medium | Text shaping cache has a complete eviction cliff |
+
+---
+
+<a id="part-1"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR exhaustive code review — Part 1
+## Raster resources, image decoding integration, glyph caching and atlas management
+
+**Verdict — The shared atlas architecture is good, but I found several correctness and resource-lifetime defects that I would fix before pursuing further performance optimizations.** The most concerning are a shared glyph allocation leak, stale image metadata, inaccurate image reduction and unnecessary GPU texture allocation.
+
+I will conduct this review sequentially, as requested, including the underlying HCSR repository, its native dependencies and the Godot integration. I will keep a cumulative coverage record so that no files or lines are deliberately skipped.
+
+I am reviewing the following fixed revisions so that changes made by Opus during the review do not invalidate the coverage accounting.
+
+| Repository | Revision |
+|---|---|
+| Godot | `605edc73599da4b38b08f1baa020bdfa84e04194` |
+| HCSR | `cb8b96f8b4c72fe166723214105b634e2cf18172` |
+
+The previous review concerned an earlier revision. Opus has subsequently committed several corrections, including the SVG decoded-image cleanup, pointer cancellation and form-control changes.
+
+This installment is a read-only source review. No files were modified, no builds were started, and no editor or application was launched.
+
+---
+
+# 1. Complete review inventory
+
+I enumerated the tracked files in both repositories and counted their text lines, including comments and blank lines.
+
+| Area | Text files | Lines |
+|---|---:|---:|
+| Godot HTML/CSS integration | 245 | 31,289 |
+| HCSR scene, layout and painting | 165 | 43,646 |
+| HCSR native scene interface | 12 | 3,106 |
+| HCSR interactive renderer | 88 | 14,854 |
+| HCSR managed rendering projects | 3 | 83 |
+| Native renderer implementations | 63 | 15,181 |
+| Native public interfaces | 30 | 7,330 |
+| Native codecs | 6 | 2,510 |
+| Native scene integration and tests | 7 | 2,134 |
+| Native third-party dependencies | 617 | 259,069 |
+| Examples and fixtures | 295 | 34,205 |
+| Documentation | 188 | 49,955 |
+| Tools | 115 | 10,651 |
+| Remaining project and configuration files | 8 | 706 |
+| **Total** | **1,842** | **474,719** |
+
+There are also 27 binary files, which require separate consideration because they do not have reviewable source lines.
+
+Of the total, **215,650 lines are outside the vendored third-party dependencies**.
+
+I will distinguish production code, testing code, generated code, documentation and third-party implementation findings throughout the review.
+
+---
+
+# 2. Coverage of this installment
+
+I read every line of the following files, including comments, error handling, diagnostic paths and test code.
+
+| File | Lines | Coverage |
+|---|---:|---|
+| [hcsr_newest_raster_resources.h](modules/html_css/backend/hcsr_newest_raster_resources.h) | 1–163 | Complete |
+| [hcsr_newest_raster_resources.cpp](modules/html_css/backend/hcsr_newest_raster_resources.cpp) | 1–575 | Complete |
+| [hcsr_newest_atlas_pool.cpp](modules/html_css/backend/hcsr_newest_atlas_pool.cpp) | 1–195 | Complete |
+| [hcsr_newest_atlas_debug.cpp](modules/html_css/backend/hcsr_newest_atlas_debug.cpp) | 1–199 | Complete |
+| [RasterAtlas.cs](thirdparty/hcsr_newest/src/Renderer.Scene/RasterAtlas.cs) | 1–207 | Complete |
+| [Exports.RasterAtlas.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.RasterAtlas.cs) | 1–93 | Complete |
+| [hcsr_atlas.h](thirdparty/hcsr_newest/native/include/hcsr_atlas.h) | 1–41 | Complete |
+| [hcsr_atlas_asset_lifetime_smoke.gd](modules/html_css/tests/hcsr_atlas_asset_lifetime_smoke.gd) | 1–79 | Complete |
+| [hcsr_newest_text_atlas_smoke.gd](modules/html_css/tests/hcsr_newest_text_atlas_smoke.gd) | 1–100 | Complete |
+| [hcsr_newest_image_atlas_smoke.gd](modules/html_css/tests/hcsr_newest_image_atlas_smoke.gd) | 1–143 | Complete |
+| **Total** | **1,795** | **10 files** |
+
+I additionally inspected relevant portions of the scene renderer, backend, asset provider and codec implementation to verify how these files are used. Those files will receive their own complete reviews and are excluded from the completed count here.
+
+---
+
+# 3. Findings summary
+
+I am assigning permanent identifiers to findings so that Opus can address them individually and future reviews can refer to them.
+
+| ID | Severity | Finding | Classification |
+|---|---|---|---|
+| HCSR-001 | 🔴 High | Duplicate queued glyph upgrades can leak shared atlas allocations | Resource lifetime |
+| HCSR-002 | 🔴 High | Image metadata survives indefinitely and can become stale | Rendering and memory |
+| HCSR-003 | 🔴 High | Odd-sized image reductions produce inaccurate pixel weighting | Rendering accuracy |
+| HCSR-004 | 🟠 Medium-high | OpenGL can recreate and repopulate the entire atlas during resizing | Performance |
+| HCSR-005 | 🟠 Medium-high | Per-region temporary GPU textures during uploads | Performance |
+| HCSR-006 | 🟠 Medium-high | Repeated pixel format conversions and allocations | Performance |
+| HCSR-007 | 🟠 Medium | Large images are fully decoded to obtain metadata | Performance and memory |
+| HCSR-008 | 🟠 Medium | Glyph fallback can bypass the intended quality threshold | Rendering accuracy |
+| HCSR-009 | 🟠 Medium | Glyph upgrade scheduling can starve older requests | Rendering consistency |
+| HCSR-010 | 🟠 Medium | Atlas cleanup repeatedly scans complete resource collections | Performance |
+| HCSR-011 | 🟠 Medium | Atlas allocator can become fragmented and expensive | Performance |
+| HCSR-012 | 🟠 Medium | Image metadata mutex includes expensive decoding and file operations | Frame latency |
+| HCSR-013 | 🟡 Low-medium | SVG filter detection requires repeated XML parsing | Performance |
+| HCSR-014 | 🟡 Low-medium | Diagnostic atlas dumping distorts performance measurements | Diagnostics |
+| HCSR-015 | 🟡 Low-medium | Existing atlas tests permit several frames before checking results | Testing |
+
+I distinguish verified implementation problems from possible runtime consequences below. I have not measured the performance impact of these findings.
+
+---
+
+# 4. Rendering and resource-lifetime defects
+
+<a id="hcsr-001"></a>
+
+## HCSR-001 — Duplicate glyph upgrades can leak shared atlas allocations
+
+**Severity — High**
+
+**Files**
+
+- [hcsr_newest_raster_resources.cpp, lines 398–470](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L398)
+- [hcsr_newest_raster_resources.cpp, lines 501–507](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L501)
+- [hcsr_newest_atlas_pool.cpp, lines 75–82](modules/html_css/backend/hcsr_newest_atlas_pool.cpp#L75)
+
+This is the most interesting defect I found in this installment.
+
+### How the system works
+
+When a glyph is requested at a new resolution, the renderer either:
+
+- Uses an existing exact glyph.
+- Uses an acceptable temporary glyph and queues the upgrade.
+- Immediately rasterizes a new glyph.
+
+This is ordinarily sensible.
+
+However, a previously queued glyph can be rasterized immediately by a later request before the queue is processed.
+
+The pending request remains in the queue.
+
+### Concrete reproduction sequence
+
+Consider the same font face and glyph rendered at four sizes, in this order.
+
+```html
+<span style="font-size:10px">A</span>
+<span style="font-size:13px">A</span>
+<span style="font-size:25px">A</span>
+<span style="font-size:14px">A</span>
+```
+
+Assume a cold atlas and an output scale of 1.
+
+I evaluated the actual level-selection and fallback conditions from `RasterAtlas.cs`.
+
+| Requested size | Selected raster level | Result |
+|---:|---:|---|
+| 10 px | 12 | Rasterize level 12 |
+| 13 px | 18 | Use level 12 temporarily and queue level 18 |
+| 25 px | 41 | Rasterize level 41 |
+| 14 px | 18 | Level 41 is unacceptable, rasterize level 18 immediately |
+
+At the end of preparation, level 18 is resident and is still queued.
+
+The queue cleanup retains the request because the level was requested during the frame.
+
+```cpp
+if (requested_glyphs.has(pending.key))
+    pending_glyphs.write[kept++] = pending;
+```
+
+The next preparation processes it again.
+
+```cpp
+rasterize_glyph(pending.glyph, pending.level);
+```
+
+Inside `rasterize_glyph()`:
+
+```cpp
+if (acquire_shared_glyph(key, entry)) {
+    glyph_entries.insert(key, entry);
+    last_glyphs.insert(face_glyph, entry);
+    return entry;
+}
+```
+
+The shared glyph acquisition increments the reference count.
+
+```cpp
+++slot.references;
+```
+
+The per-view map already has that glyph key. Inserting the same key replaces its value without releasing the previous reference.
+
+### Consequence
+
+The reference count can evolve as follows.
+
+```text
+Immediate rasterization      references = 1
+Queued acquisition           references = 2
+View releases glyph          references = 1
+```
+
+The allocation remains alive with no corresponding view owner.
+
+Repeated creation and removal of mixed-size text can gradually consume the shared atlas.
+
+This is particularly important for long-lived desktop applications.
+
+### Recommended correction
+
+Prevent duplicate acquisition at the point where a pending request is processed.
+
+Conceptually:
+
+```cpp
+if (glyph_entries.has(pending.key)) {
+    continue;
+}
+```
+
+Additionally, remove or invalidate a queued request whenever its exact glyph becomes resident through another path.
+
+I would establish the invariant that each view holds exactly one lease for each resident glyph key.
+
+### Required regression test
+
+1. Start with an empty atlas.
+2. Draw the four-size example.
+3. Allow pending upgrades to finish.
+4. Remove all text.
+5. Verify the shared glyph count and allocation count return to their initial values.
+6. Repeat with another HTMLView keeping the shared pool alive.
+
+**Confidence — High. The request sequence was checked against the implemented selection calculations. The full renderer reproduction is still pending.**
+
+---
+
+<a id="hcsr-002"></a>
+
+## HCSR-002 — Image metadata survives indefinitely and can become stale
+
+**Severity — High**
+
+**Files**
+
+- [hcsr_newest_raster_resources.h, lines 96–101](modules/html_css/backend/hcsr_newest_raster_resources.h#L96)
+- [hcsr_newest_raster_resources.cpp, lines 141–145](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L141)
+- [hcsr_newest_raster_resources.cpp, lines 228–243](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L228)
+- [hcsr_newest_raster_resources.cpp, lines 307–337](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L307)
+
+Opus corrected the previously identified issue where non-scaling SVGs retained unnecessary decoded pixels.
+
+That correction is present and looks appropriate.
+
+There remains a separate lifetime problem.
+
+The class has two CPU-side image maps.
+
+```cpp
+HashMap<String, Ref<Image>> decoded_sources;
+HashMap<String, SourceMetadata> source_metadata;
+```
+
+The decoded source map is now cleaned up.
+
+The metadata map has no equivalent retirement mechanism in the reviewed implementation.
+
+### Problem A — Memory growth through data URLs
+
+The metadata key contains the complete image source.
+
+For an embedded image:
+
+```html
+<img src="data:image/png;base64,...">
+```
+
+The entire Base64 representation becomes part of the key.
+
+Consider an application displaying dynamically generated previews by repeatedly replacing an embedded image.
+
+```gdscript
+view.set_element_attribute(
+    "preview",
+    "src",
+    generated_image_data_url
+)
+```
+
+Even after the previous image disappears from the atlas, its metadata key can remain alive for the lifetime of the resource owner.
+
+For 1,000 unique images containing 100 KiB of Base64 text each, the retained source text alone represents approximately 98 MiB before string storage representation, map overhead and other allocations.
+
+Godot's internal character representation can make the actual storage considerably larger.
+
+### Problem B — Failed resources can remain failed
+
+A failed load stores empty metadata.
+
+```cpp
+source_metadata.insert(
+    key,
+    SourceMetadata{
+        image.is_valid() ? image->get_size() : Size2i(),
+        ...
+    }
+);
+```
+
+Subsequent size resolution returns the cached value immediately.
+
+```cpp
+if (const SourceMetadata *cached = source_metadata.getptr(key))
+    return cached->size;
+```
+
+Consider:
+
+```html
+<img src="user://preview.png">
+```
+
+The image does not exist when the HTML is first prepared.
+
+Later, the application creates it and reloads the document using the same path.
+
+The previous empty metadata can prevent successful rediscovery within the same resource owner.
+
+### Problem C — Replacing a file under the same name
+
+The cache identity consists primarily of:
+
+```text
+HTML file + resource root + source
+```
+
+It does not include an explicit resource revision.
+
+An image originally measuring 64 × 64 can be replaced by a 512 × 256 image at the same path.
+
+The renderer can continue using its previous intrinsic dimensions or previous atlas pixels until a broader invalidation occurs.
+
+### Recommended correction
+
+Introduce a single authoritative image-resource lifetime policy.
+
+It should cover:
+
+- Intrinsic metadata.
+- Decoded pixels.
+- Atlas variants.
+- Orientation.
+- Non-scaling stroke information.
+- Failed resolutions.
+
+Use resource revisions for paths that may change. Embedded immutable data URLs can use a compact resource identity while their source remains owned by the document or resource registry.
+
+Retire metadata when it is no longer live, or maintain a clearly bounded warm metadata cache.
+
+### Required tests
+
+- Replace a missing file with a valid image.
+- Replace a file with another image of different dimensions.
+- Reload the same HTML document with modified assets.
+- Replace an embedded Base64 image thousands of times.
+- Verify metadata memory after removing all images.
+
+**Confidence — The unbounded metadata retention is verified. The exact stale-resource behavior depends on which higher-level recreation paths the application uses.**
+
+---
+
+<a id="hcsr-003"></a>
+
+## HCSR-003 — Image reduction produces incorrect weighting for odd dimensions
+
+**Severity — High for rendering accuracy**
+
+**File**
+
+[RasterAtlas.cs, lines 79–102](thirdparty/hcsr_newest/src/Renderer.Scene/RasterAtlas.cs#L79)
+
+The renderer uses a premultiplied reduction filter before packing images into the atlas.
+
+Using premultiplied values during filtering is a good choice. It prevents invisible RGB values in transparent pixels from contaminating the result.
+
+The issue is how the contribution of source pixels is weighted.
+
+```csharp
+int left = x * width / w;
+int right = (x + 1) * width / w;
+```
+
+This partitions the input image using integer boundaries.
+
+### Example
+
+Consider a 5 × 5 image whose first four columns are black and whose final column is white.
+
+```text
+⬛⬛⬛⬛⬜
+⬛⬛⬛⬛⬜
+⬛⬛⬛⬛⬜
+⬛⬛⬛⬛⬜
+⬛⬛⬛⬛⬜
+```
+
+Reducing from five columns to two creates these groups.
+
+```text
+[Black Black] [Black Black White]
+```
+
+The resulting values are approximately:
+
+```text
+0     85
+```
+
+Reducing those two pixels to a single pixel gives approximately:
+
+```text
+43
+```
+
+An area-weighted average of the original image gives:
+
+```text
+51
+```
+
+The intermediate pixels represent different amounts of source area, but the next reduction treats them as equal.
+
+The same problem affects transparency.
+
+A thin opaque edge can lose or gain coverage depending on its position within an odd-sized image.
+
+### Additional numerical issue
+
+The boundary expressions use 32-bit multiplication.
+
+```csharp
+x * width
+```
+
+Very wide, short images can overflow that multiplication despite satisfying the total pixel-count check. This deserves an explicit large-dimension test and a 64-bit intermediate calculation.
+
+### Recommended correction
+
+Use an area-weighted filter with fractional source boundaries, or another verified reduction method that preserves coverage across odd dimensions.
+
+Maintain premultiplied alpha during the reduction and convert to straight alpha at the existing boundary.
+
+### Regression tests
+
+Include:
+
+- 3 × 3.
+- 5 × 5.
+- 7 × 9.
+- 17 × 31.
+- 101 × 103.
+- Highly asymmetric dimensions.
+
+Test transparent borders, single-pixel vertical lines, checkerboards, gradients and colored transparent edges.
+
+Compare the reduced output with a high-quality reference implementation.
+
+**Confidence — The unequal weighting is mathematically verified. The visual magnitude in existing application assets is unmeasured.**
+
+---
+
+# 5. GPU performance problems
+
+<a id="hcsr-004"></a>
+
+## HCSR-004 — OpenGL can recreate the entire atlas when one page changes size
+
+**Severity — Medium-high**
+
+**File**
+
+[hcsr_newest_atlas_pool.cpp, lines 152–181](modules/html_css/backend/hcsr_newest_atlas_pool.cpp#L152)
+
+The OpenGL implementation uses a texture array.
+
+All layers must have the same dimensions.
+
+The current implementation calculates the maximum occupied extent across pages and immediately recreates the array whenever that extent or layer count changes.
+
+```cpp
+const bool resized =
+    !pool->gl_texture ||
+    layers != pool->gl_layers ||
+    extent != pool->gl_extent;
+```
+
+A resize invokes:
+
+```cpp
+glTexImage3D(...);
+```
+
+The implementation subsequently clears every layer and uploads the complete occupied bounds of every page.
+
+### Why this becomes expensive
+
+Consider four atlas pages.
+
+| State | Page extent | GPU storage |
+|---|---:|---:|
+| Ordinary interface | 1024² × 4 | 16 MiB |
+| Large popup appears | 4096² × 4 | 256 MiB |
+| Popup closes | 1024² × 4 | 16 MiB |
+
+A single temporary image can force all four layers to grow.
+
+When the temporary allocation disappears, they can immediately shrink again.
+
+Repeated opening and closing of a large popup can therefore cause repeated GPU allocation and upload spikes.
+
+The maximum eight-layer array at 4096 × 4096 represents 512 MiB of RGBA8 GPU storage.
+
+### Recommended correction
+
+I would implement asymmetric capacity management.
+
+- Grow immediately when required.
+- Delay shrinking until a smaller capacity has remained sufficient for a reasonable period.
+- Shrink earlier under memory pressure.
+- Where supported, copy existing GPU regions directly into replacement storage.
+
+A delayed capacity reduction is compatible with same-frame latency. The visible content is still updated immediately.
+
+I would also investigate grouping textures by physical extent so that a single large resource cannot expand every small page.
+
+That would require measuring the additional binding complexity.
+
+**Confidence — The recreation behavior is verified. Its cost requires profiling.**
+
+---
+
+<a id="hcsr-005"></a>
+
+## HCSR-005 — Every dirty atlas rectangle can create a temporary GPU texture
+
+**Severity — Medium-high**
+
+**File**
+
+[hcsr_newest_atlas_pool.cpp, lines 129–142](modules/html_css/backend/hcsr_newest_atlas_pool.cpp#L129)
+
+The RenderingDevice path currently performs this sequence for each dirty rectangle.
+
+```cpp
+auto pixels = page_pixels(index, rect);
+
+auto patch = device->texture_create(
+    format,
+    RD::TextureView(),
+    data
+);
+
+device->texture_copy(...);
+
+device->free_rid(patch);
+```
+
+The native atlas records a dirty rectangle for every packed allocation.
+
+[RasterAtlas.cs, line 119](thirdparty/hcsr_newest/src/Renderer.Scene/RasterAtlas.cs#L119)
+
+Consequently, a frame introducing 300 new glyphs can potentially produce hundreds of individual temporary texture creations and copy operations when uploading into an existing page.
+
+The actual driver cost depends on RenderingDevice and its underlying backend, but the amount of host work is visible in the code.
+
+### Current structure
+
+```text
+Dirty rectangle A → create texture → copy → release
+Dirty rectangle B → create texture → copy → release
+Dirty rectangle C → create texture → copy → release
+Dirty rectangle D → create texture → copy → release
+```
+
+### Preferred structure
+
+```text
+Dirty rectangles
+       │
+       ▼
+Combine suitable neighboring regions
+       │
+       ▼
+Reusable upload storage
+       │
+       ▼
+One or a few GPU upload commands
+```
+
+A cost model should decide when merging rectangles is beneficial.
+
+For example, merging two adjacent 32 × 32 rectangles is usually inexpensive. Merging distant rectangles at opposite corners of a 4096 × 4096 page would be wasteful.
+
+### Required measurements
+
+- Temporary textures created per frame.
+- Dirty rectangle count.
+- Uploaded bytes.
+- GPU copy command count.
+- Time spent creating and retiring temporary resources.
+- Median and worst-frame preparation time.
+
+This is a strong candidate for improving cold text rendering and opening complex menus.
+
+---
+
+<a id="hcsr-006"></a>
+
+## HCSR-006 — Excessive pixel conversions and intermediate allocations
+
+**Severity — Medium-high**
+
+**Files**
+
+- [hcsr_newest_raster_resources.cpp, lines 102–135](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L102)
+- [hcsr_newest_raster_resources.cpp, lines 166–225](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L166)
+- [Exports.RasterAtlas.cs, lines 20–33](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.RasterAtlas.cs#L20)
+- [hcsr_newest_atlas_pool.cpp, lines 131–139](modules/html_css/backend/hcsr_newest_atlas_pool.cpp#L131)
+
+The current ordinary image path performs several incompatible pixel conversions.
+
+```text
+Native image decoder
+        BGRA
+          │
+          ▼
+Godot Image conversion
+        RGBA
+          │
+          ▼
+Managed atlas input conversion
+        BGRA
+          │
+          ▼
+Atlas region extraction
+        BGRA
+          │
+          ▼
+Godot RenderingDevice conversion
+        RGBA
+          │
+          ▼
+GPU texture
+```
+
+The first conversion occurs when native decoded pixels are copied into a Godot `Image`.
+
+The second occurs in the managed atlas interface.
+
+```csharp
+var bgra = source.ToArray();
+```
+
+The third occurs during RenderingDevice upload.
+
+```cpp
+for (int i = 0; i < pixels.size(); i += 4)
+    SWAP(rgba[i], rgba[i + 2]);
+```
+
+A CSS tile can similarly undergo a BGRA-to-RGBA conversion followed by an immediate conversion back to BGRA.
+
+### Cost illustration
+
+A 2048 × 2048 image contains 16 MiB of RGBA8 data.
+
+Three complete read/write conversion passes represent approximately 96 MiB of memory traffic, excluding:
+
+- Decoding.
+- Allocating buffers.
+- Atlas packing.
+- Region extraction.
+- GPU transfer.
+
+### Recommended correction
+
+Preserve the native straight-alpha BGRA representation wherever the consumer already accepts BGRA.
+
+For the ordinary image-to-atlas path, allow the decoded buffer to be packed directly.
+
+For Godot image-specific APIs, perform conversion only where required.
+
+For GPU upload, investigate native BGRA texture support or equivalent shader swizzling, with validation on all supported graphics drivers.
+
+The existing OpenGL implementation already uses texture channel swizzling.
+
+The managed atlas should remain the authoritative owner of packed appearance pixels.
+
+---
+
+<a id="hcsr-007"></a>
+
+## HCSR-007 — Resolving an image's dimensions requires decoding its pixels
+
+**Severity — Medium**
+
+**File**
+
+[hcsr_newest_raster_resources.cpp, lines 228–243](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L228)
+
+The current implementation does:
+
+```cpp
+Ref<Image> image = load_image(document, source);
+return image.is_valid() ? image->get_size() : Size2i();
+```
+
+This means that determining intrinsic dimensions can perform:
+
+- Resource loading.
+- Base64 decoding.
+- XML parsing.
+- Image decompression.
+- Complete pixel allocation.
+- Pixel format conversion.
+
+The renderer may need only a width, height and orientation to perform layout.
+
+The existing native image codec already contains a metadata inspection path for supported raster formats.
+
+### Concrete scenario
+
+An HTML interface contains 500 images in a scrollable library.
+
+Only 20 images are visible.
+
+The layout engine may need the intrinsic dimensions of all 500 images to calculate the correct scroll range.
+
+Decoding their full pixels solely for that purpose can produce significant initial latency and peak memory consumption.
+
+The newer cleanup code helps release unused decoded images, although the initial cost has already been paid.
+
+### Recommended correction
+
+Separate metadata discovery from raster decoding.
+
+```text
+Resource request
+      │
+      ▼
+Read metadata
+      │
+      ├── Intrinsic dimensions
+      ├── Orientation
+      └── SVG rendering requirements
+      │
+      ▼
+Layout
+      │
+      ▼
+Decode pixels when appearance needs them
+```
+
+The visible image must still be decoded and rendered in the same frame in which it becomes required.
+
+A synchronous metadata-first approach preserves that requirement.
+
+---
+
+# 6. Glyph rendering problems
+
+<a id="hcsr-008"></a>
+
+## HCSR-008 — Fallback glyphs can bypass the quality threshold
+
+**Severity — Medium**
+
+**File**
+
+[hcsr_newest_raster_resources.cpp, lines 398–422](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L398)
+
+The managed implementation defines a usable fallback range.
+
+```csharp
+return rasterSize >= required * .8f
+    && rasterSize <= required * 1.5f;
+```
+
+This prevents very low-resolution glyphs from being used at a dramatically larger size during normal upgrade scheduling.
+
+However, when a requested glyph entry already exists with an invalid page, the code takes a different path.
+
+```cpp
+if (const Entry *fallback = last_glyphs.getptr(face_glyph)) {
+    return *fallback;
+}
+```
+
+This path does not call `hcsr_atlas_glyph_fallback_usable()`.
+
+### Example
+
+An application previously displayed a glyph at 12 pixels.
+
+The user zooms the interface to a size requiring a 96-pixel raster.
+
+The new allocation fails because the atlas is full.
+
+A previous 12-pixel glyph can be used despite falling substantially below the normal quality threshold.
+
+This is clearly preferable to disappearing text in some circumstances, but it creates an unreported quality degradation.
+
+The same branch also handles other kinds of missing glyph entries, which makes the reason for degraded output unclear.
+
+### Recommended correction
+
+Differentiate between:
+
+- Exact available glyph.
+- Acceptable temporary glyph.
+- Emergency degraded glyph.
+- Missing glyph.
+- Atlas allocation failure.
+
+Track each category separately in diagnostics.
+
+Under capacity pressure, I would prioritize reclaiming unnecessary allocations and resolving the correct glyph whenever possible.
+
+I would avoid silently describing severely degraded output as a successfully prepared exact appearance.
+
+---
+
+<a id="hcsr-009"></a>
+
+## HCSR-009 — Glyph upgrade scheduling can starve older requests
+
+**Severity — Medium**
+
+**File**
+
+[hcsr_newest_raster_resources.cpp, lines 463–470](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L463)
+
+The renderer upgrades a maximum of 32 pending glyphs during one preparation.
+
+```cpp
+for (int i = 0; i < 32 && !pending_glyphs.is_empty(); i++) {
+    PendingGlyph pending =
+        pending_glyphs[pending_glyphs.size() - 1];
+
+    pending_glyphs.resize(pending_glyphs.size() - 1);
+    ...
+}
+```
+
+This is a last-in-first-out queue.
+
+### Consequence
+
+If new requests appear faster than upgrades complete, older requests can remain pending indefinitely.
+
+For example:
+
+```text
+Frame 1    Queue 100 glyphs
+Frame 2    Upgrade newest 32, add 40
+Frame 3    Upgrade newest 32, add 40
+Frame 4    Upgrade newest 32, add 40
+```
+
+The original queued glyphs can remain unresolved.
+
+Additionally, 32 glyphs is a count-based workload budget.
+
+The cost of rasterizing 32 small Latin glyphs can be substantially different from rasterizing 32 large color emoji or complex CJK glyphs.
+
+### Recommended correction
+
+Use a fair scheduling mechanism.
+
+Possible priorities include:
+
+- Age.
+- Visible demand.
+- Difference between current and required resolution.
+- Estimated pixel area.
+
+Preserve immediate rendering for newly required glyphs that do not have an acceptable fallback.
+
+There is an architectural decision here worth making explicit.
+
+**The existing implementation guarantees immediate visibility under its fallback conditions, but exact glyph resolution can arrive several frames later.**
+
+Your existing text atlas test explicitly expects pending upgrades after a resolution change.
+
+[hcsr_newest_text_atlas_smoke.gd, lines 69–80](modules/html_css/tests/hcsr_newest_text_atlas_smoke.gd#L69)
+
+If exact first-frame glyph accuracy is required for every output-size change, this policy deserves reconsideration.
+
+---
+
+# 7. Cache management and algorithmic performance
+
+<a id="hcsr-010"></a>
+
+## HCSR-010 — Resource retirement repeatedly scans complete collections
+
+**Severity — Medium**
+
+**Files**
+
+- [hcsr_newest_raster_resources.cpp, lines 283–352](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L283)
+- [hcsr_newest_raster_resources.cpp, lines 480–514](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L480)
+
+The resource owner currently maintains multiple overlapping tracking structures.
+
+```cpp
+glyph_entries
+entries
+surface_entries
+
+live_images
+live_glyphs
+
+requested_images
+requested_glyphs
+requested_glyph_identities
+requested_surfaces
+
+last_glyphs
+glyph_levels
+pending_glyphs
+queued_glyphs
+```
+
+Each serves a purpose.
+
+The performance concern is how often complete collections are scanned and reconstructed during preparation.
+
+### Example
+
+The end of the resolution epoch:
+
+1. Scans every image entry.
+2. Removes unused image variants.
+3. Scans every glyph entry.
+4. Removes unused glyph variants.
+5. Clears the entire fallback glyph map.
+6. Iterates all surviving glyphs to reconstruct that map.
+7. Scans every glyph identity.
+8. Compacts pending upgrades.
+9. Scans every surface entry.
+10. Clears all request sets.
+
+When resources have been released, another cleanup pass can scan the collections for failed allocations.
+
+This is in addition to the earlier asset-retention phase.
+
+These paths execute during full preparation rather than necessarily on every unchanged frame. Nevertheless, they are relevant to the scaling problem identified in the previous review.
+
+### Recommended architecture
+
+Keep one authoritative resource record per identity and resolution variant.
+
+Conceptually:
+
+```cpp
+struct ResourceResidency {
+    ResourceKey identity;
+    AtlasLease lease;
+
+    uint64_t last_asset_epoch;
+    uint64_t last_resolution_epoch;
+
+    ResourceStatus status;
+};
+```
+
+Separate asset liveness from resolution liveness, because they represent different concepts.
+
+Avoid maintaining completely independent lookup structures where flags or epochs on the existing authoritative entry would provide the same information.
+
+For fallback glyph selection, update the best available resident level incrementally when an entry is inserted or retired.
+
+There is a particularly easy improvement in `retry_failed_allocations()`.
+
+```cpp
+if (failed_allocation_count == 0) {
+    return;
+}
+```
+
+The function currently scans multiple maps even when there are no failed allocations to retry, provided a caller invokes it after releasing an entry.
+
+That is unnecessary work and should be straightforward to remove.
+
+---
+
+<a id="hcsr-011"></a>
+
+## HCSR-011 — Atlas allocation and deallocation can become expensive under fragmentation
+
+**Severity — Medium**
+
+**File**
+
+[RasterAtlas.cs, lines 124–206](thirdparty/hcsr_newest/src/Renderer.Scene/RasterAtlas.cs#L124)
+
+The allocator maintains a list of free rectangles.
+
+For every new allocation, it searches the complete list for a suitable location.
+
+It subsequently:
+
+- Finds overlapping free regions.
+- Removes them.
+- Splits them into new free regions.
+- Performs containment checks against existing free regions.
+
+The release path attempts to merge rectangles horizontally or vertically when their dimensions align exactly.
+
+### Potential issues
+
+The cost can become approximately quadratic in the number of free rectangles for certain operations.
+
+Additionally, two or more neighboring free regions can jointly provide sufficient space while the current representation cannot easily produce the required combined rectangle.
+
+That may produce capacity failures despite substantial unused area.
+
+### Representative workload
+
+A desktop interface repeatedly opens and closes:
+
+- Context menus.
+- Tooltips.
+- SVG previews.
+- Different-sized popups.
+- Dynamic text.
+- Thumbnail collections.
+
+These cause a mixture of short-lived and long-lived atlas allocations.
+
+### Recommended investigation
+
+Expose the following metrics before replacing the allocator.
+
+| Metric | Purpose |
+|---|---|
+| Free rectangle count | Fragmentation |
+| Largest free rectangle | Maximum available contiguous area |
+| Total live area | Actual utilization |
+| Allocation search iterations | CPU cost |
+| Rectangle splits per allocation | Allocator complexity |
+| Failed allocations despite low occupancy | Fragmentation severity |
+| Allocation and release time | Frame impact |
+
+Potential improvements include size-indexed free region lookup and separate allocation policies within the existing shared atlas owner for predictable glyph-sized allocations and large image allocations.
+
+I would keep stable live coordinates. Moving live atlas rectangles introduces significant invalidation complexity.
+
+**Confidence — The algorithmic complexity is visible in the code. The amount of fragmentation in real applications needs measurement.**
+
+---
+
+<a id="hcsr-012"></a>
+
+## HCSR-012 — The image metadata mutex protects expensive work
+
+**Severity — Medium**
+
+**File**
+
+[hcsr_newest_raster_resources.cpp](modules/html_css/backend/hcsr_newest_raster_resources.cpp)
+
+The mutex protecting image metadata also covers calls that can include:
+
+- File access.
+- Resource resolution.
+- Base64 decoding.
+- SVG parsing.
+- SVG rasterization.
+- PNG and JPEG decompression.
+- Pixel conversion.
+- Buffer allocation.
+
+For example:
+
+```cpp
+MutexLock lock(image_mutex);
+
+Ref<Image> image = load_image(...);
+```
+
+This can serialize operations that access unrelated image sources.
+
+The header explains that metadata access can occur during layout while other resource operations run on the render thread.
+
+That makes the lock scope relevant to frame-time consistency.
+
+### Recommended correction
+
+Measure lock waiting time first.
+
+Where ownership permits, reduce the protected section to:
+
+1. Look up an existing source entry.
+2. Establish that a particular source is being resolved.
+3. Release the bookkeeping lock.
+4. Decode the source.
+5. Publish the completed result under the lock.
+
+It is important that competing requests do not cause duplicate work or publish results belonging to a replaced document.
+
+I would implement this only after profiling demonstrates meaningful contention.
+
+Moving the decode into an asynchronous frame queue would conflict with your latency requirements.
+
+---
+
+# 8. Additional performance and diagnostic findings
+
+<a id="hcsr-013"></a>
+
+## HCSR-013 — Repeated XML parsing for SVG filter detection
+
+**Severity — Low-medium**
+
+[Article in source, lines 39–46](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L39)
+
+Each SVG load runs an XML parser to determine whether the document contains a filter.
+
+```cpp
+if (svg_has_filters(bytes)) {
+    ...
+}
+```
+
+The selected SVG renderer subsequently parses the SVG for rendering.
+
+For a non-scaling SVG that is rerasterized continuously at different sizes, the filter detection can also be repeated continuously.
+
+The source metadata already contains:
+
+```cpp
+Size2i size;
+int orientation;
+bool non_scaling_stroke;
+```
+
+It should also remember stable decoder-selection information such as whether the source requires filter support.
+
+That information must share the resource revision and lifetime described in HCSR-002.
+
+---
+
+<a id="hcsr-014"></a>
+
+## HCSR-014 — Atlas dumping can significantly distort benchmark results
+
+**Severity — Low-medium, diagnostics only**
+
+[Debug atlas implementation](modules/html_css/backend/hcsr_newest_atlas_debug.cpp#L101)
+
+The debug atlas implementation is disabled by default, which is good.
+
+When enabled, it performs substantial work on the rendering path:
+
+- Material traversal.
+- Dictionary construction.
+- Image extraction.
+- Complete per-pixel conversion.
+- Image duplication.
+- Per-entry overlay drawing.
+- Insertion sorting.
+- PNG compression.
+- JSON serialization.
+- Multiple file writes.
+
+The insertion sort is particularly unnecessary.
+
+```cpp
+for (int i = 1; i < tallest.size(); ++i) {
+    ...
+}
+```
+
+The implementation sorts all entries before retaining only the ten tallest ones.
+
+A fixed-size top-ten selection would avoid most of that work.
+
+### Recommendation
+
+- Clearly identify when atlas dumping is active in benchmark output.
+- Replace the complete insertion sort.
+- Avoid performing two independent PNG encodings for revision and latest copies if identical encoded bytes can be reused.
+- Ensure published benchmark measurements exclude diagnostic export costs.
+
+I would leave the ordinary disabled path alone.
+
+---
+
+<a id="hcsr-015"></a>
+
+## HCSR-015 — Existing atlas tests can miss first-frame regressions
+
+**Severity — Low-medium for implementation, high importance for acceptance testing**
+
+The three inspected atlas tests use settling periods.
+
+| Test | Typical settling period |
+|---|---:|
+| Asset lifetime | 6 frames |
+| Text atlas | 12 frames |
+| Image atlas | 4 frames |
+
+The text atlas test allows 24 frames for resolution upgrades.
+
+These tests are useful for validating final output and resource lifetime.
+
+However, they do not establish that the correct visual result was already available on the first frame after each mutation.
+
+For example, the following sequence could pass:
+
+```text
+Frame 0    Set new image
+Frame 1    Previous image still visible
+Frame 2    New image appears
+Frame 3    Correct
+Frame 4    Test checks image
+```
+
+Given your explicit requirements, I would separate the tests into two categories.
+
+### Immediate publication tests
+
+Check the first drawn frame following:
+
+- Image source replacement.
+- Glyph changes.
+- Atlas slot reuse.
+- Popup creation.
+- Popup destruction.
+- Resource reclamation.
+- Document replacement.
+- Output resizing.
+
+### Settled resource tests
+
+Check after sufficient frames:
+
+- Upgrade queue completion.
+- Memory reclamation.
+- GPU allocation stability.
+- Repeated-image caching.
+- No additional uploads during idle frames.
+
+Both test categories should remain.
+
+---
+
+# 9. Additional risk requiring targeted investigation
+
+There is another case I would investigate before classifying it as a confirmed defect.
+
+## Atlas allocation failure during resolution replacement
+
+[Resource resolution retirement](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L480)
+
+The current preparation sequence generally requests new resolution variants before retiring obsolete resolution variants.
+
+Consider an atlas already close to its capacity.
+
+```text
+Existing allocation at previous resolution
+                │
+                ▼
+Request replacement at higher resolution
+                │
+                ▼
+Allocation fails because previous variant
+still occupies the necessary space
+                │
+                ▼
+End of preparation retires previous variant
+                │
+                ▼
+Failed allocation removed from cache
+```
+
+The current preparation may already have constructed geometry with an unavailable resource.
+
+The geometry reuse path can subsequently avoid full preparation when it believes the appearance remains unchanged.
+
+[Scene renderer, lines 257–262](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L257)
+
+I would verify that releasing the previous variant reliably forces a retry and that the replacement cannot remain missing until an unrelated visual mutation.
+
+The existing capacity test removes other image sources, which exercises a different reclamation path.
+
+This deserves a test that changes only the requested resolution while keeping all source identities unchanged.
+
+**Status — Suspected rendering defect. Further tracing and runtime reproduction required.**
+
+---
+
+# 10. What I would keep
+
+There are several good design decisions in the reviewed implementation.
+
+## Shared atlas ownership
+
+The pool is shared at the rendering-context level.
+
+Multiple HTML views can reuse shared glyph allocations without duplicating complete atlas resources.
+
+This is appropriate for DeepDesktop and applications using multiple HTML surfaces.
+
+I would preserve the shared owner and correct the lease-accounting issue.
+
+## Stable atlas coordinates
+
+The allocator deliberately tries to keep surviving allocations at low coordinates when temporary large surfaces appear.
+
+That allows GPU storage to shrink without moving unrelated live allocations.
+
+This is a good property.
+
+## Transparent glyph padding
+
+The glyph implementation reserves transparent space around glyphs and adjusts the glyph destination.
+
+That is important for filtering and preventing neighboring atlas entries from contaminating text sampling.
+
+## Premultiplied reduction
+
+The use of premultiplied color accumulation during image reduction is appropriate.
+
+The odd-dimension weighting needs correction, while the alpha-handling principle should remain.
+
+## Permanent empty sampling page
+
+The permanent empty sampler allows solid-only scenes and missing resources to use the same drawing infrastructure.
+
+This avoids unnecessary alternative rendering paths.
+
+## Exact-only recent glyph cache
+
+The small per-preparation glyph cache now remembers successful exact resolutions.
+
+Temporary fallback results remain eligible for reconsideration.
+
+That change from Opus addresses the previous cache correctness concern.
+
+---
+
+# 11. Recommended order of corrections
+
+| Priority | Findings | Reason |
+|---|---|---|
+| **P0** | HCSR-001 | Shared allocation leak can progressively exhaust the atlas |
+| **P0** | HCSR-002 | Stale resources and potentially unbounded retained memory |
+| **P0** | HCSR-003 | Demonstrable image accuracy problem |
+| **P1** | HCSR-004, HCSR-005 | GPU allocation and upload spikes |
+| **P1** | HCSR-006, HCSR-007 | Avoidable decoding and memory traffic |
+| **P1** | HCSR-008, HCSR-009 | Glyph quality consistency |
+| **P1** | HCSR-015 | Protect the same-frame rendering guarantee |
+| **P2** | HCSR-010, HCSR-011 | Improve scaling after profiling |
+| **P2** | HCSR-012, HCSR-013 | Reduce unnecessary resource processing |
+| **P3** | HCSR-014 | Improve diagnostic efficiency |
+
+I would give Godot and HCSR a dedicated resource-lifetime and first-frame regression suite before changing the allocator or GPU upload architecture significantly.
+
+---
+
+# 12. Cumulative review progress
+
+| Coverage | Completed | Total |
+|---|---:|---:|
+| Text files | 10 | 1,842 |
+| Text lines | 1,795 | 474,719 |
+| Non-vendored lines | 1,795 | 215,650 |
+| Binary files | 0 | 27 |
+| Findings recorded | 15 | — |
+| Additional suspected defects | 1 | — |
+
+**Overall line coverage — 0.38%.**
+
+**Non-vendored line coverage — 0.83%.**
+
+The percentages include documentation, fixtures and configuration files in the inventory.
+
+This is the first installment of the exhaustive review. The previous higher-level reviews are excluded from these coverage figures because they did not inspect every line.
+
+## Next installment
+
+I will continue with the complete Godot scene renderer implementation, including:
+
+- `hcsr_newest_scene_renderer.h`
+- `hcsr_newest_scene_renderer.cpp`
+- `hcsr_newest_scene_renderer_gl.cpp`
+- `hcsr_newest_backdrop.h`
+- `hcsr_newest_backdrop.cpp`
+- Their relevant rendering contracts and regression tests.
+
+The focus will be geometry reuse, stale render state, clipping, compositing, opacity, backdrop filters, transform-dependent raster resolution, GPU resource lifetime and unnecessary repeated preparation.
+
+I will continue the finding identifiers from **HCSR-016** and retain the existing coverage ledger.
+
+---
+
+<a id="part-2"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR review — Part 2
+
+**Verdict — Keep the architecture. Fix the cache validity and rendering recovery paths before pursuing further performance improvements.**
+
+The separation between geometry, placement, raster resources and compositing is fundamentally sensible. In particular, reusing geometry when only placement changes is exactly the kind of optimization HCSR needs to preserve same-frame rendering.
+
+However, I found four important correctness problems in this installment, including one where the renderer discards information that the shader explicitly needs, and another where a failed rendering attempt can be treated as successfully prepared.
+
+I also confirmed the atlas allocation retry problem suspected in Part 1.
+
+## Review progress
+
+| | This installment | Cumulative |
+|---|---:|---:|
+| Files reviewed completely | 17 | 27 |
+| Lines reviewed | 4,410 | 6,205 |
+| Total tracked text lines | | 474,719 |
+| Completion | | 1.31% |
+| Remaining lines | | 468,514 |
+
+I am continuing against the same pinned revisions to avoid inconsistencies between installments.
+
+- Godot — `605edc7359`
+- HCSR — `cb8b96f8b4`
+
+This remains a sequential, read-only review. I have not modified files, built anything, launched the editor or run benchmarks. The findings below are based on static inspection. Performance costs are identified from the algorithms and allocations, without claiming measured frame-time improvements.
+
+---
+
+# 1. Rendering correctness
+
+<a id="hcsr-016"></a>
+
+## HCSR-016 — An image can remain missing permanently after atlas exhaustion
+
+**Severity — High | Confirmed control-flow defect**
+
+This is the unresolved case from Part 1.
+
+**Locations**
+
+- [hcsr_newest_scene_renderer.cpp — 620–645](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L620)
+- [hcsr_newest_scene_renderer.cpp — 756](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L756)
+- [hcsr_newest_raster_resources.cpp — 480–513](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L480)
+- [hcsr_newest_atlas_pool.cpp — 69–73](modules/html_css/backend/hcsr_newest_atlas_pool.cpp#L69)
+- [hcsr_scene_submission.h — 33–52](thirdparty/hcsr_newest/native/include/hcsr_scene_submission.h#L33)
+
+### What happens
+
+Consider a shared atlas that is completely occupied. Several views own most of its pages, and the remaining space contains a large image.
+
+The output scale changes, requiring a smaller rasterization of that image.
+
+1. The renderer requests the new image resolution.
+2. The old resolution still occupies the atlas.
+3. Allocation fails.
+4. The geometry is generated without the texture.
+5. The renderer finishes resolving resources.
+6. The obsolete resolution is released, making enough space available.
+7. The failed allocation bookkeeping is cleared.
+8. The next frame qualifies for geometry reuse.
+
+The renderer can consequently keep drawing the incomplete geometry even though the resources necessary to render correctly are now available.
+
+The ordinary image submission path can turn the missing image into a solid grayscale rectangle.
+
+### Why this is particularly problematic
+
+A subsequent unrelated DOM change might make the image suddenly appear. That makes this defect look random to an application developer.
+
+### Recommended correction
+
+Use two distinct phases within the same frame.
+
+- Collect the complete set of raster resolutions required by the current scene.
+- Release obsolete resolutions before allocating replacements.
+
+If allocation still fails, mark the prepared geometry as incomplete and preserve an explicit retry condition.
+
+I would also allow an immediate retry following successful reclamation, without introducing a frame of latency.
+
+---
+
+<a id="hcsr-017"></a>
+
+## HCSR-017 — Failed geometry preparation can be accepted as valid on retry
+
+**Severity — High | Confirmed control-flow defect**
+
+**Locations**
+
+- [hcsr_newest_scene_renderer.cpp — 257–272](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L257)
+- [hcsr_newest_scene_renderer.cpp — 329](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L329)
+- [hcsr_newest_scene_renderer.cpp — 514](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L514)
+- [hcsr_newest_scene_renderer.cpp — 606](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L606)
+- [hcsr_newest_scene_renderer.cpp — 891–900](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L891)
+
+This is the architectural issue that concerns me most in this installment.
+
+The geometry reuse condition is effectively based on the following information.
+
+```cpp
+geometry_generation == packet.gpu.geometry_generation
+prepared_scale == output_scale
+!had_pending
+next_backdrop_identities == backdrop_identities
+```
+
+Immediately after rejecting reuse, the renderer updates its generation and scale, then clears its existing geometry.
+
+```cpp
+geometry_generation = ...;
+geometry_dirty = true;
+prepared_scale = output_scale;
+primitives.clear();
+vertices.clear();
+batches.clear();
+```
+
+Preparation still has multiple opportunities to fail after these assignments.
+
+Consequently, a failed attempt can leave the renderer holding the correct cache identity and incomplete cache contents.
+
+On the next attempt, the reuse path can return success and even clear `geometry_dirty`.
+
+### Concrete example
+
+A document contains 100 ordinary elements followed by a masked element.
+
+The renderer successfully prepares the first 100 elements, then fails to allocate a resource for the mask.
+
+The application retries with the same document. If the remaining reuse conditions match, preparation can be skipped.
+
+Possible consequences include missing elements, stale GPU geometry or inconsistent batches.
+
+There is also a related resource-lifetime problem because early returns can bypass the normal resolution request finalization.
+
+### Recommended correction
+
+Separate the identity of the requested geometry from the validity of the prepared geometry.
+
+I would introduce explicit validity for at least these three stages.
+
+| Stage | Becomes valid when |
+|---|---|
+| Prepared geometry | All batches and resource references are complete |
+| Uploaded geometry | All necessary GPU transfers succeeded |
+| Presented output | Rendering completed successfully |
+
+Invalidate the relevant stage before modifying it. Commit its identity only after successful completion.
+
+Use a scope guard for raster resolution request cleanup, including failures.
+
+This can be implemented synchronously and does not require duplicating the entire scene every frame.
+
+---
+
+<a id="hcsr-018"></a>
+
+## HCSR-018 — Fragmented CSS masks lose their fragment boundaries
+
+**Severity — High | Confirmed data loss**
+
+**Locations**
+
+- [SceneMaskPaint.cs — 49](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs#L49)
+- [Exports.cs — 1444–1446](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1444)
+- [hcsr_scene.h — 490](thirdparty/hcsr_newest/native/include/hcsr_scene.h#L490)
+- [hcsr_newest_scene_renderer.cpp — 551–555](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L551)
+- [hcsr_paint_shader.inc — 158–177](thirdparty/hcsr_newest/native/include/hcsr_paint_shader.inc#L158)
+
+This is a particularly clear defect because both ends of the implementation agree on what should happen.
+
+The managed renderer produces fragment groups. The native export preserves them. The compositor validates them. The shader consumes them.
+
+The Godot renderer discards them when packing the shader parameters.
+
+```cpp
+parameter(metadata.flags, metadata.composite, 0, 0);
+```
+
+Meanwhile, the shader explicitly reads the third value.
+
+```cpp
+int fragment_group = int(HCSR_EFFECT(record+9*stride).z);
+```
+
+It uses that value to distinguish separate fragments before combining their opacity.
+
+Every fragment therefore arrives as group zero.
+
+### Example
+
+Consider a masked element fragmented across two columns, with two intersecting mask layers per fragment.
+
+The intended calculation is conceptually:
+
+```text
+(A1 intersect A2) union (B1 intersect B2)
+```
+
+The implementation can instead evaluate:
+
+```text
+A1 intersect A2 intersect B1 intersect B2
+```
+
+If the fragments occupy different regions, the result can become completely transparent.
+
+### Recommended correction
+
+The immediate fix appears straightforward.
+
+```cpp
+parameter(
+    metadata.flags,
+    metadata.composite,
+    metadata.fragment_group,
+    0
+);
+```
+
+The regression test should run through the Godot renderer on the CPU reference path, RenderingDevice and OpenGL.
+
+There is already related test material in [GeneratedFragmentationCompletionTests.cs — 197–200](thirdparty/hcsr_newest/src/Renderer.Interactive/GeneratedFragmentationCompletionTests.cs#L197).
+
+This finding is especially valuable because it demonstrates that validating the managed renderer alone cannot establish correctness of the final Godot output.
+
+---
+
+<a id="hcsr-019"></a>
+
+## HCSR-019 — A moving ancestor clip can leave a stale backdrop mask
+
+**Severity — High | Confirmed missing cache dependency**
+
+**Locations**
+
+- [hcsr_newest_backdrop.cpp — 56–76](modules/html_css/backend/hcsr_newest_backdrop.cpp#L56)
+- [hcsr_scene_clip.inc — 9–17](thirdparty/hcsr_newest/native/include/hcsr_scene_clip.inc#L9)
+
+The backdrop mask cache attempts to identify the minimum set of information affecting the mask.
+
+It includes the following.
+
+- The backdrop surface.
+- Its resolved placement.
+- Its clip records.
+- The planes belonging to those clips.
+
+However, a clip can reference an independently transformed state.
+
+The shared clipping shader reads that state to determine the actual position of the clip. The backdrop signature does not include that state's resolved transformation.
+
+### Example
+
+```html
+<div class="window">
+    <div class="glass"></div>
+</div>
+```
+
+```css
+.window {
+    overflow: hidden;
+    transform: translateX(40px);
+}
+
+.glass {
+    transform: translateX(-40px);
+    backdrop-filter: blur(12px);
+}
+```
+
+The parent moves right while the child compensates by moving left.
+
+The glass stays in the same position on screen, but the parent's clipping region moves.
+
+The following can all remain unchanged.
+
+- The glass placement.
+- The clip identifier.
+- The clip definition.
+- The mask raster identity.
+
+The visible portion of the glass has nevertheless changed.
+
+The external backdrop mask can be reused incorrectly.
+
+### Recommended correction
+
+When traversing the clip chain, include the resolved placement of every referenced clip state in the signature.
+
+Deduplicate those states using the existing dependency collection approach.
+
+This preserves the useful optimization of ignoring unrelated motion elsewhere in the document.
+
+I would apply the same dependency rules to OpenGL, which currently uses a broader revision-based invalidation mechanism.
+
+---
+
+# 2. Performance and memory
+
+<a id="hcsr-020"></a>
+
+## HCSR-020 — The disjoint compositing optimization has quadratic complexity
+
+**Priority — High | Verified algorithmic cost**
+
+**Locations**
+
+- [hcsr_compositing.h — 192–218](thirdparty/hcsr_newest/native/include/hcsr_compositing.h#L192)
+- [hcsr_newest_scene_renderer.cpp — 1307–1315](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L1307)
+
+The compositor tries to determine whether groups at the same depth overlap, allowing disjoint groups to be processed more efficiently.
+
+The optimization itself is useful.
+
+The problem is that every new group is compared against every previously encountered group at the same depth.
+
+```cpp
+for (const auto &other : coverage[current]) {
+    if (/* overlapping */) {
+        passes.clear();
+        return false;
+    }
+}
+```
+
+The most expensive case is a document in which all the groups are disjoint, precisely the case where the optimization succeeds.
+
+| Disjoint sibling groups | Rectangle comparisons |
+|---:|---:|
+| 100 | 4,950 |
+| 500 | 124,750 |
+| 1,000 | 499,500 |
+| 5,000 | 12,497,500 |
+| 10,000 | 49,995,000 |
+
+With three outputs independently evaluating 5,000 groups, the count could reach approximately 37.5 million comparisons.
+
+These are mathematical counts for eligible inputs, not measured timings.
+
+### Recommended correction
+
+Use a spatial grid or a sweep-line algorithm to detect intersection.
+
+Cache the resulting schedule when the relevant placements, coverage and physical output dimensions remain unchanged.
+
+Preserve the current conservative one-pixel expansion. Removing that expansion for speed could introduce errors around antialiased edges.
+
+This optimization should require no change to rendering semantics.
+
+---
+
+<a id="hcsr-021"></a>
+
+## HCSR-021 — OpenGL performs excessive texture upload calls
+
+**Priority — High | Verified implementation cost**
+
+**Location**
+
+[hcsr_newest_scene_renderer_gl.cpp — 245–280](modules/html_css/backend/hcsr_newest_scene_renderer_gl.cpp#L245)
+
+OpenGL represents several renderer data buffers using integer textures.
+
+The upload helper splits every transfer into individual texture rows.
+
+```cpp
+while (count) {
+    // Determine the remaining part of this row.
+    glTexSubImage2D(..., n, 1, ...);
+    ...
+}
+```
+
+Even a completely contiguous texture transfer is submitted one row at a time.
+
+Additionally, when geometry is dirty, the renderer transfers all four data collections.
+
+- Geometry
+- Primitives
+- Clips
+- Planes
+
+The hierarchy update also performs a separate write for each changed node.
+
+A large animation can consequently generate thousands of driver calls.
+
+### Recommended correction
+
+Implement a common transfer-range collector for RenderingDevice and OpenGL.
+
+For OpenGL, a contiguous range normally requires at most three operations.
+
+1. A partial first row.
+2. A rectangular block containing all complete rows.
+3. A partial final row.
+
+Merge adjacent changed hierarchy nodes before submission.
+
+The RenderingDevice implementation already contains useful ideas for managing changed data ranges. I would reuse those principles instead of maintaining two substantially different approaches to change detection.
+
+This is one of the more promising harmonization opportunities I have encountered so far.
+
+---
+
+<a id="hcsr-022"></a>
+
+## HCSR-022 — GPU buffers grow by exactly the requested amount
+
+**Priority — High for dynamic documents | Verified allocation behavior**
+
+**Locations**
+
+- [hcsr_newest_scene_renderer.cpp — 832–849](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L832)
+- [hcsr_newest_scene_renderer.cpp — 1049–1057](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L1049)
+
+The allocation policy is currently:
+
+```cpp
+capacity = MAX(bytes, 65536u);
+```
+
+Once a buffer exceeds 64 KiB, every increase beyond the existing high-water mark can trigger a new allocation.
+
+The cost extends beyond allocating memory. The function also invalidates several dependent resources.
+
+- Hierarchy uniforms.
+- Coverage uniforms.
+- Atlas page uniforms.
+- Compositing group bindings.
+- Previously uploaded data.
+
+### Example
+
+An application appends a row to a continuously growing table every frame.
+
+Once the geometry exceeds the initial capacity, each additional row can require buffer replacement and binding reconstruction.
+
+This is particularly undesirable in an HTML renderer intended to handle dynamic application interfaces.
+
+### Recommended correction
+
+Use geometric capacity growth, for example:
+
+```cpp
+capacity = MAX(
+    required_bytes,
+    current_capacity + current_capacity / 2
+);
+```
+
+Apply suitable alignment and maximum-size checks.
+
+Consider invalidating only bindings that reference the replaced buffer.
+
+I would also avoid immediate shrinking during normal rendering. Memory reclamation can be handled explicitly under pressure or after sustained inactivity.
+
+---
+
+<a id="hcsr-023"></a>
+
+## HCSR-023 — OpenGL allocates unused full-screen backdrop targets
+
+**Priority — Medium to high | Verified allocation behavior**
+
+**Location**
+
+[hcsr_newest_scene_renderer_gl.cpp — 421–438](modules/html_css/backend/hcsr_newest_scene_renderer_gl.cpp#L421)
+
+The implementation finds the greatest backdrop destination index and allocates every intermediate target.
+
+```cpp
+underlays = MAX(
+    underlays,
+    int(b.backdrop_destination) + 1
+);
+```
+
+It then ensures that every target in that range exists.
+
+A document requiring only one underlay at a relatively deep nesting level can allocate several additional full-screen textures that are never used.
+
+For an RGBA8 target, the raw texture storage is approximately:
+
+| Resolution | One target | Seven unnecessary targets |
+|---|---:|---:|
+| 1920 × 1080 | 7.9 MiB | 55.4 MiB |
+| 2560 × 1440 | 14.1 MiB | 98.4 MiB |
+| 3840 × 2160 | 31.6 MiB | 221.5 MiB |
+
+These figures exclude framebuffer overhead and other resources.
+
+### Recommended correction
+
+Collect the actual destination indices and allocate only those targets.
+
+The RenderingDevice implementation already takes a more selective approach around [line 1266](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L1266).
+
+The longer-term improvement would be a shared description of the temporary surfaces required by a compositing plan, consumed by both backends.
+
+---
+
+<a id="hcsr-024"></a>
+
+## HCSR-024 — CPU compositing processes the entire output for small effects
+
+**Priority — High for software rendering | Verified implementation cost**
+
+**Location**
+
+[hcsr_newest_scene_renderer.cpp — 1590–1625](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L1590)
+
+The CPU implementation creates full-size intermediate images and traverses every output pixel for several group operations.
+
+```cpp
+for (int y = 0; y < int(size.y); ++y)
+    for (int x = 0; x < int(size.x); ++x) {
+        ...
+    }
+```
+
+A 100 × 100 filtered icon inside a 4K document can therefore cause a traversal of 8,294,400 pixels for a single pass.
+
+The visible icon occupies only 10,000 pixels before accounting for filter expansion.
+
+There is also avoidable work inside the loop.
+
+- Copying constant vertex parameters for each pixel.
+- Recalculating output scaling information.
+- Reading a source pixel whose value can subsequently be replaced by a filtered result.
+- Looking up mask resources repeatedly.
+
+### Recommended correction
+
+Use the conservative compositing bounds already calculated by the renderer.
+
+Account explicitly for blur radius, shadows, transforms and sampling margins. Then process only the necessary rectangle.
+
+Move batch-invariant values outside the pixel loop and reuse scratch images.
+
+I would preserve the existing implementation as a reference during development so that optimized output can be compared pixel by pixel.
+
+---
+
+<a id="hcsr-025"></a>
+
+## HCSR-025 — CPU rendering can repeatedly materialize complete atlas pages
+
+**Priority — Medium | Verified implementation cost**
+
+**Location**
+
+[hcsr_newest_scene_renderer.cpp — 1609–1614 and 1628 onward](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L1609)
+
+The CPU reference path obtains atlas pixels, swaps color channels and constructs an `Image`.
+
+At the maximum atlas size, a 4096 × 4096 RGBA8 page contains 64 MiB.
+
+Even when the renderer needs a small region, a complete page can be materialized.
+
+The local page cache avoids repeating this work for every primitive within the same draw. That is already useful. Its lifetime still allows repeated conversion across draws.
+
+### Recommended correction
+
+Investigate retaining a CPU-readable representation keyed by atlas page revision.
+
+Alternatively, expose a direct CPU sampling interface supporting the native atlas channel order.
+
+The second approach could eliminate both the additional full-page allocation and color-channel conversion.
+
+Whether this deserves immediate attention depends on how frequently the CPU renderer is used outside correctness testing.
+
+---
+
+<a id="hcsr-026"></a>
+
+## HCSR-026 — OpenGL repeatedly looks up shader uniform locations
+
+**Priority — Medium | Verified implementation cost**
+
+**Location**
+
+[hcsr_newest_scene_renderer_gl.cpp — 641–660](modules/html_css/backend/hcsr_newest_scene_renderer_gl.cpp#L641)
+
+The OpenGL drawing path performs uniform location lookups during batch submission.
+
+Uniform locations remain stable for the lifetime of a successfully linked shader program.
+
+Repeated lookup introduces unnecessary driver work, particularly for documents containing many small batches.
+
+### Recommended correction
+
+Resolve the locations once when linking the program and store them alongside its OpenGL handle.
+
+Invalidate the location table whenever that program is replaced or relinked.
+
+This is a straightforward optimization with very little architectural risk.
+
+---
+
+<a id="hcsr-027"></a>
+
+## HCSR-027 — Backdrop mask resources can survive after all effects disappear
+
+**Priority — Medium | Verified retention behavior**
+
+**Locations**
+
+- [hcsr_newest_backdrop.cpp — 10–27](modules/html_css/backend/hcsr_newest_backdrop.cpp#L10)
+- [hcsr_newest_backdrop.cpp — 179–191](modules/html_css/backend/hcsr_newest_backdrop.cpp#L179)
+
+When a document no longer contains backdrop effects, the public frame information is cleared, but the underlying mask texture can remain allocated.
+
+This is potentially intentional resource reuse. I would not classify it as a memory leak.
+
+However, an application that briefly opens an overlay containing a backdrop filter can continue holding a large texture long after that overlay disappears.
+
+Multiple views amplify the cost.
+
+### Recommended correction
+
+Retain the texture during short-lived transitions, then allow reclamation after a configurable period of inactivity or under memory pressure.
+
+Distinguish between active resources and cached resources in renderer diagnostics so that memory usage can be understood accurately.
+
+---
+
+# 3. Test coverage problems
+
+<a id="hcsr-028"></a>
+
+## HCSR-028 — The backdrop cache test cannot establish whether a redraw occurred
+
+**Priority — Medium | Confirmed test limitation**
+
+**Location**
+
+[hcsr_newest_backdrop_mask_smoke.gd — 45](modules/html_css/tests/hcsr_newest_backdrop_mask_smoke.gd#L45)
+
+The test uses texture identity as evidence of cache reuse.
+
+A texture can be redrawn in place without changing its identity.
+
+The renderer could consequently redraw the mask every frame and still satisfy that assertion.
+
+### Recommended correction
+
+Expose a diagnostic counter for actual mask renders.
+
+Test the following independently.
+
+| Operation | Expected mask redraw |
+|---|---|
+| Unchanged document | No |
+| Unrelated sibling moves | No |
+| Backdrop element moves | Yes |
+| Ancestor clipping region moves | Yes |
+| Mask raster changes | Yes |
+| Output dimensions change | Yes |
+
+For changed cases, verify the expected pixels in the same frame.
+
+This would also protect against HCSR-019.
+
+---
+
+<a id="hcsr-029"></a>
+
+## HCSR-029 — Backdrop fusion tests can succeed without checking visual equivalence
+
+**Priority — Medium | Confirmed test limitation**
+
+**Location**
+
+[hcsr_newest_backdrop_fusion_smoke.gd — 41–63](modules/html_css/tests/hcsr_newest_backdrop_fusion_smoke.gd#L41)
+
+Pixel comparison depends on an externally supplied `HCSR_FUSION_REFERENCE`.
+
+Without that reference, the test can establish that the optimization was activated while missing an incorrect visual result.
+
+It also waits several frames, allowing transient rendering failures to disappear before verification.
+
+### Recommended correction
+
+Provide two explicit modes.
+
+- **Correctness mode** renders the same scene with fusion enabled and disabled, then compares the results.
+- **Performance mode** verifies the intended reduction in passes, copies and temporary resources.
+
+For correctness, compare both the first affected frame and the settled result.
+
+Given HCSR's same-frame requirement, eventual visual correctness is insufficient.
+
+---
+
+# 4. Architectural observations
+
+After these first two installments, I see three recurring opportunities for harmonization.
+
+## A. Give every reusable resource an explicit validity contract
+
+Currently, several different concepts are represented through combinations of generations, dirty flags, resource existence and pending counts.
+
+The first two installments have already uncovered cases where these concepts diverge.
+
+I would progressively standardize cache entries around the following information.
+
+| Property | Meaning |
+|---|---|
+| Identity | Which input produced this resource? |
+| Dependencies | Which additional changes invalidate it? |
+| Validity | Did its creation complete successfully? |
+| Residency | Is the underlying resource still available? |
+| Revision | Which version is available to consumers? |
+| Retry state | Is an unsuccessful request still outstanding? |
+
+The implementations can remain specialized. A glyph atlas, a GPU geometry buffer and a backdrop mask have substantially different storage requirements.
+
+Their validity and failure semantics should be consistent.
+
+## B. Share the rendering decisions between GPU backends
+
+There is already a useful common foundation in `hcsr_compositing.h`, `hcsr_scene_submission.h` and the shared shader implementation.
+
+I would extend that foundation to cover more of the decisions currently made individually by the backends.
+
+| Responsibility | Recommended ownership |
+|---|---|
+| Geometry preparation | Shared |
+| Resource dependency collection | Shared |
+| Dirty-range calculation | Shared |
+| Compositing schedule | Shared |
+| Temporary target requirements | Shared |
+| GPU resource creation | Backend-specific |
+| GPU transfer commands | Backend-specific |
+| Graphics API state management | Backend-specific |
+
+This should reduce both optimization discrepancies and rendering differences between OpenGL and RenderingDevice.
+
+## C. Keep synchronous preparation, with explicit completion boundaries
+
+I would preserve your current same-frame architecture.
+
+The pipeline could have clearer completion boundaries without becoming asynchronous.
+
+```text
+Current document
+       │
+       ▼
+Resolve placement and geometry
+       │
+       ▼
+Collect required resources
+       │
+       ▼
+Reclaim obsolete resources
+       │
+       ▼
+Resolve missing resources
+       │
+       ▼
+Finalize valid geometry
+       │
+       ▼
+Upload changed ranges
+       │
+       ▼
+Render and publish
+```
+
+Every stage can execute during the current frame.
+
+A failed stage must prevent downstream stages from treating incomplete work as valid.
+
+That principle would address several of the most serious findings so far.
+
+---
+
+# 5. What I would leave alone
+
+There are several good design decisions in these files that I would preserve.
+
+- **Geometry and placement separation.** This is essential for inexpensive scrolling, transforms and animation.
+- **Shared paint shader implementation.** Having common rendering logic across CPU and GPU paths is valuable for maintaining accuracy.
+- **Conservative compositing bounds.** The extra pixel around group coverage has a legitimate correctness purpose.
+- **Selective backdrop dependencies.** The approach is sound once independently transformed clip states are accounted for.
+- **RenderingDevice partial uploads.** The existing approach provides a useful basis for improving OpenGL.
+- **The dedicated same-frame appearance test.** [hcsr_same_frame_appearance_smoke.gd](modules/html_css/tests/hcsr_same_frame_appearance_smoke.gd) tests an important property that should become standard across the other rendering tests.
+
+I would avoid a general renderer rewrite based on the evidence available so far.
+
+---
+
+# 6. Recommended priority
+
+| Order | Finding | Expected benefit | Implementation risk |
+|---:|---|---|---|
+| 1 | HCSR-018 — Fragment mask metadata | Correct rendering | Low |
+| 2 | HCSR-017 — Failed preparation validity | Rendering reliability | Medium |
+| 3 | HCSR-016 — Atlas allocation retry | Rendering reliability | Medium |
+| 4 | HCSR-019 — Clip dependency tracking | Correct backdrop masks | Low–medium |
+| 5 | HCSR-028/029 — Regression tests | Prevent future regressions | Low |
+| 6 | HCSR-022 — GPU capacity growth | Dynamic document performance | Low |
+| 7 | HCSR-026 — Uniform locations | OpenGL performance | Low |
+| 8 | HCSR-021 — Upload coalescing | OpenGL performance | Medium |
+| 9 | HCSR-023 — Sparse underlays | GPU memory usage | Low–medium |
+| 10 | HCSR-020 — Spatial overlap detection | Large document performance | Medium |
+| 11 | HCSR-024/025 — CPU rendering | Software rendering performance | Medium |
+| 12 | HCSR-027 — Inactive mask reclamation | Memory usage | Low |
+
+The performance priorities remain provisional until measured.
+
+---
+
+# 7. Exact coverage ledger
+
+Every line of the following files has been inspected. Files consulted only to trace individual producers or consumers are excluded from the completed count.
+
+### Godot backend
+
+Directory — [modules/html_css/backend](modules/html_css/backend)
+
+| File | Lines reviewed |
+|---|---:|
+| `hcsr_newest_scene_renderer.h` | 1–166 |
+| `hcsr_newest_scene_renderer.cpp` | 1–1,781 |
+| `hcsr_newest_scene_renderer_gl.cpp` | 1–761 |
+| `hcsr_newest_backdrop.h` | 1–30 |
+| `hcsr_newest_backdrop.cpp` | 1–284 |
+| **Subtotal** | **3,022** |
+
+### Native HCSR contracts and shaders
+
+Directory — [thirdparty/hcsr_newest/native](thirdparty/hcsr_newest/native)
+
+| File | Lines reviewed |
+|---|---:|
+| `include/hcsr_backdrop_submission.h` | 1–68 |
+| `include/hcsr_scene_submission.h` | 1–87 |
+| `include/hcsr_compositing.h` | 1–360 |
+| `include/hcsr_gpu_packet.h` | 1–121 |
+| `include/hcsr_scene_clip.inc` | 1–30 |
+| `include/hcsr_paint_shader.inc` | 1–260 |
+| `renderers/common/shaders/godot.vert` | 1–92 |
+| `renderers/common/shaders/opengl.vert` | 1–69 |
+| **Subtotal** | **1,087** |
+
+### Godot regression tests
+
+Directory — [modules/html_css/tests](modules/html_css/tests)
+
+| File | Lines reviewed |
+|---|---:|
+| `hcsr_same_frame_appearance_smoke.gd` | 1–53 |
+| `hcsr_newest_backdrop_mask_smoke.gd` | 1–66 |
+| `hcsr_newest_backdrop_fusion_smoke.gd` | 1–72 |
+| `hcsr_gpu_group_coverage_smoke.gd` | 1–110 |
+| **Subtotal** | **301** |
+
+**Part 2 complete — 14 additional findings, HCSR-016 through HCSR-029.**
+
+The next installment will cover the Godot backend's frame activation and output lifecycle, the native hierarchy and submission contracts, and their associated tests. I will specifically investigate whether multiple outputs can publish inconsistent generations when one render fails, how the renderer recovers from GPU allocation failures, and whether any path can introduce a frame of latency.
+
+The full review remains in progress. No files have been changed.
+
+---
+
+<a id="part-3"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR review — Part 3
+
+**Verdict — Keep the synchronous frame architecture, but strengthen the boundary between preparing a frame and publishing it.**
+
+This installment uncovered several problems directly related to your same-frame requirement. The most concerning one is that HCSR can report a frame as successfully recorded before the main HTML canvas has actually been rendered.
+
+I also found an OpenGL resource retention problem that can progressively consume GPU memory during resizing, a discrepancy between mipmapped texture generation and readback, and multiple weaknesses in the recovery tests.
+
+The native hierarchy implementation is generally well designed. I would preserve most of it.
+
+## Review progress
+
+| | This installment | Cumulative |
+|---|---:|---:|
+| Files reviewed completely | 18 | 45 |
+| Lines reviewed | 3,479 | 9,684 |
+| Total tracked text lines | | 474,719 |
+| Completion | | 2.04% |
+| Remaining lines | | 465,035 |
+| Findings | 14 | 43 |
+
+The pinned revisions remain unchanged.
+
+- Godot — `605edc7359`
+- HCSR — `cb8b96f8b4`
+
+Everything below is based on read-only static inspection. I have distinguished confirmed implementation defects from cases requiring runtime reproduction.
+
+---
+
+# 1. Same-frame rendering and correctness
+
+<a id="hcsr-030"></a>
+
+## HCSR-030 — A frame can be published before the main canvas is rendered
+
+**Severity — High | Confirmed ordering problem**
+
+**Locations**
+
+- [html_surface_hcsr_newest_backend.cpp — 457](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L457)
+- [html_surface_hcsr_newest_backend.cpp — 487–492](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L487)
+- [html_surface_hcsr_newest_backend.cpp — 540–555](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L540)
+- [html_surface_hcsr_newest_backend.cpp — 386–404](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L386)
+
+Ordinary HTML rendering and HTML rendering with ordered backdrop effects follow different paths.
+
+When a backdrop needs the current Godot canvas pixels, the main HTML draw is deferred until the canvas preparation callback.
+
+That is a reasonable architectural decision. The renderer needs access to pixels that do not yet exist during the initial preparation.
+
+The problem is how completion is reported.
+
+The initial render function can perform only the following operations for the main presentation.
+
+```cpp
+ensure_gpu_target(...)
+state->scene_renderer.prepare_gpu_resources(device)
+```
+
+It then continues to publish the frame.
+
+```cpp
+state->presentation_changed = true;
+state->metadata.generation = rendered_generation;
+state->recorded_count++;
+state->active_generation = rendered_generation;
+```
+
+The actual draw happens later in `_prepare_canvas_on_render_thread()`.
+
+### Current sequence
+
+```text
+Prepare HTML scene
+        │
+        ▼
+Prepare GPU resources
+        │
+        ▼
+Render secondary outputs
+        │
+        ▼
+Publish generation and report success
+        │
+        ▼
+Godot reaches the HTML canvas
+        │
+        ▼
+Actually render the main HTML texture
+```
+
+If the final operation fails, the generation has already advanced.
+
+Furthermore, that final failure is treated as terminal, whereas several earlier GPU recording failures are recoverable.
+
+### Why this matters
+
+A consumer querying the generation, frame metadata or latency diagnostics can receive information describing a frame whose main pixels have yet to be produced.
+
+This also makes it harder to establish whether the same-frame guarantee is actually being respected.
+
+### Recommended correction
+
+Distinguish these states explicitly.
+
+| State | Meaning |
+|---|---|
+| Prepared | The scene packet is ready |
+| Resources ready | GPU inputs and targets are available |
+| Recorded | The necessary draw commands have been recorded |
+| Published | The presentation can be consumed |
+
+For ordered backdrop rendering, finalize the main presentation when its canvas preparation succeeds.
+
+Keep everything inside the current Godot frame. No additional frame queue is necessary.
+
+---
+
+<a id="hcsr-031"></a>
+
+## HCSR-031 — Introducing the first backdrop effect can miss the current canvas preparation
+
+**Severity — High | Strongly supported, runtime reproduction needed**
+
+**Locations**
+
+- [html_view.cpp — 431–448](modules/html_css/html_view.cpp#L431)
+- [html_view.cpp — 593–607](modules/html_css/html_view.cpp#L593)
+- [html_surface_hcsr_newest_backend.cpp — 537](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L537)
+- [html_surface_hcsr_newest_backend.cpp — 958–963](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L958)
+- [html_render_surface.cpp — 765–785](modules/html_css/html_render_surface.cpp#L765)
+
+This is the finding I would investigate first with a running renderer.
+
+The canvas preparation callback is attached during `NOTIFICATION_DRAW`.
+
+```cpp
+canvas_item_set_render_target_preparation(
+    get_canvas_item(),
+    surface->get_canvas_render_target_preparation()
+);
+```
+
+However, the backend only supplies that callback when `canvas_required` is already true.
+
+```cpp
+if (state->canvas_enabled && state->canvas_required)
+    return state->canvas_preparation;
+```
+
+The decision that the new frame needs canvas preparation is made in the later rendering preparation path.
+
+### Example
+
+A menu initially has no backdrop filter.
+
+```css
+.menu {
+    background: rgba(20, 20, 20, 0.8);
+}
+```
+
+The user opens a dialog.
+
+```css
+.menu.open {
+    backdrop-filter: blur(18px);
+}
+```
+
+The following sequence is possible.
+
+1. Godot records the HTMLView's canvas commands.
+2. The previous frame did not require a backdrop callback.
+3. No callback is attached.
+4. HCSR prepares the new document state.
+5. HCSR discovers the backdrop and defers the main draw to the callback.
+6. The current canvas item has no callback.
+7. A subsequent redraw attaches it.
+
+The result could be a one-frame delay or an initially stale backdrop.
+
+I have verified the dependency ordering in the code. I have not reproduced the exact presentation sequence across Godot's different rendering-thread configurations.
+
+### Recommended correction
+
+Attach the persistent canvas preparation adapter whenever ordered backdrop rendering is enabled on a GPU backend.
+
+The callback already contains a cheap early exit.
+
+```cpp
+if (!state->canvas_required)
+    return;
+```
+
+That allows the render thread to decide whether work is needed using the current packet.
+
+It removes the dependency on a previous frame's `canvas_required` value.
+
+This is a particularly attractive solution because it is small and preserves the existing synchronous architecture.
+
+---
+
+<a id="hcsr-032"></a>
+
+## HCSR-032 — A failed secondary output can expose inconsistent generations and pixels
+
+**Severity — High | Confirmed failure-path inconsistency**
+
+**Locations**
+
+- [html_surface_hcsr_newest_backend.cpp — 492–501](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L492)
+- [html_surface_hcsr_newest_backend.cpp — 540–566](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L540)
+- [html_surface_hcsr_newest_backend.cpp — 1650–1653](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1650)
+
+This confirms the concern identified at the end of Part 2.
+
+The secondary outputs are drawn sequentially.
+
+```cpp
+if (rendered)
+    rendered = draw_output(output, ...);
+
+if (rendered)
+    output->active_generation = rendered_generation;
+```
+
+Each output commits its generation immediately.
+
+The main generation is committed later, provided all the necessary operations succeeded.
+
+### Example
+
+Suppose a view has a primary presentation and three secondary outputs.
+
+All are displaying generation 42.
+
+Generation 43 produces the following outcome.
+
+| Presentation | Draw result | Reported generation | Possible texture contents |
+|---|---|---:|---|
+| Main | Success | 42 | 43 |
+| Output A | Success | 43 | 43 |
+| Output B | Failure | 42 | 42 or incomplete |
+| Output C | Skipped | 42 | 42 |
+
+The main texture may already have been overwritten, despite its generation remaining unchanged.
+
+### An important distinction
+
+The documentation currently permits outputs to briefly expose different completed generations.
+
+[HTMLViewOutput.xml — 18–20](modules/html_css/doc_classes/HTMLViewOutput.xml#L18)
+
+However, the existing multi-output tests explicitly check for synchronized generations.
+
+More importantly, even if independent completion is permitted, a presentation should accurately describe its own texture contents.
+
+### Recommended correction
+
+First, validate all output sizes, allocations and required resources before drawing.
+
+Then collect successful presentation results and commit their metadata together under the existing mutex.
+
+For failures that can occur after drawing has begun, either preserve the previous target until successful completion or explicitly track which presentations have actually changed.
+
+I would avoid adding permanent double buffering to every output without first measuring the memory cost.
+
+---
+
+<a id="hcsr-033"></a>
+
+## HCSR-033 — Resizing can destroy the last valid texture before its replacement exists
+
+**Severity — High | Confirmed resource-lifetime problem**
+
+**Location**
+
+[html_surface_hcsr_newest_backend.cpp — 317–352](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L317)
+
+When a RenderingDevice texture changes dimensions, the current implementation releases the existing target before allocating its replacement.
+
+```cpp
+release_gpu_target(p_state, p_server, p_device);
+```
+
+It subsequently attempts to create a new texture.
+
+```cpp
+p_state->rd_texture = p_device->texture_create(...);
+
+if (!p_state->rd_texture.is_valid())
+    return false;
+```
+
+The OpenGL branch follows a similar pattern.
+
+This contradicts the recovery assumption expressed later in the backend.
+
+> GPU allocation/recording failures do not invalidate the scene or the last published texture.
+
+A failed resize can invalidate that texture.
+
+### Example
+
+An application is displaying a valid 1920 × 1080 HTML surface.
+
+The user moves the window to a high-DPI monitor, requesting a larger render target.
+
+If GPU allocation fails under memory pressure, the existing presentation has already been released.
+
+The subsequent retry may restore rendering, but the previous valid frame cannot reliably be preserved in the meantime.
+
+### Recommended correction
+
+Use replacement-based allocation.
+
+1. Allocate a temporary target of the requested size.
+2. Create and validate its canvas texture.
+3. Prepare the required output resources.
+4. Publish the replacement through the existing stable proxy.
+5. Release the previous target.
+
+This temporarily increases memory usage during resizing, so an explicit low-memory fallback may still be useful.
+
+The normal path should keep the last valid presentation alive until replacement succeeds.
+
+---
+
+<a id="hcsr-034"></a>
+
+## HCSR-034 — The GPU texture readback path discards mipmaps
+
+**Severity — High for output APIs and testing | Confirmed implementation discrepancy**
+
+**Locations**
+
+- [html_surface_hcsr_newest_backend.cpp — 476–484](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L476)
+- [html_texture.cpp — 166–184](modules/html_css/html_texture.cpp#L166)
+- [rendering_server.h — 118](servers/rendering/rendering_server.h#L118)
+
+The RenderingDevice backend creates a mipmapped output and generates its mip chain.
+
+That part is intentional.
+
+However, `HTMLTexture2D::get_image()` creates an intermediate readback texture using:
+
+```cpp
+texture_drawable_create(
+    size.x,
+    size.y,
+    TEXTURE_DRAWABLE_FORMAT_RGBA8_SRGB,
+    Color(0, 0, 0, 0),
+    false
+);
+```
+
+The final argument disables mipmaps.
+
+It then copies only level zero.
+
+```cpp
+texture_drawable_copy_level_zero(
+    external_texture_rid,
+    readback_texture
+);
+```
+
+The returned image consequently cannot expose the original GPU mip chain through this path.
+
+### Why this matters
+
+Existing tests explicitly expect the returned image to contain mipmaps.
+
+- [hcsr_multi_output_smoke.gd — 227–235](modules/html_css/tests/hcsr_multi_output_smoke.gd#L227)
+- [hcsr_runtime_v9_multi_output_atomic_probe.gd — 35–36](modules/html_css/tests/hcsr_runtime_v9_multi_output_atomic_probe.gd#L35)
+
+The actual material may still sample valid GPU mipmaps. The defect is in the image readback contract and the ability to verify those mipmaps.
+
+### Recommended correction
+
+Preserve mip information in `HTMLTexture2D` and provide an appropriate readback path for mipmapped external textures.
+
+For correctness testing, read the actual generated mip levels. Regenerating them on the CPU would hide errors in the GPU implementation.
+
+I would also check whether the existing mipmap regression tests are still included in the regularly executed test suite.
+
+---
+
+<a id="hcsr-035"></a>
+
+## HCSR-035 — Frame metadata can retain an obsolete device scale
+
+**Severity — Medium | Confirmed metadata defect**
+
+**Locations**
+
+- [html_surface_hcsr_newest_backend.cpp — 755–757](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L755)
+- [html_surface_hcsr_newest_backend.cpp — 785–798](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L785)
+- [html_surface_hcsr_newest_backend.cpp — 543–550](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L543)
+
+During scene creation, the renderer sets:
+
+```cpp
+state->metadata.device_scale_factor = state->device_scale;
+```
+
+Changing the viewport configuration subsequently updates the current device scale and requests another frame.
+
+On successful presentation, the renderer updates logical and physical dimensions, but it does not refresh the published device scale.
+
+### Example
+
+A document starts at a device scale of 1.0.
+
+The application switches to a device scale of 2.0 without replacing the document.
+
+The rendered dimensions can be correct while the associated frame metadata still reports 1.0.
+
+I have not established that a current consumer uses this stale value to position pixels incorrectly. The inconsistency itself is present.
+
+### Recommended correction
+
+Include the device scale in `PreparedFrame` and publish it alongside the logical and physical dimensions.
+
+Avoid modifying active frame metadata during scene construction before successful rendering.
+
+All published metadata should describe the same completed frame.
+
+---
+
+<a id="hcsr-036"></a>
+
+## HCSR-036 — HTML stylesheet discovery can activate commented-out or inappropriate stylesheets
+
+**Severity — High for CSS accuracy | Confirmed parsing limitation**
+
+**Location**
+
+[html_surface_hcsr_newest_backend.cpp — 162–207](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L162)
+
+Stylesheet discovery uses a regular expression over the raw HTML.
+
+```cpp
+(?is)<style\b[^>]*>(.*?)</style\s*>|<link\b([^>]*)>
+```
+
+This does not maintain HTML parsing context.
+
+### Example 1 — Commented styles
+
+```html
+<!--
+<style>
+    body {
+        background: red;
+    }
+</style>
+-->
+```
+
+The expression can still discover the style block and submit its contents as a stylesheet.
+
+### Example 2 — Print-only styles
+
+```html
+<style media="print">
+    .toolbar {
+        display: none;
+    }
+</style>
+```
+
+The extraction forwards the CSS contents without preserving the `media` attribute.
+
+### Example 3 — Disabled linked stylesheet
+
+```html
+<link rel="stylesheet"
+      disabled
+      href="alternate.css">
+```
+
+The discovery code checks `rel` and `href`, but does not check `disabled`.
+
+### Example 4 — A link inside an HTML comment
+
+```html
+<!-- <link rel="stylesheet" href="removed.css"> -->
+```
+
+The backend may attempt to load a file that should have no effect on the document.
+
+If the file is absent, that can even interfere with scene creation.
+
+### Recommended correction
+
+Use the HTML parser's authoritative representation of stylesheet elements and links.
+
+The Godot integration should provide resource loading and resolution services. The renderer's HTML processing should determine which stylesheets participate in the cascade.
+
+This is another area where harmonization would improve both correctness and maintainability.
+
+I will revisit this when reviewing the managed HTML parser and stylesheet compiler, particularly to establish whether style elements are processed more than once.
+
+---
+
+# 2. Performance and resource management
+
+<a id="hcsr-037"></a>
+
+## HCSR-037 — OpenGL can accumulate obsolete compositing pools during backdrop resizing
+
+**Priority — High | Confirmed missing cleanup path**
+
+**Locations**
+
+- [html_surface_hcsr_newest_backend.cpp — 470–472](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L470)
+- [html_surface_hcsr_newest_backend.cpp — 489–491](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L489)
+- [hcsr_newest_scene_renderer_gl.cpp — 362–386](modules/html_css/backend/hcsr_newest_scene_renderer_gl.cpp#L362)
+- [hcsr_newest_scene_renderer_gl.cpp — 736–753](modules/html_css/backend/hcsr_newest_scene_renderer_gl.cpp#L736)
+
+The ordinary OpenGL drawing path handles a target resize by calling:
+
+```cpp
+state->scene_renderer.release_gl_output(
+    output->canvas_texture
+);
+```
+
+The ordered backdrop path bypasses that code and directly calls `ensure_gpu_target()`.
+
+That function can replace the canvas texture without releasing its associated OpenGL compositing pool.
+
+The OpenGL renderer indexes its pools by output RID.
+
+When the new RID arrives, it creates another pool.
+
+Unlike the RenderingDevice implementation, the OpenGL pool lookup does not appear to remove entries whose previous output has ceased to exist.
+
+### Consequence
+
+Continuously resizing a window containing an active backdrop effect can accumulate obsolete intermediate textures until renderer teardown.
+
+For a hypothetical workload retaining one RGBA8 intermediate per obsolete target:
+
+| Retained targets | Approximate size at 1080p |
+|---:|---:|
+| 10 | 79 MiB |
+| 25 | 198 MiB |
+| 50 | 396 MiB |
+| 100 | 791 MiB |
+
+Actual allocations depend on the document, target sizes and compositing passes. These are illustrative memory calculations.
+
+### Recommended correction
+
+Move output-pool retirement into the common target replacement operation.
+
+There should be one authoritative operation responsible for replacing a presentation target and releasing every dependent resource.
+
+This would also prevent future drawing paths from accidentally bypassing cleanup.
+
+**This is the most concerning memory issue in this installment.**
+
+---
+
+<a id="hcsr-038"></a>
+
+## HCSR-038 — A suspended main view can still force high-resolution rasterization
+
+**Priority — High for secondary-output applications | Confirmed unnecessary demand**
+
+**Locations**
+
+- [html_surface_hcsr_newest_backend.cpp — 449–453](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L449)
+- [html_surface_hcsr_newest_backend.cpp — 912–920](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L912)
+
+The renderer determines raster density from the largest presentation demand.
+
+This is a sensible way to share raster resources between multiple outputs.
+
+However, the main view's physical dimensions are always included, even when its presentation is suspended.
+
+### Example
+
+A hidden HTMLView has the following configuration.
+
+| Property | Value |
+|---|---:|
+| Logical size | 1920 × 1080 |
+| Main physical size | 3840 × 2160 |
+| Main presentation | Suspended |
+| Only visible secondary output | 960 × 540 |
+
+The current raster demand begins at 2.0.
+
+The active output requires a scale of only 0.5.
+
+That represents a fourfold difference in linear resolution and potentially a sixteenfold difference in raster pixel count for adaptable resources.
+
+The issue affects both the scene-step demand calculation and native resource preparation.
+
+### Recommended correction
+
+Collect demand exclusively from active presentation targets.
+
+```text
+Active main presentation, if any
+            +
+Non-closing secondary outputs
+            │
+            ▼
+Maximum required raster density
+```
+
+Calculate this once and reuse the result throughout the frame.
+
+When the main presentation becomes visible again, resolve its additional demand synchronously during that frame.
+
+This is particularly relevant to applications using HTMLView as an offscreen texture provider for 3D surfaces.
+
+---
+
+<a id="hcsr-039"></a>
+
+## HCSR-039 — Secondary output rendering holds the scene mutex for the whole drawing operation
+
+**Priority — Medium to high | Confirmed contention opportunity**
+
+**Location**
+
+[html_surface_hcsr_newest_backend.cpp — 493–501](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L493)
+
+The main draw occurs outside the state mutex.
+
+The secondary outputs are rendered while holding it.
+
+```cpp
+MutexLock lock(state->mutex);
+
+for (...) {
+    ...
+    rendered = draw_output(...);
+}
+```
+
+Depending on the backend, this section can include:
+
+- CPU image allocation.
+- Software rasterization.
+- GPU resource creation.
+- Compositing.
+- Mipmap generation.
+- Texture proxy updates.
+
+Meanwhile, numerous other operations require the same mutex, including input, mutations, frame status queries and output management.
+
+### Example
+
+A single HTMLView provides six independent textures.
+
+A slow secondary output can block unrelated access to the document state for the duration of all subsequent output rendering.
+
+The actual impact depends on the rendering-thread configuration and application workload.
+
+### Recommended correction
+
+Capture the active output list and its required configuration under the mutex.
+
+Retain the output objects safely for the recording operation.
+
+Release the mutex while drawing, then reacquire it to publish results and retire closed outputs.
+
+This preserves the synchronous frame boundary and avoids requiring a separate asynchronous renderer.
+
+The existing render-thread retirement policy is a good starting point.
+
+---
+
+<a id="hcsr-040"></a>
+
+## HCSR-040 — GPU texture readback allocates and copies an entire additional texture
+
+**Priority — Medium for diagnostics, potentially high for applications using readback frequently**
+
+**Location**
+
+[html_texture.cpp — 166–181](modules/html_css/html_texture.cpp#L166)
+
+Every RenderingDevice-backed `get_image()` call performs several operations.
+
+1. Creates a new drawable texture.
+2. Copies the external texture into it.
+3. Reads the texture back to CPU memory.
+4. Frees the temporary texture.
+
+At 4K, a single additional RGBA8 texture represents approximately 31.6 MiB of raw GPU storage.
+
+Repeated readback can introduce substantial allocation churn and GPU synchronization.
+
+This does not affect normal rendering when applications never request images.
+
+### Recommended correction
+
+First determine whether a direct readback of the appropriate underlying texture view can preserve the required color representation.
+
+If an intermediate remains necessary, reuse a compatible staging resource.
+
+I would keep readback explicitly opt-in. Avoid maintaining a continuously updated CPU mirror simply to make occasional diagnostics cheaper.
+
+This change should be coordinated with HCSR-034 so the mipmap readback behavior remains correct.
+
+---
+
+<a id="hcsr-041"></a>
+
+## HCSR-041 — Deep hierarchy evaluation repeats ancestor calculations
+
+**Priority — Medium | Verified algorithmic cost, workload-dependent impact**
+
+**Locations**
+
+- [hcsr_scene_hierarchy.inc — 5–33](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.inc#L5)
+- [hcsr_scene_hierarchy.h — 89–125](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.h#L89)
+
+Each output placement independently walks its ancestor chain to resolve the final transformation.
+
+When inherited opacity is present, another traversal can be necessary.
+
+For shallow documents this is a reasonable GPU strategy. It avoids synchronization between parent and child writes, including the danger of applying an ancestor's transform twice.
+
+The potential problem is highly nested documents with many descendants sharing the same ancestry.
+
+| Output placements | Average ancestor depth | Approximate ancestor visits |
+|---:|---:|---:|
+| 10,000 | 5 | 50,000 |
+| 10,000 | 20 | 200,000 |
+| 10,000 | 100 | 1,000,000 |
+| 10,000 | 500 | 5,000,000 |
+
+The CPU reference calls can repeat comparable work.
+
+### Recommended correction
+
+I would measure this before changing the implementation.
+
+Collect the following counters.
+
+- Maximum hierarchy depth.
+- Average depth of output placements.
+- Total ancestor traversals.
+- Number of changed local nodes.
+- Number of affected descendants.
+- Time spent in the hierarchy compute pass.
+
+If deep structures prove expensive, investigate resolving common ancestor segments or selectively evaluating affected subtrees.
+
+I would retain the current independent evaluation for typical shallow documents. A more complicated algorithm may introduce dispatch and synchronization costs that outweigh the savings.
+
+Any alternative must also preserve transform multiplication order and opacity accuracy.
+
+---
+
+# 3. Regression test quality
+
+<a id="hcsr-042"></a>
+
+## HCSR-042 — The render recovery test can pass with stale geometry
+
+**Severity — High for regression protection | Confirmed test defect**
+
+**Location**
+
+[hcsr_render_recovery_smoke.gd — 14–39](modules/html_css/tests/hcsr_render_recovery_smoke.gd#L14)
+
+The test creates a red rectangle.
+
+```css
+#box {
+    width: 80px;
+    height: 60px;
+    background: red;
+}
+```
+
+It then changes its width.
+
+```gdscript
+view.set_element_attribute("box", "style", "width:90px")
+```
+
+After waiting for recovery, it checks:
+
+```gdscript
+if image.get_pixel(20, 20).r < 0.9:
+```
+
+The pixel at `(20, 20)` is red both before and after the change.
+
+| Pixel | Initial geometry | Updated geometry |
+|---|---|---|
+| `(20, 20)` | Red | Red |
+| `(75, 20)` | Red | Red |
+| `(85, 20)` | Transparent | Red |
+| `(95, 20)` | Transparent | Transparent |
+
+The existing check verifies that some old scene content survived. It cannot establish that the updated geometry was successfully rendered.
+
+This is especially relevant to HCSR-017 from Part 2.
+
+### Recommended correction
+
+Verify all three regions.
+
+```gdscript
+var image := output.texture.get_image()
+
+assert(image.get_pixel(20, 20).r > 0.9)
+assert(image.get_pixel(85, 20).r > 0.9)
+assert(image.get_pixel(95, 20).a < 0.1)
+```
+
+Also compare the recovered image against a fresh rendering of the final document.
+
+The existing fault injection mechanism is useful. It should be extended to cover failures after partial geometry preparation, after the first output has drawn, during resize and during ordered canvas preparation.
+
+---
+
+<a id="hcsr-043"></a>
+
+## HCSR-043 — Multi-output synchronization tests can conceal temporary presentation failures
+
+**Priority — Medium to high | Confirmed test limitation**
+
+**Locations**
+
+- [hcsr_runtime_v9_multi_output_atomic_probe.gd — 46–59](modules/html_css/tests/hcsr_runtime_v9_multi_output_atomic_probe.gd#L46)
+- [hcsr_runtime_v9_multi_output_resize_probe.gd — 36–42](modules/html_css/tests/hcsr_runtime_v9_multi_output_resize_probe.gd#L36)
+- [hcsr_retained_transition_multi_output_smoke.gd — 66–70](modules/html_css/tests/hcsr_retained_transition_multi_output_smoke.gd#L66)
+
+Several tests repeatedly wait for the outputs to become consistent.
+
+For example, the atomic probe permits up to 600 process frames for a matching generation.
+
+The retained transition test skips frames where secondary and primary generations differ.
+
+```gdscript
+if generation <= baseline_generation or secondary.generation != generation:
+    continue
+```
+
+These tests are useful for verifying eventual recovery and final output.
+
+They cannot establish same-frame synchronization throughout the transition.
+
+There is already a stronger implementation in [hcsr_multi_output_smoke.gd — 164–177](modules/html_css/tests/hcsr_multi_output_smoke.gd#L164), which explicitly fails when mixed generations are observed.
+
+### Recommended correction
+
+Create separate tests for three different guarantees.
+
+| Guarantee | Required observation |
+|---|---|
+| Same-frame appearance | Check the first `frame_post_draw` after the mutation |
+| Synchronized presentation | Check every affected host frame for mixed generations and pixels |
+| Failure recovery | Permit retries while verifying that previous valid pixels remain coherent |
+
+Tests should distinguish an expected recovery delay caused by an injected failure from ordinary rendering latency.
+
+---
+
+# 4. Native hierarchy and submission contract assessment
+
+I reviewed all of the following together.
+
+- [hcsr_scene_hierarchy.h](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.h)
+- [hcsr_scene_hierarchy.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.inc)
+- [hcsr_scene_opacity.h](thirdparty/hcsr_newest/native/include/hcsr_scene_opacity.h)
+- [hcsr_submission_contract.h](thirdparty/hcsr_newest/native/include/hcsr_submission_contract.h)
+
+There are several things here that I consider particularly good.
+
+### Hierarchy patch validation
+
+The implementation validates patches before applying them.
+
+It checks:
+
+- Node indices.
+- Ascending patch order.
+- Stable topology.
+- Finite transform values.
+- Valid opacity encoding.
+
+This prevents partially applying a malformed patch sequence.
+
+The full-revision fallback when the expected base revision is unavailable is also appropriate.
+
+### Independent opacity inheritance
+
+Separating inherited CSS opacity from the transform hierarchy is a useful design decision.
+
+The implementation does not assume that every visual dependency follows the same ancestry relationship.
+
+The CPU reference and shared GPU implementation also use compatible opacity representations.
+
+### Per-slot changed-node accumulation
+
+The implementation in [hcsr_scene_hierarchy.h — 139–175](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.h#L139) is particularly interesting.
+
+```cpp
+struct hierarchy_slot {
+    std::vector<uint32_t> changed;
+    std::vector<uint8_t> pending;
+    uint64_t revision;
+    bool full_update;
+};
+```
+
+It accumulates changes separately for each GPU resource slot, coalesces adjacent uploads and clears pending changes only on commit.
+
+**This is one of the best existing examples of the cache behavior I would like to see reused elsewhere in HCSR.**
+
+It has several desirable properties.
+
+- A consumer can temporarily lag without requiring a complete update.
+- Repeated changes to the same entry are deduplicated.
+- Missing revision history can be recovered through a full update.
+- Failed uploads can preserve pending work.
+- Successful completion is explicit.
+
+I would investigate extracting its general dirty-range and commit behavior for other resource types.
+
+### Submission contract failure
+
+The submission contract aborts the process when exceptions are unavailable and an internal precondition fails.
+
+That is severe, but the file explicitly defines these as internal preconditions following validation.
+
+I have not established a valid document that reaches such a failure. I am therefore leaving this as a future call-site review item, without classifying it as a rendering defect.
+
+---
+
+# 5. Architectural recommendation after three installments
+
+A pattern is becoming clear across the renderer.
+
+The individual systems already contain many of the mechanisms needed to make the architecture reliable. They apply those mechanisms inconsistently.
+
+| System | Existing strength | Identified weakness |
+|---|---|---|
+| Raster atlas | Resource identities and reclamation | Failed requests can become invisible |
+| Geometry cache | Placement-independent reuse | Incomplete preparation can appear valid |
+| Backdrop cache | Selective dependency tracking | Missing clip transformation dependency |
+| Hierarchy slots | Explicit pending changes and commit | Repeated ancestor traversal |
+| Presentation outputs | Shared logical document | Publication can precede completion |
+| GPU target management | Stable public texture proxy | Replacement can discard the last valid target |
+| OpenGL pools | Reusable intermediates | Cleanup depends on the calling path |
+
+## The harmonization I would pursue
+
+I would organize the common behavior around three small reusable mechanisms.
+
+### 1. Revision and validity tracking
+
+```text
+Requested revision
+        │
+        ▼
+Prepare resource
+        │
+        ├── Failure → Preserve retry requirement
+        │
+        ▼
+Commit completed revision
+```
+
+Geometry, raster resources, backdrop masks and presentations all need this behavior.
+
+### 2. Shared dirty-range tracking
+
+Use the existing hierarchy slot implementation as a starting point for:
+
+- Geometry uploads.
+- Primitive uploads.
+- Clip definitions.
+- Hierarchy nodes.
+- Other suitable GPU data tables.
+
+Keep actual uploads backend-specific.
+
+### 3. Centralized presentation target ownership
+
+A target should own or explicitly reference all the resources associated with its lifetime.
+
+```text
+Presentation target
+├── Public texture proxy
+├── Render texture
+├── Canvas texture
+├── Optional mipmapped texture
+├── Compositing intermediates
+├── Backdrop intermediates
+└── Published frame metadata
+```
+
+Resizing, suspending and destroying a presentation would go through the same resource retirement mechanism.
+
+The existing architecture is close enough to this that I would favor incremental changes.
+
+---
+
+# 6. Recommended priority
+
+| Order | Finding | Benefit | Implementation risk |
+|---:|---|---|---|
+| 1 | HCSR-031 — First backdrop activation | Same-frame correctness | Low–medium |
+| 2 | HCSR-030 — Premature frame publication | Presentation correctness | Medium |
+| 3 | HCSR-037 — OpenGL resize retention | GPU memory stability | Low–medium |
+| 4 | HCSR-042 — Recovery test | Regression protection | Low |
+| 5 | HCSR-033 — Target replacement | Failure resilience | Medium |
+| 6 | HCSR-032 — Multi-output publication | Presentation consistency | Medium |
+| 7 | HCSR-036 — Stylesheet discovery | CSS accuracy | Medium |
+| 8 | HCSR-034 — Mipmap readback | API correctness | Medium |
+| 9 | HCSR-038 — Suspended raster demand | Memory and rendering performance | Low–medium |
+| 10 | HCSR-043 — Synchronization tests | Regression protection | Low |
+| 11 | HCSR-035 — Device scale metadata | Metadata consistency | Low |
+| 12 | HCSR-039 — Mutex scope | Reduced contention | Medium |
+| 13 | HCSR-040 — Readback allocation | Diagnostic performance | Low–medium |
+| 14 | HCSR-041 — Hierarchy evaluation | Deep document performance | Higher |
+
+The same-frame findings deserve priority over performance improvements.
+
+---
+
+# 7. Exact coverage ledger
+
+All lines of the following files have been inspected. Additional files consulted to verify callers have not been included in this count.
+
+### Godot backend and presentation
+
+Directory — [modules/html_css](modules/html_css)
+
+| File | Lines reviewed |
+|---|---:|
+| `backend/html_surface_hcsr_newest_backend.h` | 1–113 |
+| `backend/html_surface_hcsr_newest_backend.cpp` | 1–1,726 |
+| `html_texture.h` | 1–72 |
+| `html_texture.cpp` | 1–243 |
+| `html_view_output.h` | 1–40 |
+| `html_view_output.cpp` | 1–107 |
+| `doc_classes/HTMLViewOutput.xml` | 1–56 |
+| **Subtotal** | **2,357** |
+
+### Native HCSR hierarchy and submission contracts
+
+Directory — [thirdparty/hcsr_newest/native/include](thirdparty/hcsr_newest/native/include)
+
+| File | Lines reviewed |
+|---|---:|
+| `hcsr_scene_hierarchy.h` | 1–178 |
+| `hcsr_scene_hierarchy.inc` | 1–34 |
+| `hcsr_scene_opacity.h` | 1–19 |
+| `hcsr_submission_contract.h` | 1–21 |
+| **Subtotal** | **252** |
+
+### Regression tests
+
+Directory — [modules/html_css/tests](modules/html_css/tests)
+
+| File | Lines reviewed |
+|---|---:|
+| `hcsr_render_recovery_smoke.gd` | 1–40 |
+| `hcsr_runtime_v9_multi_output_atomic_probe.gd` | 1–63 |
+| `hcsr_runtime_v9_multi_output_resize_probe.gd` | 1–46 |
+| `hcsr_newest_secondary_output_smoke.gd` | 1–88 |
+| `hcsr_hidden_output_low_processor_smoke.gd` | 1–125 |
+| `hcsr_multi_output_smoke.gd` | 1–387 |
+| `hcsr_retained_transition_multi_output_smoke.gd` | 1–121 |
+| **Subtotal** | **870** |
+
+**Part 3 complete — 14 additional findings, HCSR-030 through HCSR-043.**
+
+The next installment will cover `html_render_surface`, `html_view`, their frame scheduling, input routing, canvas integration and associated tests. This should allow me to establish the remaining details behind HCSR-031 and investigate whether ordinary HTML mutations, initial presentation, visibility changes or input events can experience similar same-frame problems.
+
+The full review remains in progress. No files have been modified.
+
+---
+
+<a id="part-4"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR review — Part 4
+
+**Verdict — The current frame scheduling architecture is worth preserving, but the Godot integration contains several lifecycle problems that can undermine its same-frame guarantee.**
+
+I have now reviewed the complete `HTMLView` and `HTMLRenderSurface` implementations, including their input handling, backend selection, presentation callbacks, viewport management and associated tests.
+
+The most important discovery is that there are two separate decisions governing presentation. Godot decides what canvas commands to execute, and HCSR subsequently decides what the current document requires. Some operations assume those decisions have already been synchronized.
+
+I also found a path that can discard accepted startup mutations, a problem with clearing live documents, and unnecessary work performed by every HTMLView, including views that never use backdrop filters.
+
+## Review progress
+
+Vendored libraries remain excluded.
+
+| Metric | Part 4 | Cumulative |
+|---|---:|---:|
+| Files reviewed completely | 16 | 61 |
+| Lines reviewed | 4,797 | 14,481 |
+| First-party review scope | | 215,650 |
+| **Completion** | | **6.72%** |
+| Remaining lines | | 201,169 |
+| New findings | 15 | 58 |
+
+The pinned revisions remain Godot `605edc7359` and HCSR `cb8b96f8b4`.
+
+I have continued the read-only review without launching the editor, building, executing tests or modifying files.
+
+---
+
+# 1. Follow-up from Part 3
+
+<a id="hcsr-031-update"></a>
+
+## HCSR-031 — First backdrop activation can miss the current frame
+
+**Severity — High | Ordering now confirmed**
+
+I investigated the complete Godot execution sequence behind this finding.
+
+**Locations**
+
+- [main.cpp — 5138–5170](main/main.cpp#L5138)
+- [canvas_item.cpp — 144–181](scene/main/canvas_item.cpp#L144)
+- [canvas_item.cpp — 541–552](scene/main/canvas_item.cpp#L541)
+- [rendering_server_default.cpp — 445–455](servers/rendering/rendering_server_default.cpp#L445)
+- [html_view.cpp — 593–607](modules/html_css/html_view.cpp#L593)
+- [html_surface_hcsr_newest_backend.cpp — 958–963](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L958)
+
+The relevant sequence is:
+
+```text
+Godot script processing
+        │
+        ▼
+Deferred message queue flush
+        │
+        ▼
+CanvasItem::_redraw_callback()
+        │
+        ▼
+HTMLView::NOTIFICATION_DRAW
+        │
+        ├── Select canvas preparation callback
+        └── Record texture drawing command
+        │
+        ▼
+RenderingServer::draw()
+        │
+        ▼
+frame_pre_draw
+        │
+        ▼
+HCSR prepares current document
+        │
+        └── Discovers whether backdrop input is required
+        │
+        ▼
+Godot executes canvas commands
+```
+
+The callback selection happens using the previous value of `canvas_required`.
+
+When HCSR subsequently discovers that the current frame requires a backdrop, calling `queue_redraw()` schedules a deferred update. Godot has already passed the normal message queue flush for that draw.
+
+### Existing test coverage misses this case
+
+[The first-frame smoke test — 137–155](modules/html_css/tests/hcsr_first_frame_smoke.gd#L137) enables the backdrop and waits eight frames before moving it.
+
+That verifies the movement of an established backdrop.
+
+It does not verify the first activation.
+
+### Recommendation
+
+Install the persistent preparation adapter whenever ordered backdrop submission is enabled.
+
+Allow its existing render-thread guard to determine whether the current frame actually needs work.
+
+I now consider the scheduling inconsistency established. The exact visual symptom still requires runtime reproduction.
+
+---
+
+# 2. Rendering and lifecycle defects
+
+<a id="hcsr-044"></a>
+
+## HCSR-044 — Switching backends can discard accepted startup mutations
+
+**Severity — High | Confirmed control-flow defect**
+
+**Locations**
+
+- [html_view.cpp — 656–665](modules/html_css/html_view.cpp#L656)
+- [html_render_surface.cpp — 254–271](modules/html_css/html_render_surface.cpp#L254)
+- [html_surface_hcsr_newest_factory.cpp — 77–87](modules/html_css/backend/html_surface_hcsr_newest_factory.cpp#L77)
+- [html_surface_hcsr_newest_backend.cpp — 1314–1349](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1314)
+
+When a GPU HTMLView does not yet have valid viewport dimensions, the view can temporarily select the CPU backend.
+
+Startup mutations are stored inside that backend.
+
+When the view enters the tree with a valid size, Godot can replace the temporary CPU backend with a GPU backend.
+
+The old backend is deleted.
+
+Its pending mutations are deleted with it.
+
+### Example
+
+```gdscript
+var view := HTMLView.new()
+
+view.backend_preference = HTMLView.BACKEND_GPU_AUTO
+view.size = Vector2(400, 200)
+view.html = "<div id='title'>Loading</div>"
+
+var result := view.set_element_text("title", "Ready")
+assert(result == OK)
+
+add_child(view)
+```
+
+On a configuration where entry into the tree selects a different backend, the final document can display `Loading` despite the mutation having returned `OK`.
+
+The replacement backend receives the original document resource and presentation configuration. The pending mutation journal is not transferred.
+
+### Why the existing tests miss it
+
+The startup mutation test adds the view to the tree before applying the mutations.
+
+[hcsr_newest_startup_mutations_smoke.gd — 17–25](modules/html_css/tests/hcsr_newest_startup_mutations_smoke.gd#L17)
+
+By that point, backend selection has already occurred.
+
+### Recommended correction
+
+Move ownership of accepted startup mutations above the replaceable renderer backend.
+
+`HTMLRenderSurface` is the natural owner.
+
+Alternatively, defer creation of the temporary rendering backend while still accepting and validating document mutations through a backend-independent service.
+
+The first rendered frame must include all accepted startup changes.
+
+---
+
+<a id="hcsr-045"></a>
+
+## HCSR-045 — Clearing a live document can leave its previous pixels visible
+
+**Severity — High | Confirmed missing invalidation path**
+
+**Locations**
+
+- [html_render_surface.cpp — 158–171](modules/html_css/html_render_surface.cpp#L158)
+- [html_render_surface.cpp — 765–766](modules/html_css/html_render_surface.cpp#L765)
+- [html_surface_hcsr_newest_backend.cpp — 800–808](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L800)
+- [html_surface_hcsr_newest_backend.cpp — 1106–1128](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1106)
+
+Consider this ordinary operation.
+
+```gdscript
+view.document = null
+```
+
+The backend updates its document reference, clears pending mutations and marks the document dirty.
+
+However, host-frame preparation immediately returns when the document is null.
+
+```cpp
+if (backend == nullptr ||
+    document.is_null() ||
+    !document->is_source_valid())
+    return;
+```
+
+The placeholder path only updates the texture when:
+
+```cpp
+state->active_generation == 0
+```
+
+A previously rendered document has a nonzero generation.
+
+There is consequently no normal path here that replaces its existing visible texture.
+
+The old native scene also remains allocated until another rebuild or teardown.
+
+### Consequences
+
+- A removed document can remain visible.
+- Previous backdrop information can survive.
+- Secondary textures can continue exposing old content.
+- Hit testing can still consult the old native scene.
+- The previous document can retain renderer resources.
+
+### Recommended correction
+
+Introduce an explicit empty-document transition.
+
+It should:
+
+1. Cancel existing interactions.
+2. Invalidate the current scene and document-dependent resources.
+3. Clear or replace active presentation textures.
+4. Clear published frame and backdrop metadata.
+5. Produce a defined empty presentation for existing secondary outputs.
+
+Keep temporary source-loading failures separate from deliberate document removal. An editor temporarily referencing a missing file may reasonably retain the previous picture.
+
+---
+
+<a id="hcsr-046"></a>
+
+## HCSR-046 — A missing or invalid document can keep the rendering scheduler awake indefinitely
+
+**Severity — High for idle applications | Confirmed scheduling defect**
+
+**Locations**
+
+- [html_render_surface.cpp — 765–766](modules/html_css/html_render_surface.cpp#L765)
+- [html_view.cpp — 437–448](modules/html_css/html_view.cpp#L437)
+- [html_view.cpp — 609–622](modules/html_css/html_view.cpp#L609)
+- [html_surface_hcsr_newest_backend.cpp — 761–771](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L761)
+
+This is related to HCSR-045 but has an independent performance consequence.
+
+Document and viewport changes set `needs_another_frame`.
+
+The surface's preparation function returns before servicing that request when the document is missing or invalid.
+
+The HTMLView subsequently evaluates:
+
+```cpp
+frame_render_pending =
+    surface->has_pending_frame_request() ||
+    surface->has_pending_output();
+```
+
+It then keeps internal processing enabled.
+
+Internal processing requests another redraw.
+
+### Feedback loop
+
+```text
+Document unavailable
+        │
+        ▼
+Pending frame remains set
+        │
+        ▼
+Internal processing requests redraw
+        │
+        ▼
+Frame preparation exits early
+        │
+        └────────── Repeat
+```
+
+For an empty HTMLView, a cleared document, or a temporarily invalid resource, this can defeat low-processor-usage mode.
+
+This is especially relevant to desktop applications and the Godot editor, where static interfaces should consume very little processing time.
+
+### Recommended correction
+
+Distinguish between pending executable work and waiting for an external document change.
+
+An unavailable document should consume its current scheduling request and remain dormant until a relevant change occurs.
+
+Add an idle test covering an empty view, a cleared live document and an invalid document source.
+
+---
+
+<a id="hcsr-047"></a>
+
+## HCSR-047 — The first GPU presentation can retain the placeholder canvas command
+
+**Severity — High | Strongly supported, runtime verification needed**
+
+**Locations**
+
+- [html_view.cpp — 598–606](modules/html_css/html_view.cpp#L598)
+- [html_texture.cpp — 201–209](modules/html_css/html_texture.cpp#L201)
+- [html_texture.cpp — 108–118](modules/html_css/html_texture.cpp#L108)
+- [image_texture.cpp — 148–152](scene/resources/image_texture.cpp#L148)
+
+HCSR has a stable texture proxy. That is a good mechanism for enabling a canvas command to continue working when the underlying render target changes.
+
+However, the proxy is not used consistently.
+
+When `HTMLTexture2D` contains an external GPU texture, `draw_rect()` submits the stable proxy RID.
+
+When it contains the initial CPU or placeholder image, it delegates to:
+
+```cpp
+texture->draw_rect(...)
+```
+
+`ImageTexture::draw_rect()` submits its own internal texture RID.
+
+### Potential sequence
+
+1. The HTMLView initially contains a placeholder image.
+2. Godot records a canvas command referencing that image's RID.
+3. HCSR prepares its first GPU frame.
+4. The stable proxy is redirected to the new GPU texture.
+5. The old placeholder image is released.
+6. The current canvas command still references the placeholder's RID.
+
+This shares the timing problem identified in HCSR-031.
+
+The raw HTML texture may already be correct while the composed Godot viewport displays an earlier or empty result.
+
+### Recommended correction
+
+Use the stable proxy RID for all three drawing methods, regardless of whether the current storage is CPU-backed or GPU-backed.
+
+- `draw()`
+- `draw_rect()`
+- `draw_rect_region()`
+
+Then verify both the raw texture and the composed viewport on the very first frame after adding an HTMLView.
+
+---
+
+<a id="hcsr-048"></a>
+
+## HCSR-048 — Secondary output coordinate conversion can disagree with the actual CSS viewport
+
+**Severity — Medium to high | Confirmed mathematical discrepancy**
+
+**Locations**
+
+- [html_view.cpp — 956–995](modules/html_css/html_view.cpp#L956)
+- [html_view.cpp — 1086–1091](modules/html_css/html_view.cpp#L1086)
+- [html_view_output.cpp — 59–75](modules/html_css/html_view_output.cpp#L59)
+
+`VIEWPORT_SIZE_PHYSICAL_SIZE` intentionally ignores the configured `logical_size`.
+
+It derives CSS layout dimensions from the hosting viewport.
+
+Secondary output coordinate conversion, however, uses:
+
+```cpp
+owner->get_logical_size()
+```
+
+That returns the configured property.
+
+### Example
+
+```gdscript
+view.logical_size = Vector2i(320, 180)
+view.viewport_size_mode = HTMLView.VIEWPORT_SIZE_PHYSICAL_SIZE
+```
+
+Assume a 1920 × 1080 host window and a 960 × 540 secondary output.
+
+The output center is `(480, 270)`.
+
+| Calculation | Result |
+|---|---|
+| Actual CSS viewport center | `(960, 540)` |
+| Current `output_to_logical()` result | `(160, 90)` |
+
+An application using this method to route a 3D raycast into the HTML document can target a completely different element.
+
+### Recommended correction
+
+Expose a single authoritative effective logical viewport size.
+
+Use it consistently for:
+
+- CSS layout.
+- Main presentation coordinate conversion.
+- Secondary presentation coordinate conversion.
+- Output aspect-ratio validation.
+- Hit testing.
+- Element rectangle conversion.
+
+Keep the configured property available independently for Inspector serialization.
+
+---
+
+<a id="hcsr-049"></a>
+
+## HCSR-049 — Changing viewport mode can invalidate existing output aspect ratios
+
+**Severity — Medium | Confirmed missing validation**
+
+**Locations**
+
+- [html_view.cpp — 997–1011](modules/html_css/html_view.cpp#L997)
+- [html_view.cpp — 1769–1777](modules/html_css/html_view.cpp#L1769)
+- [html_view.cpp — 756–761](modules/html_css/html_view.cpp#L756)
+
+The implementation carefully prevents changing `logical_size` to a different aspect ratio while secondary outputs exist.
+
+It does not apply the same validation when the effective logical size changes through a viewport mode switch or a physical viewport resize.
+
+### Example
+
+An application creates a 16:9 interface and a 16:9 secondary output.
+
+```gdscript
+view.logical_size = Vector2i(1280, 720)
+var output := view.create_output(Vector2i(640, 360))
+```
+
+It then switches to physical-size mode inside a square viewport.
+
+The output remains 640 × 360, while the actual layout can become square.
+
+The existing aspect-ratio guarantee has been bypassed.
+
+### Recommended correction
+
+Centralize effective viewport validation.
+
+For existing outputs, define an explicit policy for a physical viewport whose aspect ratio changes. Possible approaches include preserving the original logical layout or using a defined content rectangle and corresponding input mapping.
+
+Silently stretching the document is undesirable.
+
+---
+
+<a id="hcsr-050"></a>
+
+## HCSR-050 — Public focus APIs are unimplemented in the current HCSR backend
+
+**Severity — Medium to high for interactive forms | Confirmed**
+
+**Locations**
+
+- [html_view.cpp — 1980–1994](modules/html_css/html_view.cpp#L1980)
+- [html_render_surface.cpp — 642–650](modules/html_css/html_render_surface.cpp#L642)
+- [html_surface_backend.h — 162–163](modules/html_css/backend/html_surface_backend.h#L162)
+- [html_surface_hcsr_newest_backend.h](modules/html_css/backend/html_surface_hcsr_newest_backend.h)
+- [HTMLView.xml — 319–330](modules/html_css/doc_classes/HTMLView.xml#L319)
+
+Godot publicly exposes:
+
+```gdscript
+view.focus_element("search")
+view.blur_focused_element()
+```
+
+Both methods are documented.
+
+Both are forwarded through `HTMLRenderSurface`.
+
+The current HCSR backend has no overrides for these methods.
+
+The inherited implementations return `ERR_UNAVAILABLE`.
+
+### Visible consequences
+
+Applications cannot reliably request:
+
+- Initial input focus.
+- Programmatic focus movement.
+- Removal of focus styling.
+- Activation of the expected text caret through these methods.
+- Focus restoration after opening a dialog.
+
+### Recommended correction
+
+Connect these methods to the native focus system, including the appropriate focus state changes, CSS invalidation and caret updates within the current frame.
+
+The native ABI already contains a focus-related input kind. Its exact suitability for targeted element focus should be established when reviewing the native input implementation.
+
+---
+
+<a id="hcsr-051"></a>
+
+## HCSR-051 — Pointer interaction can survive document replacement
+
+**Severity — Medium to high | Confirmed missing interaction reset, resulting activation requires reproduction**
+
+**Locations**
+
+- [html_view.cpp — 1290–1310](modules/html_css/html_view.cpp#L1290)
+- [html_view.cpp — 1624–1627](modules/html_css/html_view.cpp#L1624)
+- [html_view.cpp — 2164–2184](modules/html_css/html_view.cpp#L2164)
+- [html_view.cpp — 2213–2245](modules/html_css/html_view.cpp#L2213)
+
+The host remembers the pressed element and compares it against the release target.
+
+When both targets have a stable native identifier, matching is based exclusively on that identifier.
+
+```cpp
+return p_pressed.stable_target_id ==
+       p_released.stable_target_id;
+```
+
+Replacing the document does not explicitly reset the host's stored pointer interaction.
+
+### Example
+
+1. The user presses a button on page A.
+2. An application replaces the document while the mouse is held.
+3. Page B creates a button at the same position.
+4. The user releases the mouse.
+
+If the native object identifiers are reused across scene creation, the old press can be matched against the new document.
+
+Even when identifiers differ, hover state can refer to an element belonging to the previous document.
+
+### Recommended correction
+
+Associate interaction targets with a document instance identifier.
+
+Cancel active pointer and scrollbar interactions when replacing the document or backend.
+
+The comparison should require both the same document instance and the same stable target.
+
+I would avoid binding this to every visual generation, because normal animations and style changes should not cancel an otherwise valid press.
+
+---
+
+<a id="hcsr-052"></a>
+
+## HCSR-052 — Reentrant hover callbacks can produce duplicate leave events or erase new interactions
+
+**Severity — Medium | Confirmed unsafe event ordering**
+
+**Location**
+
+[html_view.cpp — 1348–1369](modules/html_css/html_view.cpp#L1348)
+
+When the pointer leaves an element, the current host hover implementation emits the signal before clearing the previous state.
+
+```cpp
+_emit_pointer_phase(
+    SNAME("leave"),
+    pointer_hover_hit,
+    ...
+);
+
+pointer_hover_active = false;
+pointer_hover_hit = HTMLElementHit();
+```
+
+Godot signal handlers are allowed to execute application code immediately.
+
+### Example
+
+```gdscript
+func _on_element_pointer_event(
+        phase, id, action, button, payload):
+    if phase == &"leave":
+        view.cancel_pointer_interaction()
+```
+
+The cancellation handler can still observe the previous hover as active.
+
+It can emit additional events for an interaction that was already ending.
+
+A handler that starts another interaction can also have its state overwritten when control returns to `_update_host_pointer_hover()`.
+
+Interestingly, `_end_host_pointer_interaction()` already handles this problem correctly by copying and clearing state before delivering callbacks.
+
+[html_view.cpp — 1371–1394](modules/html_css/html_view.cpp#L1371)
+
+### Recommended correction
+
+Apply that same ordering consistently to hover transitions and mouse release operations.
+
+This is a good opportunity to harmonize interaction state management without altering public event semantics.
+
+---
+
+# 3. Performance and unnecessary work
+
+<a id="hcsr-053"></a>
+
+## HCSR-053 — Every HTMLView constructs a backdrop shader and auxiliary Control
+
+**Priority — Medium to high for applications with many views | Confirmed unnecessary allocation**
+
+**Locations**
+
+- [html_view.cpp — 771–799](modules/html_css/html_view.cpp#L771)
+- [html_view.cpp — 2309–2320](modules/html_css/html_view.cpp#L2309)
+
+Every `HTMLView` calls:
+
+```cpp
+_ensure_backdrop_filter_canvas();
+```
+
+That creates:
+
+- A `Shader`.
+- A `ShaderMaterial`.
+- An internal `ColorRect`.
+- Associated rendering resources.
+
+The backdrop property defaults to false.
+
+Additionally, GPU backends using ordered backdrop submission explicitly bypass this auxiliary rendering mechanism.
+
+The implementation therefore creates these objects even when they will never be used.
+
+### Example
+
+For 100 HTMLViews that do not use the fallback backdrop canvas, the implementation creates 100 shader resources, 100 material resources and 100 additional Controls.
+
+Godot or its graphics backend may internally share compiled shader code. The per-view objects and their initialization still exist.
+
+### Recommended correction
+
+Create the auxiliary canvas only after establishing that it is required.
+
+```cpp
+if (surface->uses_ordered_backdrop_submission() ||
+        !backdrop_filter_enabled) {
+    disable_existing_backdrop_if_needed();
+    return;
+}
+
+_ensure_backdrop_filter_canvas();
+```
+
+Share the shader resource across views where applicable.
+
+The existing shared premultiplied-alpha material demonstrates the appropriate lifetime management pattern.
+
+---
+
+<a id="hcsr-054"></a>
+
+## HCSR-054 — A single presentation update can perform redundant backdrop and canvas refreshes
+
+**Priority — Medium | Confirmed redundant invocation paths**
+
+**Locations**
+
+- [html_view.cpp — 437–441](modules/html_css/html_view.cpp#L437)
+- [html_view.cpp — 667–671](modules/html_css/html_view.cpp#L667)
+- [html_render_surface.cpp — 347–356](modules/html_css/html_render_surface.cpp#L347)
+- [html_view.cpp — 593–600](modules/html_css/html_view.cpp#L593)
+
+When presentation changes, `HTMLRenderSurface::consume_pending_output_state()` calls `_notify_changed()`.
+
+That invokes `HTMLView::_surface_changed()`.
+
+The callback performs:
+
+```cpp
+update_minimum_size();
+_update_backdrop_filter_canvas();
+queue_redraw();
+```
+
+Control then returns to `_frame_pre_draw()`, which again performs:
+
+```cpp
+_update_backdrop_filter_canvas();
+queue_redraw();
+```
+
+The following drawing notification updates the backdrop canvas again.
+
+Godot can coalesce repeated `queue_redraw()` requests. The preceding function calls and renderer state updates still occur.
+
+### Additional overhead
+
+The minimum size is derived from the document's default size when enabled. Ordinary hover animations and changes to HTML pixels generally do not change that property.
+
+### Recommended correction
+
+Separate notifications for:
+
+- Document size changes.
+- Presentation pixel changes.
+- Backdrop configuration changes.
+- Target replacement.
+
+Only update minimum-size information when its inputs change.
+
+Use one authoritative presentation notification for each completed frame.
+
+---
+
+<a id="hcsr-055"></a>
+
+## HCSR-055 — Document and viewport updates repeatedly synchronize the entire backend state
+
+**Priority — Medium | Confirmed redundant work**
+
+**Locations**
+
+- [html_render_surface.cpp — 51–74](modules/html_css/html_render_surface.cpp#L51)
+- [html_render_surface.cpp — 100–106](modules/html_css/html_render_surface.cpp#L100)
+- [html_render_surface.cpp — 158–171](modules/html_css/html_render_surface.cpp#L158)
+- [html_render_surface.cpp — 319–333](modules/html_css/html_render_surface.cpp#L319)
+
+Several setters call `_sync_backend_state()` and then immediately call `render_now()`.
+
+`render_now()` calls `_sync_backend_state()` again.
+
+Each synchronization updates or checks:
+
+- Viewport dimensions.
+- Device scale.
+- Document reference.
+- Background transparency.
+- Background color.
+- Placeholder background.
+- Backdrop enablement.
+- Main presentation suspension.
+- Every presentation output binding.
+
+Most of those operations individually acquire the backend mutex.
+
+The intermediate setters often have equality checks, which is good. The method calls, locks and output traversal still happen.
+
+### Recommended correction
+
+Use a small configuration structure for values that belong together.
+
+Apply the configuration once per actual change, with the backend comparing old and new values under one lock.
+
+Retain full synchronization when creating or replacing a backend.
+
+This is a low-risk harmonization opportunity.
+
+---
+
+<a id="hcsr-056"></a>
+
+## HCSR-056 — Mouse interaction performs avoidable hit testing, allocations and string formatting
+
+**Priority — Medium to high for input-heavy applications | Verified implementation cost**
+
+**Locations**
+
+- [html_view.cpp — 1348–1369](modules/html_css/html_view.cpp#L1348)
+- [html_view.cpp — 2051–2075](modules/html_css/html_view.cpp#L2051)
+- [html_view.cpp — 2162–2198](modules/html_css/html_view.cpp#L2162)
+- [html_activation_engine.cpp — 33–64](modules/html_css/bridge/html_activation_engine.cpp#L33)
+- [html_surface_hcsr_newest_backend.cpp — 1509–1551](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1509)
+
+I found three related costs.
+
+### A. Duplicate hit testing on initial press
+
+The press path obtains a hit.
+
+```cpp
+const bool has_press_hit =
+    _hit_test(html_position, pointer_press_hit);
+```
+
+If the pointer has not entered that target, it calls `_update_host_pointer_hover()`.
+
+That function performs another hit test at the same position.
+
+Each backend hit test can involve native calls, UTF-8 conversion, temporary vectors and attribute queries.
+
+The already obtained hit could be passed to the hover handler.
+
+### B. Building event payloads for every move
+
+The host constructs a dictionary containing element metadata and a second attributes dictionary when delivering pointer phases.
+
+This occurs even when application code has no listener interested in those events.
+
+Applications using high-frequency mouse input can incur significant object and dictionary churn.
+
+### C. Formatting disabled debug messages
+
+Several input paths use:
+
+```cpp
+html_view_input_trace(vformat(...));
+```
+
+The `vformat()` expression executes before the trace function checks whether tracing is enabled.
+
+Wheel, pan and mouse-button input can consequently perform diagnostic formatting even when tracing is disabled.
+
+### Recommended correction
+
+- Reuse the initial hit-test result.
+- Separate lightweight internal hover state from public signal payload construction.
+- Construct detailed payloads only when required.
+- Guard string formatting at the call site.
+
+I would preserve the ordering of actual input events. Coalescing input indiscriminately could break pointer phases, drag interactions and callbacks.
+
+---
+
+<a id="hcsr-057"></a>
+
+## HCSR-057 — The active renderer reports scheduler counters that it never updates
+
+**Priority — Medium | Confirmed diagnostic defect**
+
+**Locations**
+
+- [html_view.cpp — 431–549](modules/html_css/html_view.cpp#L431)
+- [html_view.cpp — 1072–1083](modules/html_css/html_view.cpp#L1072)
+
+The publicly exposed diagnostics include:
+
+```text
+submitted
+no_visual_output
+superseded_by_newer_revision
+physical_pool_blocked
+preparation_failed
+submission_failed
+```
+
+Several corresponding counters are updated exclusively inside the alternative compilation branch:
+
+```cpp
+#ifdef HTML_CSS_USE_HCSR_NEWEST
+    // Current scheduler
+#else
+    // Other scheduler
+#endif
+```
+
+For the current renderer, the counters for preparation failures and submission failures are never incremented in that alternative scheduler code.
+
+The newer backend does expose separate recovery and synchronization information, but a consumer inspecting the top-level counters may incorrectly conclude that no failures occurred.
+
+There is a related issue with the `render_error` signal. The reviewed HTMLView implementation emits it for failed action callbacks, while several actual rendering failures are reported through engine error logging and backend diagnostics.
+
+### Recommended correction
+
+Define diagnostics according to events the active renderer actually observes.
+
+| Counter | Recommended meaning |
+|---|---|
+| `preparations` | Scene preparation attempts |
+| `recordings` | Completed command recording |
+| `presentations` | Successfully published outputs |
+| `preparation_failures` | Failed resource or scene preparation |
+| `recording_failures` | Failed GPU or CPU rendering |
+| `retries` | Recovery attempts |
+| `same_frame_misses` | Requested presentation missing the expected host frame |
+
+Remove obsolete counters or explicitly classify them as unavailable for the selected backend.
+
+Accurate instrumentation is important before using existing measurements to justify architectural work.
+
+---
+
+# 4. Same-frame scheduling under low-processor mode
+
+<a id="hcsr-058"></a>
+
+## HCSR-058 — A late script mutation may fail to wake rendering during the current process frame
+
+**Severity — High for desktop applications | Strongly supported, runtime reproduction needed**
+
+**Locations**
+
+- [html_view.cpp — 1615–1622](modules/html_css/html_view.cpp#L1615)
+- [html_view.cpp — 609–622](modules/html_css/html_view.cpp#L609)
+- [scene_tree.cpp — 1316–1323](scene/main/scene_tree.cpp#L1316)
+- [main.cpp — 5164–5170](main/main.cpp#L5164)
+
+This is particularly relevant to applications such as DeepDesktopGodot and ExtractAndTranslate.
+
+The current `_queue_frame_render()` function performs:
+
+```cpp
+_note_frame_budget_request();
+frame_render_request_generation++;
+frame_render_pending = true;
+
+if (is_inside_tree()) {
+    set_process_internal(true);
+}
+```
+
+The actual redraw request occurs in the internal processing notification.
+
+In low-processor-usage mode, Godot can skip rendering entirely when `RenderingServer::has_changed()` is false.
+
+### Potential sequence
+
+```text
+Frame N
+  HTMLView currently idle
+  HTMLView internal processing has already passed
+  Later application script changes HTML
+  HCSR marks a frame as pending
+  No RenderingServer redraw has been requested yet
+  Godot skips drawing
+
+Frame N+1
+  HTMLView internal processing wakes
+  Redraw is requested
+  HCSR finally prepares and presents the mutation
+```
+
+Whether another unrelated Godot change happens to wake rendering determines whether this symptom becomes visible.
+
+### Recommended correction
+
+On transition from idle to pending, immediately request the necessary redraw.
+
+For example, conceptually:
+
+```cpp
+void HTMLView::_queue_frame_render() {
+    _note_frame_budget_request();
+    frame_render_request_generation++;
+
+    const bool was_pending = frame_render_pending;
+    frame_render_pending = true;
+
+    if (is_inside_tree()) {
+        set_process_internal(true);
+
+        if (!was_pending) {
+            RenderingServer::get_singleton()->request_redraw();
+        }
+    }
+}
+```
+
+The precise implementation should account for visible canvas changes and secondary-output-only rendering.
+
+Scene preparation would still occur at `frame_pre_draw`, after all scripts have finished.
+
+### Existing test limitation
+
+The hidden-output low-processor smoke test allows up to four process loops for several changes.
+
+[hcsr_hidden_output_low_processor_smoke.gd — 31–40](modules/html_css/tests/hcsr_hidden_output_low_processor_smoke.gd#L31)
+
+That is useful for detecting stalls. It permits the one-frame delay being investigated here.
+
+---
+
+# 5. Assessment of existing tests
+
+I want to highlight several tests that are genuinely useful.
+
+## First-frame rendering test
+
+[hcsr_first_frame_smoke.gd](modules/html_css/tests/hcsr_first_frame_smoke.gd)
+
+This is the strongest rendering correctness test I have reviewed so far.
+
+It checks:
+
+- The exact host frame.
+- The first composed image after mutation.
+- Specific expected pixels.
+- Whether that image differs from the previous presentation.
+- Whether that image remains identical after settling.
+
+The combination is excellent.
+
+I would expand this existing test with the following cases.
+
+| Additional case | Finding covered |
+|---|---|
+| First-ever visible HTMLView frame | HCSR-047 |
+| Enable a previously absent backdrop | HCSR-031 |
+| Remove the final backdrop | HCSR-030 |
+| Mutate before entering the scene tree | HCSR-044 |
+| Clear a live document | HCSR-045 |
+| Resize while changing backdrop configuration | HCSR-031, HCSR-037 |
+| Change device scale during animation | HCSR-035 |
+| Mutate an idle view in low-processor mode | HCSR-058 |
+
+## Startup mutations
+
+[hcsr_newest_startup_mutations_smoke.gd](modules/html_css/tests/hcsr_newest_startup_mutations_smoke.gd)
+
+The implementation checks several important cases, including dependent mutations, renamed elements, replacement documents and ordered form writes.
+
+The explicit A → B → A form-state test is particularly valuable. I had considered whether the form setter equality optimization could lose the final write, but the existing test and backend's pending-state handling provide sufficient evidence to leave that concern unreported for now.
+
+## Pointer cancellation
+
+[hcsr_pointer_cancel_target_smoke.gd](modules/html_css/tests/hcsr_pointer_cancel_target_smoke.gd)
+
+This test correctly distinguishes the pressed element from the currently hovered element.
+
+I would preserve those semantics while addressing reentrant callbacks and document replacement.
+
+---
+
+# 6. Other observations requiring later investigation
+
+These are not included in the 15 new findings.
+
+### CPU fallback backdrop accuracy
+
+The auxiliary Godot backdrop shader approximates blur through mip-level selection, takes the maximum blur radius and applies other color operations afterward.
+
+It also applies rounded geometry to mask coverage.
+
+This potentially creates accuracy differences for:
+
+- Multiple blur operations.
+- Ordered filter chains.
+- Overlapping backdrop regions.
+- Masks already containing rounded coverage.
+- Nonuniform scaling.
+
+However, the current GPU renderer bypasses this shader, and I want to establish exactly which supported configurations still execute it before counting these as active rendering defects.
+
+### Keyboard behavior
+
+The Godot-to-HCSR key mapping is narrow.
+
+I will compare it with the managed input ABI before classifying missing navigation, text editing and key-repeat behavior.
+
+### Backend replacement and external texture references
+
+The surface recreates secondary outputs during backend replacement. A material that retained a previous backend's texture may continue holding the orphaned proxy.
+
+The expected stability contract across explicit backend changes needs further examination.
+
+---
+
+# 7. Architectural recommendation after Part 4
+
+There is now enough evidence to identify a specific improvement to the same-frame architecture.
+
+## Keep the existing frame boundary
+
+Preparing the document after script execution through `frame_pre_draw` is a good design.
+
+I would keep it.
+
+## Make persistent canvas commands independent of changing renderer state
+
+The current architecture sometimes requires rebuilding Godot canvas commands after HCSR has already decided what the current presentation requires.
+
+That dependency should be eliminated wherever possible.
+
+```text
+Persistent Godot canvas configuration
+├── Stable texture proxy
+├── Persistent preparation adapter
+└── Shared default material
+            │
+            ▼
+Current-frame HCSR preparation
+├── Resolve document changes
+├── Resolve raster demand
+├── Prepare geometry and resources
+└── Determine backdrop requirements
+            │
+            ▼
+Current-frame canvas execution
+├── Execute preparation when required
+├── Render current presentation
+└── Publish completed metadata
+```
+
+The static canvas configuration would remain valid through ordinary HTML changes, target replacement, backdrop activation and resource transitions.
+
+This approach could improve both latency reliability and CPU overhead.
+
+## Move document-dependent state above renderer replacement
+
+The current backend owns more than rendering resources.
+
+It also owns pending document mutations, input state and scene lifetime.
+
+I would establish clearer ownership boundaries.
+
+| State | Recommended owner |
+|---|---|
+| HTML document resource | Render surface |
+| Accepted startup mutations | Render surface |
+| Effective viewport configuration | Render surface |
+| Document instance identity | Render surface |
+| Public presentation identity | Render surface |
+| Native scene execution | HCSR runtime |
+| Raster resources | Renderer and shared atlas |
+| GPU targets | Renderer |
+| API-specific submission | Renderer backend |
+
+This does not require introducing asynchronous scene processing or an extra frame of presentation latency.
+
+---
+
+# 8. Priority for future fixes
+
+| Priority | Finding | Expected benefit |
+|---:|---|---|
+| 1 | HCSR-031 — First backdrop activation | Same-frame correctness |
+| 2 | HCSR-047 — Placeholder canvas RID | First-frame correctness |
+| 3 | HCSR-044 — Lost startup mutations | Application reliability |
+| 4 | HCSR-045 — Clearing live documents | Rendering correctness |
+| 5 | HCSR-046 — Pending invalid documents | Idle CPU/GPU usage |
+| 6 | HCSR-058 — Late mutation wakeup | Desktop interaction latency |
+| 7 | HCSR-048 — Output coordinates | 3D and secondary output accuracy |
+| 8 | HCSR-051 — Interaction after replacement | Input correctness |
+| 9 | HCSR-052 — Reentrant hover callbacks | Interaction reliability |
+| 10 | HCSR-050 — Missing focus implementation | Form functionality |
+| 11 | HCSR-053 — Unused backdrop resources | Initialization and memory |
+| 12 | HCSR-054 — Duplicate refreshes | CPU overhead |
+| 13 | HCSR-055 — Repeated synchronization | Locking and CPU overhead |
+| 14 | HCSR-056 — Input allocations | Interaction performance |
+| 15 | HCSR-049 — Output aspect validation | Output consistency |
+| 16 | HCSR-057 — Diagnostic counters | Measurement reliability |
+
+HCSR-031 remains an existing finding from Part 3 and is not counted twice.
+
+---
+
+# 9. Exact coverage ledger
+
+### Godot presentation and scheduling
+
+Directory — [modules/html_css](modules/html_css)
+
+| File | Lines reviewed |
+|---|---:|
+| `html_render_surface.cpp` | 1–806 |
+| `html_render_surface.h` | 1–176 |
+| `html_view.cpp` | 1–2,336 |
+| `html_view.h` | 1–292 |
+| **Subtotal** | **3,610** |
+
+### Backend contracts and activation
+
+| File | Lines reviewed |
+|---|---:|
+| `backend/html_surface_backend.h` | 1–175 |
+| `backend/html_surface_backend_factory.h` | 1–27 |
+| `backend/html_surface_hcsr_newest_factory.cpp` | 1–87 |
+| `bridge/html_activation_engine.cpp` | 1–64 |
+| `bridge/html_activation_engine.h` | 1–49 |
+| **Subtotal** | **402** |
+
+### Regression tests
+
+Directory — [modules/html_css/tests](modules/html_css/tests)
+
+| File | Lines reviewed |
+|---|---:|
+| `hcsr_first_frame_smoke.gd` | 1–171 |
+| `hcsr_newest_startup_mutations_smoke.gd` | 1–147 |
+| `hcsr_pointer_phase_smoke.gd` | 1–104 |
+| `hcsr_newest_pointer_leave_smoke.gd` | 1–58 |
+| `hcsr_pointer_cancel_target_smoke.gd` | 1–87 |
+| `hcsr_viewport_size_modes_smoke.gd` | 1–106 |
+| `hcsr_frame_budget_smoke.gd` | 1–112 |
+| **Subtotal** | **785** |
+
+**Part 4 complete — 15 new findings, HCSR-044 through HCSR-058.**
+
+The next installment will concentrate on the document resource, asset provider, stylesheet resolution, text shaping, font management and their associated cache invalidation paths. I want to determine how much unnecessary work occurs before HCSR reaches the raster atlas, and whether font fallback, resource replacement or scaling can produce incorrect text geometry.
+
+**Overall progress is 6.72%, with 201,169 first-party lines remaining.** No files have been changed.
+
+---
+
+<a id="part-5"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR review — Part 5 — Invalidation, mutations and publication
+
+**Verdict — The architecture already has a good foundation for incremental rendering. The largest optimization opportunity identified so far is eliminating unnecessary document-wide work that occurs before the renderer reaches its incremental publication system.**
+
+This installment was particularly interesting. Several operations that appear to be localized optimizations still perform work proportional to the entire document.
+
+I also found a concrete CSS selector invalidation defect, an inconsistency in stylesheet replacement, and situations where unrelated changes in the same mutation batch can cause unnecessary invalidation.
+
+The encouraging part is that these can largely be addressed while preserving your synchronous architecture and the existing rendering model.
+
+## Review progress
+
+| Metric | Part 5 | Cumulative |
+|---|---:|---:|
+| Files reviewed completely | 9 | 70 |
+| Lines reviewed | 2,744 | 17,225 |
+| First-party review scope | | 215,650 |
+| **Completion** | | **7.99%** |
+| Remaining lines | | 198,425 |
+| New findings | 13 | 71 |
+
+Vendored libraries remain excluded. I also inspected relevant portions of the native exports, document compiler, paint packet builder, transform system and input system to verify the findings. Those additional files have not been counted as completed.
+
+No files have been modified or built.
+
+---
+
+# 1. How the managed rendering pipeline actually works
+
+One correction to my earlier assessment is that `SceneRuntime.cs` is primarily a registry of scene instances and document sources.
+
+The main production frame execution path used by Godot is implemented in [Exports.cs — 706–846](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L706).
+
+The following is the current execution sequence.
+
+```text
+Godot frame_pre_draw
+        │
+        ▼
+Native SceneStep
+        │
+        ├── Update animation time
+        ├── Apply environment changes
+        ├── Flush pending DOM mutations
+        │       ├── Resolve form ownership
+        │       ├── Resolve CSS dependencies
+        │       ├── Compare computed styles
+        │       ├── Update layout if required
+        │       ├── Update transforms if required
+        │       └── Update semantics
+        │
+        ├── Resolve image metadata
+        ├── Process queued input
+        ├── Resize viewport if required
+        ├── Process pending scroll requests
+        ├── Advance scrolling
+        ├── Advance animations
+        │
+        ▼
+ScenePaintPacketBuilder
+        │
+        ├── Unchanged
+        ├── Placement
+        ├── Appearance
+        └── Rebuild
+        │
+        ▼
+Native packet construction or reuse
+        │
+        ▼
+Godot rendering backend
+```
+
+The publication system has four distinct routes.
+
+| Route | Purpose | Relative expected cost |
+|---|---|---|
+| `Unchanged` | Reuse the existing packet | Very low |
+| `Placement` | Refresh placement while retaining drawing definitions | Low |
+| `Appearance` | Replace affected drawing records | Moderate |
+| `Rebuild` | Reconstruct the drawing schedule | Highest |
+
+The route selection is implemented in [ScenePublicationWork.cs — 30–52](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationWork.cs#L30).
+
+**The important discovery is that HCSR can spend considerable CPU time before it even reaches the `Unchanged` decision.**
+
+That distinction matters when interpreting cache hit rates and rendering benchmarks.
+
+---
+
+# 2. Rendering correctness defects
+
+<a id="hcsr-059"></a>
+
+## HCSR-059 — Interactive CSS selectors can fail when multiple adjacent sibling combinators are involved
+
+**Severity — High | Confirmed algorithmic defect**
+
+**Locations**
+
+- [SceneIncrementalStyles.cs — 356–406](thirdparty/hcsr_newest/src/Renderer.Scene/SceneIncrementalStyles.cs#L356)
+- [SceneStructuralStyles.cs — 186–203](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStructuralStyles.cs#L186)
+- [SceneDocumentCompiler.cs — 2908–2939](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2908)
+
+This is the clearest rendering defect in this installment.
+
+Consider the following HTML.
+
+```html
+<div class="trigger">Hover me</div>
+<div class="separator"></div>
+<div class="panel">Panel</div>
+```
+
+```css
+.panel {
+    background: red;
+}
+
+.trigger:hover + .separator + .panel {
+    background: green;
+}
+```
+
+The full selector matcher understands the complete selector.
+
+However, when hover changes, the incremental style system determines which elements might need to be reconsidered.
+
+For the `+` combinator, it only visits the immediately following sibling and that sibling's descendants.
+
+```csharp
+if (next == "+")
+{
+    var sibling = NextElementSibling(
+        siblings, ref siblingIndex);
+
+    if (sibling is not null)
+        foreach (var candidate in sibling.TraverseDepthFirst())
+            yield return candidate;
+}
+```
+
+In this example, it visits `.separator`.
+
+It does not reach `.panel`.
+
+The actual target of the CSS rule can therefore remain red even though the selector now matches.
+
+### Why this is particularly interesting
+
+The structural style system already contains a solution to essentially the same problem.
+
+Its implementation explicitly recognizes that subsequent combinators can reach additional siblings.
+
+```csharp
+// Later combinators may reach further siblings
+// (.a + .b + .c).
+```
+
+Consequently, a class-based version of the same interaction can behave differently from a hover-based version.
+
+```css
+.trigger.active + .separator + .panel {
+    background: green;
+}
+```
+
+### Recommended correction
+
+Unify the candidate traversal logic used by structural and interactive style invalidation.
+
+As an immediate correctness fix, conservatively visit subsequent siblings when the selector contains further combinators.
+
+The longer-term implementation should follow the actual remaining selector chain, allowing it to stop as soon as the possible subject set is exhausted.
+
+Add tests for:
+
+```css
+.a:hover + .b + .c
+.a:focus + .b ~ .c
+.a:checked + .b + .c
+.a:hover + .b + .c .child
+```
+
+Test both entering and leaving the matching state.
+
+This is an excellent example of why harmonizing equivalent subsystems is valuable.
+
+---
+
+<a id="hcsr-060"></a>
+
+## HCSR-060 — Replacing a stylesheet can modify the wrong stylesheet
+
+**Severity — High | Confirmed identity defect**
+
+**Location**
+
+[SceneMutationSystem.cs — 633–663](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L633)
+
+The stylesheet replacement API targets a `<style>` element by its identifier.
+
+However, after locating that element, the implementation searches the stylesheet collection using the previous CSS contents.
+
+```csharp
+var sheetIndex = Array.FindIndex(
+    sheets,
+    sheet => (sheet.AuthoredCss ?? sheet.Css) == previousCss
+);
+```
+
+This assumes that stylesheet contents uniquely identify their owner.
+
+They do not.
+
+### Example
+
+```html
+<style id="first">
+.box { background: red; }
+</style>
+
+<style id="second">
+.box { background: red; }
+</style>
+
+<div class="box"></div>
+```
+
+The application calls:
+
+```gdscript
+view.replace_stylesheet_text(
+    "second",
+    ".box { background: blue; }"
+)
+```
+
+The intended stylesheet is the second one.
+
+The implementation can replace the first matching stylesheet instead.
+
+The unchanged second stylesheet then overrides the replacement because it occurs later in cascade order.
+
+| Sheet | Intended result | Possible current result |
+|---|---|---|
+| First | Red | Blue |
+| Second | Blue | Red |
+| Final rendered color | **Blue** | **Red** |
+
+The text stored in the DOM can also disagree with the actual stylesheet collection.
+
+### Recommended correction
+
+Associate each stylesheet with a stable source identity.
+
+For embedded stylesheets, preserve the owning scene object identifier or another stable stylesheet identifier during compilation.
+
+Use content equality for sharing immutable parsed data. Use ownership identity for mutation.
+
+That distinction would allow identical stylesheets to share compiled data safely while preserving their independent cascade positions.
+
+---
+
+<a id="hcsr-061"></a>
+
+## HCSR-061 — Updating an initially empty stylesheet can terminate rendering
+
+**Severity — High | Confirmed exception path, parser representation requires verification**
+
+**Locations**
+
+- [SceneMutationSystem.cs — 640–645](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L640)
+- [Exports.cs — 1075–1077](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1075)
+- [Exports.cs — 1091–1139](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1091)
+
+Consider a document with a reserved dynamic stylesheet.
+
+```html
+<style id="theme"></style>
+```
+
+This is a natural pattern for an application intending to inject its theme later.
+
+```gdscript
+view.replace_stylesheet_text(
+    "theme",
+    "body { background: #222; }"
+)
+```
+
+The implementation contains:
+
+```csharp
+if (textNodes.Length == 0)
+    throw new InvalidOperationException(
+        "The style element has no text node."
+    );
+```
+
+The native mutation validation only checks whether the target is a style element.
+
+If the HTML parser represents an empty style element without a text child, the mutation passes target validation and subsequently throws during application.
+
+The native scene step converts that exception into a scene failure. The Godot backend can then treat it as terminal.
+
+### Recommended correction
+
+Allow an empty stylesheet to acquire its first text node.
+
+Register the replacement at the original stylesheet's cascade position.
+
+If a particular stylesheet cannot be changed, reject that individual operation with a recoverable diagnostic.
+
+An ordinary dynamic theme update should never freeze the entire document.
+
+---
+
+<a id="hcsr-062"></a>
+
+## HCSR-062 — Changing an option's displayed text can leave its submitted value stale
+
+**Severity — Medium to high | Confirmed inconsistent state update**
+
+**Locations**
+
+- [SceneDocumentCompiler.cs — 410–456](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L410)
+- [SceneMutationSystem.cs — 337–368](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L337)
+- [SceneMutationSystem.cs — 159–199](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L159)
+
+During initial compilation, an option without an explicit value derives its value from its label.
+
+```csharp
+values[index] =
+    element.Attributes.TryGetValue("value", out var value)
+        ? value ?? string.Empty
+        : labels[index];
+```
+
+When the option's text changes later, `RefreshOptionLabel()` updates its displayed label and the select's list of option labels.
+
+It does not update the corresponding implicit option value.
+
+### Example
+
+```html
+<select id="language">
+    <option id="en">English</option>
+    <option id="fr">French</option>
+</select>
+```
+
+```gdscript
+view.set_element_text("en", "English (US)")
+```
+
+The displayed text can become `English (US)` while the internal value remains `English`.
+
+A later selection request using the visible text can fail to find the option.
+
+The selected control's reported value may also remain stale.
+
+### Recommended correction
+
+Create a single option-state refresh operation that updates:
+
+- Display label.
+- Explicit or implicit value.
+- Selected control value.
+- Relevant form selector state.
+- Accessibility state.
+- Intrinsic layout demand.
+
+Preserve explicitly authored values.
+
+A mutated document and a newly compiled equivalent document should produce the same result.
+
+---
+
+<a id="hcsr-063"></a>
+
+## HCSR-063 — The style invalidation cache can reuse an incorrect classification for `offset-path`
+
+**Severity — Medium to high | Confirmed incomplete cache dependency, visual impact needs reproduction**
+
+**Locations**
+
+- [SceneInvalidation.cs — 360–375](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInvalidation.cs#L360)
+- [SceneInvalidation.cs — 406–421](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInvalidation.cs#L406)
+- [ScenePositioningSystem.cs — 19–30](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePositioningSystem.cs#L19)
+
+The style classifier caches decisions using:
+
+```csharp
+ClassificationKey(
+    string Property,
+    CssValue? Before,
+    CssValue? After,
+    bool DefinitePositioned
+)
+```
+
+Several properties bypass this cache because their invalidation requirements depend on the element's descendants.
+
+The excluded properties include:
+
+```csharp
+"transform"
+"translate"
+"rotate"
+"scale"
+"perspective"
+"filter"
+"backdrop-filter"
+"will-change"
+```
+
+However, `offset-path` is missing.
+
+Further down, the classifier explicitly recognizes that changing `offset-path` can establish a containing block.
+
+It can then call:
+
+```csharp
+HasOutOfFlowDescendant(node)
+```
+
+That result depends on the individual node and cannot be determined from the current cache key.
+
+### Example
+
+Two elements receive the same motion-path declaration in one mutation.
+
+```html
+<div class="card"></div>
+
+<div class="card">
+    <div style="position:absolute;width:50%"></div>
+</div>
+```
+
+The first has no absolutely positioned descendants.
+
+The second does.
+
+If the first classification is reused for the second, the necessary subtree layout invalidation can be omitted from that decision.
+
+Subsequent transform processing may compensate for some positioning changes, but a containing-block size change can require actual layout.
+
+### Recommended correction
+
+Include `offset-path` in the hierarchy-dependent classification path.
+
+More generally, define the dependency characteristics next to the classification rule itself so adding a new property does not require updating an independent exclusion list elsewhere.
+
+---
+
+# 3. Major optimization findings
+
+<a id="hcsr-064"></a>
+
+## HCSR-064 — Every nonempty DOM mutation batch triggers a document-wide image scan
+
+**Priority — Very high | Confirmed unnecessary traversal**
+
+**Locations**
+
+- [Exports.cs — 1135–1139](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1135)
+- [Exports.cs — 746–749](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L746)
+- [HostImageResolver.cs — 81–114](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostImageResolver.cs#L81)
+
+This is one of the most promising optimizations identified across all five installments.
+
+At the end of the pending mutation flush, the native implementation unconditionally performs:
+
+```csharp
+state.NeedsImageMetadataRefresh = true;
+```
+
+The next step consequently calls the host image resolver.
+
+The resolver performs:
+
+```csharp
+foreach (var node in scene.TraverseDepthFirst())
+{
+    if (!node.TryGet<ReplacedContentComponent>(out var replaced)
+        || ...)
+        continue;
+
+    ...
+}
+```
+
+It walks the whole document.
+
+Already resolved images are correctly skipped, so this does not mean every image is decoded again. The entire tree traversal and component checking still take place.
+
+### Operations that can trigger the scan
+
+```gdscript
+view.set_element_text("clock", "15:32:41")
+```
+
+```gdscript
+view.set_element_style("button", "background: blue")
+```
+
+```gdscript
+view.set_form_control_value("search", "hello")
+```
+
+Even a batch containing only unchanged or rejected mutations can reach the metadata refresh assignment.
+
+### Theoretical cost
+
+Assume a document with 20,000 scene objects.
+
+| Mutation batches per second | Scene-object visits per second |
+|---:|---:|
+| 1 | 20,000 |
+| 10 | 200,000 |
+| 60 | 1,200,000 |
+| 144 | 2,880,000 |
+
+These visits occur solely for image discovery, potentially in a document without any images.
+
+### Recommended correction
+
+Maintain a scene-owned collection of image nodes requiring metadata resolution.
+
+Populate it when:
+
+- An image is created.
+- An image source changes.
+- A relevant resource base changes.
+- An image's metadata is explicitly invalidated.
+- A newly generated content object requires image metadata.
+
+The existing `RefreshImageSource()` method already provides a natural place to register changed sources.
+
+Keep a full discovery pass during initial document creation and as a conservative recovery path.
+
+This preserves same-frame metadata resolution and can reduce unchanged image discovery work from **O(total document objects)** to **O(changed images)**.
+
+---
+
+<a id="hcsr-065"></a>
+
+## HCSR-065 — Every style-changing transaction performs a document-wide details-element scan
+
+**Priority — Very high | Confirmed unnecessary traversal**
+
+**Locations**
+
+- [SceneMutationSystem.cs — 832](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L832)
+- [SceneHtmlElementBehaviorSystem.cs — 9–22](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L9)
+
+After resolving styles, the mutation system always calls:
+
+```csharp
+SceneHtmlElementBehaviorSystem.ApplyRenderingState(scene);
+```
+
+That function iterates over every object in the scene.
+
+```csharp
+foreach (var details in scene.ObjectsInTreeOrder)
+{
+    if (!details.TryGet<DetailsStateComponent>(out var state)
+        || state.Open)
+        continue;
+
+    ...
+}
+```
+
+Its purpose is to hide the appropriate content of closed `<details>` elements.
+
+That behavior is important. The traversal is unnecessarily broad.
+
+### Example
+
+A large application contains 15,000 scene objects and no `<details>` elements.
+
+A button changes its hover state.
+
+Even if the incremental style classifier determines that there are no relevant hover rules, the style transaction can still execute this scan.
+
+### Recommended correction
+
+Maintain a collection of live `<details>` elements, or preferably closed details elements affected by the current style operation.
+
+A particularly cheap initial improvement would be:
+
+```csharp
+if (scene.ClosedDetailsCount == 0)
+    return;
+```
+
+Then progressively narrow updates to details owners whose rendered child state may have changed.
+
+This optimization has a very favorable potential benefit-to-risk ratio.
+
+---
+
+<a id="hcsr-066"></a>
+
+## HCSR-066 — Changing one CSS class takes a complete computed-style snapshot of the document
+
+**Priority — Very high | Confirmed document-wide work**
+
+**Locations**
+
+- [SceneStructuralStyles.cs — 20–22](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStructuralStyles.cs#L20)
+- [SceneInvalidation.cs — 219–238](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInvalidation.cs#L219)
+- [SceneStructuralStyles.cs — 143–151](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStructuralStyles.cs#L143)
+- [SceneInvalidation.cs — 288–340](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInvalidation.cs#L288)
+
+Consider the following simple application.
+
+```css
+.button {
+    background: gray;
+}
+
+.button.active {
+    background: green;
+}
+```
+
+```gdscript
+view.set_element_attribute(
+    "button",
+    "class",
+    "button active"
+)
+```
+
+The structural style resolution path begins with:
+
+```csharp
+var before = SceneComputedStyleSnapshot.Capture(scene);
+```
+
+That captures the entire scene.
+
+The snapshot constructs a dictionary of computed styles and a set of object identifiers.
+
+After resolving the selected style subjects, the implementation compares against the entire scene again.
+
+There is already an optimization for property maps sharing underlying values, which is good. It avoids deeply comparing every property of every unchanged node.
+
+However, it does not eliminate:
+
+- Full scene traversal.
+- Object identifier collection.
+- Creation of snapshot entries.
+- Construction of property-map wrappers.
+- Full scene comparison.
+- Temporary dictionaries and hash sets.
+
+### The surprising consequence
+
+An inline style change and an equivalent class change can have substantially different CPU costs.
+
+```gdscript
+view.set_element_style(
+    "button",
+    "background:green"
+)
+```
+
+versus:
+
+```gdscript
+view.set_element_attribute(
+    "button",
+    "class",
+    "button active"
+)
+```
+
+The inline style path already has a more localized snapshot mechanism.
+
+### Recommended correction
+
+Determine the potentially affected subjects before capturing the snapshot.
+
+Capture previous values for that dependency set only.
+
+Keep conservative full-scene handling for selectors and generated content whose effects cannot yet be bounded safely.
+
+In particular, preserve correctness for:
+
+- `:has()`.
+- Sibling combinators.
+- Counters.
+- Generated content.
+- Inheritance.
+- Container queries.
+- Structural selectors.
+
+This is potentially a major improvement for application interfaces that rely heavily on toggling CSS classes.
+
+---
+
+<a id="hcsr-067"></a>
+
+## HCSR-067 — Class and attribute invalidation repeatedly search the entire document for already-known nodes
+
+**Priority — High | Confirmed algorithmic inefficiency**
+
+**Location**
+
+[SceneStructuralStyles.cs — 91–128](thirdparty/hcsr_newest/src/Renderer.Scene/SceneStructuralStyles.cs#L91)
+
+The implementation already knows which object identifiers changed.
+
+```csharp
+changedClasses
+changedAttributes
+```
+
+It also has access to a scene-wide object lookup table.
+
+Nevertheless, for each relevant selector compound, it performs:
+
+```csharp
+foreach (var changed in objects.Where(
+    node => changedClasses.ContainsKey(node.Id)))
+```
+
+The equivalent operation occurs for attribute changes.
+
+This scans the object array once for every relevant compound.
+
+### Example
+
+A document contains:
+
+- 10,000 objects.
+- 100 CSS selector compounds depending on `.active`.
+- One button whose class changed.
+
+The implementation can perform approximately one million object identifier membership checks just to rediscover the same changed button.
+
+The actual selector matching and style computation costs are additional.
+
+### Recommended correction
+
+Resolve the changed object identifiers once.
+
+Conceptually:
+
+```csharp
+var changedNodes = changedClasses.Keys
+    .Where(scene.ObjectsById.ContainsKey)
+    .Select(id => scene.ObjectsById[id])
+    .ToArray();
+```
+
+Then process the changed nodes directly.
+
+A subsequent improvement would index selector dependencies by class and attribute name so unrelated rules need not be searched either.
+
+The first improvement is particularly attractive because it can preserve the existing candidate-selection algorithm.
+
+---
+
+<a id="hcsr-068"></a>
+
+## HCSR-068 — Interactive pseudo-element rules can scan the entire document twice per rule
+
+**Priority — High | Confirmed algorithmic cost**
+
+**Location**
+
+[SceneIncrementalStyles.cs — 272–307](thirdparty/hcsr_newest/src/Renderer.Scene/SceneIncrementalStyles.cs#L272)
+
+The interactive pseudo-element path temporarily restores previous interaction states and evaluates matching rules against every scene object.
+
+It then restores the new interaction states and performs the complete evaluation again.
+
+```csharp
+foreach (var rule in rules)
+    foreach (var node in objects)
+        if (Matches(node, rule))
+            ...
+```
+
+This happens twice.
+
+### Example
+
+```css
+.button:hover::before {
+    background: red;
+}
+
+.card:hover::after {
+    opacity: 1;
+}
+```
+
+Suppose a document has 20,000 objects and 20 relevant pseudo-element rules.
+
+The candidate evaluation can reach approximately 800,000 object-rule checks per interaction transaction.
+
+That is before accounting for the internal cost of selector matching.
+
+### Recommended correction
+
+Use the same candidate-subject discovery system as ordinary interactive selectors.
+
+Pseudo-elements still require special handling when generated content appears or disappears, but the operation that identifies potential owners can be shared.
+
+I would also distinguish between:
+
+- Existing pseudo-elements changing appearance.
+- Pseudo-elements changing layout.
+- Pseudo-elements being created or removed.
+
+A color change on an existing `::before` element should ideally avoid a complete generated-content reconstruction.
+
+---
+
+<a id="hcsr-069"></a>
+
+## HCSR-069 — Unrelated mutations in one transaction can contaminate each other's invalidation domains
+
+**Priority — High | Confirmed over-invalidation**
+
+**Location**
+
+[SceneMutationSystem.cs — 784–859](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L784)
+
+The mutation system collects two broad pieces of information.
+
+- The set of affected objects.
+- The combined set of dirty domains.
+
+It subsequently applies the common domains to the affected objects.
+
+```csharp
+foreach (var objectId in affectedObjects)
+    invalidation.Mark(objectId, commonDirectDomains);
+```
+
+The style-derived path follows a similar pattern.
+
+### Example
+
+An application batches three changes.
+
+| Object | Actual change | Necessary work |
+|---|---|---|
+| A | Background color | Paint |
+| B | Transform | Placement |
+| C | Pointer events | Hit testing |
+
+The combined style invalidation contains paint, transformation and hit-testing work.
+
+That combination can be assigned to all three objects.
+
+| Object | Paint | Transform | Hit test |
+|---|---:|---:|---:|
+| A | Required | Unnecessary | Unnecessary |
+| B | Unnecessary | Required | Required |
+| C | Unnecessary | Unnecessary | Required |
+
+The implementation does track more precise sets for certain layout changes, which limits some of the impact.
+
+However, drawing revision tracking and transform-source selection can still receive overly broad object sets.
+
+### Recommended correction
+
+Preserve the association between affected objects and their independently classified products.
+
+For example:
+
+```csharp
+struct ObjectInvalidation
+{
+    public SceneObjectId Object;
+    public SceneDirtyDomain Domains;
+}
+```
+
+Retain a combined domain mask for quickly determining which processing stages must run.
+
+Use the per-object masks when determining which elements those stages should process.
+
+This is particularly valuable because mutation batching should improve performance. Currently, combining unrelated operations can partially undermine that benefit.
+
+---
+
+<a id="hcsr-070"></a>
+
+## HCSR-070 — Localized publication splices still traverse the complete drawing list
+
+**Priority — Medium to high | Confirmed algorithmic cost**
+
+**Locations**
+
+- [ScenePublicationPages.cs — 20–31](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationPages.cs#L20)
+- [ScenePublicationPages.cs — 116–150](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationPages.cs#L116)
+- [ScenePaintPacket.cs — 448–458](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L448)
+
+The renderer uses immutable publication pages containing up to 64 records.
+
+This is a good architecture for sharing unchanged data.
+
+However, after a localized insertion or removal, the implementation iterates over every resulting page.
+
+For each drawing page, it calls:
+
+```csharp
+var summary = page.SurfaceSummary();
+```
+
+`SurfaceSummary()` loops over every draw in that page to determine the number of surfaces and the first vertex.
+
+As a result, a small splice can still visit every drawing record in the document.
+
+### Example
+
+A document contains 100,000 drawing records.
+
+Opening a small dropdown adds 20 records.
+
+The immutable records can remain shared, but recalculating page summaries can still examine approximately 100,000 existing records.
+
+### Recommended correction
+
+Store the following information in each immutable page.
+
+```csharp
+int SurfaceCount;
+int FirstSurfaceVertex;
+```
+
+Compute it when constructing or finalizing that page.
+
+Reuse the summary for unchanged pages and recalculate it when a page is copied, modified or sliced.
+
+For 100,000 records and a page capacity of 64, that could reduce this particular operation from roughly 100,000 record examinations to about 1,563 page-summary reads.
+
+That is a theoretical reduction in work for the summary calculation, not a predicted 64× renderer improvement.
+
+The design already caches resource identities at page level. Surface summaries fit naturally into the same ownership model.
+
+---
+
+<a id="hcsr-071"></a>
+
+## HCSR-071 — Publication pages can retain oversized backing arrays and become fragmented after repeated edits
+
+**Priority — Medium | Confirmed storage behavior, practical impact requires measurement**
+
+**Location**
+
+[ScenePublicationPages.cs — 39–50, 58–76 and 116–162](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationPages.cs#L39)
+
+Surface-instance storage initially uses one contiguous array.
+
+```csharp
+FullStorage = source.ToArray();
+```
+
+Each surface page references the relevant part of that array.
+
+When a surface page is sliced, the new page continues referencing the original array.
+
+```csharp
+return new(
+    Values,
+    Offset + offset,
+    length,
+    VertexOffset
+);
+```
+
+The implementation deliberately copies material records during slicing to avoid retaining removed raster assets. That is a good decision.
+
+However, surface-coordinate records can keep a much larger original array alive through a small surviving slice.
+
+Additionally, repeated insertions and removals can produce numerous partially filled pages, because the splice implementation does not merge neighboring small pages.
+
+### Example
+
+A document starts with a large number of surface instances.
+
+A succession of localized edits removes most of those instances while preserving a small number of original records.
+
+The surviving records can keep the original backing array alive until a full reconstruction occurs.
+
+Repeated fragmentation also changes indexed access from direct division to binary searching the page offsets.
+
+### Recommended correction
+
+Monitor:
+
+- Live record count.
+- Referenced backing storage.
+- Page occupancy.
+- Number of publication pages.
+- Number of fragmented pages.
+
+Compact when the difference becomes significant.
+
+Use conservative thresholds, such as a substantial retained-to-live storage ratio, and ensure compaction preserves immutable records still used by older packet handles.
+
+I would avoid compacting every frame.
+
+---
+
+# 4. What the eight representative scenarios currently reveal
+
+This is the first useful assessment of the complete mutation path. Several downstream stages still require review before the full cost can be established.
+
+| Scenario | Current verified behavior | Assessment |
+|---|---|---|
+| Static document | Godot can skip scene stepping when no work is pending | Good |
+| Mouse movement without visual change | Input processing occurs, and interaction transitions can cause broader style-related scans | Needs optimization |
+| Background color change | Localized appearance publication is possible, but a DOM mutation can still trigger image and details scans | **High priority** |
+| Transform change | Placement-only GPU publication is supported when topology remains compatible | Good foundation |
+| Opacity change | Compositing can reuse drawing definitions, with additional paint-order work when crossing full opacity | Good foundation |
+| Scrolling | Placement and scroll systems are separated from drawing definitions | Further review needed |
+| Text replacement | Can request bounded subtree layout, but image metadata discovery still traverses the scene | **High priority** |
+| Structural DOM mutation | Specialized subtree paths exist, alongside full style snapshots and broad dependency collection | **High priority** |
+
+## A particularly revealing example
+
+Consider a 20,000-object document containing one button whose class changes from inactive to active.
+
+The reviewed code exposes the following potential work.
+
+| Operation | Approximate scale |
+|---|---:|
+| Capture previous computed styles | 20,000 objects |
+| Collect structural style objects | 20,000 objects |
+| Find affected owners | 20,000 objects |
+| Find changed nodes for 10 relevant selector compounds | 200,000 membership checks |
+| Compare computed styles | 20,000 objects |
+| Apply details rendering state | 20,000 objects |
+| Refresh image metadata | 20,000 objects |
+
+Several hundred thousand object visits or lookups can occur before counting actual selector matching, style computation, drawing reconstruction and GPU submission.
+
+This is an illustrative workload based on the verified loops. It is not a measured benchmark.
+
+**The application may ultimately change the appearance of only one button.**
+
+---
+
+# 5. Architectural improvements I would prioritize
+
+Based on these findings, I would introduce four improvements.
+
+## A. A single authoritative per-object change set
+
+HCSR already maintains several overlapping collections.
+
+- `affectedObjects`
+- `subtreeLayoutObjects`
+- `localizedStyleObjects`
+- `structuralStyleOwners`
+- `changedClasses`
+- `changedAttributes`
+- `DrawingObjects`
+- `LocalPlacementObjects`
+- Per-domain affected object sets
+
+Some describe different kinds of information and should remain distinct. However, the object identity and resulting rendering work could be coordinated more consistently.
+
+A conceptual design would be:
+
+```text
+Scene change set
+│
+├── Global dirty domains
+│
+├── Object A
+│   ├── Changed selector inputs
+│   ├── Changed properties
+│   └── Required rendering products
+│
+├── Object B
+│   └── Required rendering products
+│
+└── Object C
+    └── Required rendering products
+```
+
+The style, layout, paint, image and publication consumers could derive the relevant work from that common information.
+
+This would reduce repeated object discovery and prevent unrelated invalidations from becoming mixed.
+
+## B. A shared selector dependency engine
+
+There are currently separate approaches for:
+
+- Inline style changes.
+- Class changes.
+- Attribute changes.
+- Structural changes.
+- Interaction changes.
+- Pseudo-element changes.
+
+The sibling selector defect demonstrates the danger of maintaining separate traversal algorithms.
+
+I would retain specialized entry points while sharing the dependency traversal and candidate collection implementation.
+
+```text
+Changed input
+     │
+     ▼
+Find dependent selectors
+     │
+     ▼
+Calculate possible subjects
+     │
+     ▼
+Compare previous and current matches
+     │
+     ▼
+Classify changed computed properties
+```
+
+Conservative full-scene fallback should remain available wherever dependency correctness cannot be established.
+
+## C. Incremental registries for specialized scene objects
+
+Certain operations repeatedly traverse the entire document to find objects belonging to a particular category.
+
+Image discovery and details elements are the most obvious examples so far.
+
+I would investigate scene-owned registries for:
+
+- Unresolved images.
+- Closed details elements.
+- Active animations.
+- Active scroll containers.
+- Elements requiring conditional query evaluation.
+- Other specialized rendering dependencies discovered during later installments.
+
+These registries should be maintained by the existing scene mutation and compilation paths.
+
+I would avoid adding a registry for every component type. Each one needs a demonstrated traversal cost and a reliable update mechanism.
+
+## D. Better publication page metadata
+
+The current immutable page architecture is worth retaining.
+
+I would extend it with cached summaries and bounded fragmentation management.
+
+```text
+Publication page
+├── Immutable records
+├── Surface count
+├── First surface address
+├── Resource identities
+├── Storage occupancy
+└── Relocation information
+```
+
+This would allow localized edits to remain localized further into native publication.
+
+---
+
+# 6. What is already well designed
+
+There are several decisions here that I would explicitly protect during future optimization work.
+
+### Independent drawing and placement revisions
+
+[SceneInvalidation.cs — 70–110](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInvalidation.cs#L70)
+
+The implementation distinguishes scheduling work from actual drawing-product changes.
+
+A transform change does not automatically invalidate local drawing definitions.
+
+This is essential for efficient animation.
+
+### Conservative layout fallback
+
+[SceneMutationSystem.cs — 875–918](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L875)
+
+The renderer attempts local box updates and bounded subtree layout, then promotes to more comprehensive layout when necessary.
+
+This is the correct general approach for protecting rendering accuracy.
+
+Optimization work should improve the conditions under which localized layout is provably safe.
+
+### Publication acceptance
+
+[ScenePublicationState.cs — 23–31](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationState.cs#L23)
+
+The managed publication state accepts the completed packet and acknowledges drawing changes together.
+
+This is stronger than some of the native geometry preparation behavior identified in Part 2.
+
+I would consider adopting this explicit acceptance pattern throughout the renderer.
+
+### Scratch storage lifetime
+
+[ScenePublicationState.cs — 34–81](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePublicationState.cs#L34)
+
+The workspace reuses temporary storage and clears managed references when the lease ends.
+
+It also contains a policy for releasing exceptionally large buffers after the scene has become smaller.
+
+That is sensible memory management.
+
+### Immutable native packet references
+
+[Exports.cs — 811–831](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L811)
+
+When the managed packet and associated inputs remain unchanged, the native representation can be reused.
+
+Old public packet handles maintain their own references.
+
+This preserves the useful separation between scene mutation and the lifetime of already-issued rendering data.
+
+---
+
+# 7. Recommended implementation priority
+
+If we were beginning an optimization pass today, my recommendation would be:
+
+| Order | Finding | Potential benefit | Risk |
+|---:|---|---|---|
+| 1 | HCSR-059 — Selector traversal | Correct rendering | Low |
+| 2 | HCSR-064 — Image metadata scans | Very high | Low–medium |
+| 3 | HCSR-065 — Details scans | High | Low |
+| 4 | HCSR-067 — Changed-node lookup | High | Low |
+| 5 | HCSR-060 — Stylesheet identity | Correct rendering | Medium |
+| 6 | HCSR-061 — Empty stylesheets | Reliability | Low–medium |
+| 7 | HCSR-062 — Option state | Form accuracy | Low |
+| 8 | HCSR-063 — Classification cache | Layout accuracy | Low |
+| 9 | HCSR-070 — Page summaries | High for large scenes | Low–medium |
+| 10 | HCSR-066 — Full style snapshots | Very high | Medium–high |
+| 11 | HCSR-068 — Pseudo-element matching | High | Medium |
+| 12 | HCSR-069 — Per-object invalidation | Very high | Medium–high |
+| 13 | HCSR-071 — Page fragmentation | Memory stability | Medium |
+
+The first group offers several improvements that could be implemented without fundamentally redesigning the renderer.
+
+The more invasive invalidation changes should come after establishing accurate performance counters and differential rendering tests.
+
+---
+
+# 8. Exact coverage ledger
+
+### Managed scene implementation
+
+Directory — [thirdparty/hcsr_newest/src/Renderer.Scene](thirdparty/hcsr_newest/src/Renderer.Scene)
+
+| File | Lines reviewed |
+|---|---:|
+| `SceneRuntime.cs` | 1–87 |
+| `SceneInvalidation.cs` | 1–529 |
+| `SceneMutationSystem.cs` | 1–942 |
+| `ScenePublicationState.cs` | 1–83 |
+| `ScenePublicationWork.cs` | 1–53 |
+| `ScenePublicationPages.cs` | 1–168 |
+| `SceneStructuralStyles.cs` | 1–214 |
+| `SceneIncrementalStyles.cs` | 1–460 |
+| **Subtotal** | **2,536** |
+
+### Native resource integration
+
+Directory — [thirdparty/hcsr_newest/src/Hcsr.Scene.Native](thirdparty/hcsr_newest/src/Hcsr.Scene.Native)
+
+| File | Lines reviewed |
+|---|---:|
+| `HostImageResolver.cs` | 1–208 |
+| **Subtotal** | **208** |
+
+---
+
+**Part 5 complete — 13 new findings, HCSR-059 through HCSR-071.**
+
+My strongest conclusion so far is that HCSR's incremental rendering architecture is more advanced than its incremental work scheduling. The publication system can reuse considerable amounts of data, while earlier processing stages still repeatedly visit the entire document.
+
+That makes the next installment particularly important. Part 6 will examine `SceneGpuPacket.cs`, `SceneGpuHierarchy.cs`, `ScenePaintPacket.cs`, `HierarchyStorage.cs` and the managed-to-native transfer path, following the priority order we established.
+
+**Overall progress is 7.99%, with 198,425 first-party lines remaining.** No files have been changed.
+
+---
+
+<a id="part-6"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## HCSR review — Part 6
+
+**Verdict — Keep the GPU hierarchy architecture, but tighten its correctness guarantees and invalidation boundaries.**
+
+The separation between appearance and placement is a good architectural decision. Immutable hierarchy pages, partial updates and lazy CPU resolution are all worth preserving. The main problem is that several paths defeat the optimization by reconstructing information that is already available.
+
+I also found two concrete mathematical inconsistencies affecting transform resolution and two raster-resolution risks.
+
+This installment is a read-only source review. I have excluded vendored libraries and have not started Godot, built anything or modified files.
+
+## 1. Rendering correctness
+
+<a id="hcsr-072"></a>
+
+### HCSR-072 — Non-invertible transforms can apply placement twice
+
+**Severity — High | Verified implementation defect**
+
+[SceneGpuPacket.cs, lines 291–301](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs#L291)<br>
+[SceneGpuHierarchy.cs, lines 74–82](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuHierarchy.cs#L74)
+
+The GPU packet builder calculates a relative transform by removing the owner's world transform.
+
+```csharp
+if (!Matrix4x4.Invert(baseWorld, out var inv))
+{
+    inv = Matrix4x4.Identity;
+    CanRefresh = false;
+}
+```
+
+The resulting binding still contains `transform * inv`, and the hierarchy subsequently applies the owner's placement.
+
+When inversion fails, this can effectively produce:
+
+```text
+Expected    transform
+Actual      transform × baseWorld
+```
+
+Consider an element with:
+
+```css
+transform-origin: 0 0;
+transform: translateX(100px) scale3d(1, 1, 0);
+```
+
+The matrix is singular, but its XY projection can still describe a visible rectangle. Applying the translation twice would move that rectangle by an additional 100 pixels.
+
+Setting `CanRefresh = false` prevents future placement reuse. It does not repair the packet currently being constructed.
+
+There is a related fallback in the clip-coordinate calculation at [lines 251–255](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs#L251).
+
+**Recommendation**
+
+Introduce an explicit representation for absolute placement when decomposition fails, or reject the affected drawing according to the renderer's intended CSS behavior. Never silently substitute an identity inverse while retaining the same transform parent.
+
+This requires a rendering regression test to establish which singular CSS cases reach the problematic path.
+
+---
+
+<a id="hcsr-073"></a>
+
+### HCSR-073 — The managed reference and GPU multiply transforms in different orders
+
+**Severity — Medium-high | Verified**
+
+[SceneGpuPacket.cs, lines 79–112](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs#L79)<br>
+[hcsr_scene_hierarchy.inc, lines 9–22](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.inc#L9)
+
+The managed implementation explicitly claims that its parent-first multiplication matches the GPU.
+
+The GPU actually starts with the leaf and walks upwards.
+
+| Implementation | Evaluation order |
+|---|---|
+| Managed reference | `local × (parent × root)` |
+| GPU shader | `(local × parent) × root` |
+| Native reference | `(local × parent) × root` |
+
+These expressions are mathematically equivalent in exact arithmetic. Floating-point arithmetic makes the distinction important.
+
+For example, consider three horizontal translations.
+
+| Transform | Translation |
+|---|---:|
+| Local | 0.01 px |
+| Parent | 1,000,000 px |
+| Root | −1,000,000 px |
+
+With single-precision arithmetic, the managed grouping can preserve the 0.01 px displacement while the GPU grouping loses it.
+
+Large scrolling documents, zoomed interfaces and nested fractional transforms make this relevant to clipping, glyph placement and antialiasing comparisons.
+
+**Recommendation**
+
+Use the same leaf-to-root traversal in all three implementations.
+
+This would also eliminate the managed reference's temporary stack buffer and its `ArrayPool` fallback for deep hierarchies.
+
+It is a relatively straightforward improvement to both accuracy verification and performance.
+
+---
+
+<a id="hcsr-074"></a>
+
+### HCSR-074 — Raster density can underestimate the resolution needed by sheared elements
+
+**Severity — Medium | Verified calculation, visual impact unmeasured**
+
+[SceneGpuPacket.cs, line 43](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs#L43)<br>
+[SceneRasterDensity.cs, lines 12–16](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterDensity.cs#L12)<br>
+[SceneGpuPacket.cs, lines 421–434](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs#L421)
+
+The code correctly recognizes that comparing individual axis lengths is insufficient when determining whether a previous rasterization can be reused.
+
+However, the initial raster density calculation still uses the maximum length of those two axes.
+
+Consider this transform:
+
+```css
+transform: skewX(45deg);
+```
+
+Its linear matrix has these properties.
+
+| Measurement | Value |
+|---|---:|
+| First axis length | 1.000 |
+| Second axis length | 1.414 |
+| Current raster demand | 1.414 |
+| Maximum directional stretch | 1.618 |
+| Underestimation | 12.6% |
+
+I traced the GPU raster demand into the Godot renderer, where it participates in image and glyph resource resolution.
+
+The discrepancy can produce insufficient source resolution for transformed content. The actual visual impact depends on texture sampling, density buckets and existing oversampling margins.
+
+**Recommendation**
+
+Consolidate the transform-density mathematics into `SceneRasterDensity`. Use the largest singular value of the 2D linear transform when a conservative scalar density is required.
+
+Preserve the current inexpensive calculation for ordinary uncorrelated axes and uniform rotations.
+
+---
+
+<a id="hcsr-075"></a>
+
+### HCSR-075 — Raster reuse tolerance can hide significant changes on one axis
+
+**Severity — Medium | Verified mathematical weakness, rendering impact unconfirmed**
+
+[SceneRasterDensity.cs, lines 24–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterDensity.cs#L24)
+
+The metric comparison is a good approach. Its tolerance deserves reconsideration.
+
+```csharp
+var tolerance = 1e-5 * Math.Max(
+    1,
+    Math.Max(
+        Square(source.M11, source.M12),
+        Square(source.M21, source.M22)));
+```
+
+The largest axis controls the tolerance applied to both axes.
+
+For example:
+
+```css
+/* Original placement */
+transform: scale(2000, 1);
+
+/* New placement */
+transform: scale(2000, 6);
+```
+
+The tolerance becomes 40. The difference in the squared vertical scale is 35.
+
+Consequently, the comparison can accept a sixfold increase in vertical demand.
+
+The existing maximum-axis raster density may already cover this particular example, so I would not classify it as a demonstrated pixel defect. It does establish that the comparison does not always enforce its stated directional guarantee.
+
+**Recommendation**
+
+Use a scale-aware tolerance for each axis and an appropriate relative tolerance for the cross term. Add tests involving highly anisotropic transforms.
+
+## 2. Performance and unnecessary work
+
+<a id="hcsr-076"></a>
+
+### HCSR-076 — The hierarchy can be evaluated three times for one appearance update
+
+**Severity — High | Verified**
+
+[SceneGpuPacket.cs, lines 379–386](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs#L379)<br>
+[SceneGpuHierarchy.cs, lines 147–191](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuHierarchy.cs#L147)<br>
+[Exports.cs, lines 804–814](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L804)
+
+This is one of the more worthwhile optimizations in this installment.
+
+An appearance publication performs the following sequence.
+
+```text
+PublishAppearance
+    ├── CaptureHierarchyInputs()
+    ├── Reidentify()
+    └── CaptureHierarchyInputs()
+
+Native export
+    └── BuildHierarchyInputs()
+            └── CaptureHierarchyInputs()
+```
+
+Each capture can perform work including:
+
+- Clearing and populating candidate collections.
+- Iterating dynamic bindings.
+- Sorting candidates.
+- Calculating opacity.
+- Looking up scrollbar geometry.
+- Evaluating transforms.
+- Comparing the results with existing pages.
+
+The implementation does avoid allocating replacement pages when nothing changed. That is good. It still performs the preceding work.
+
+The unchanged publication path also calls the native hierarchy builder before checking whether the previous native packet can be retained.
+
+**Recommendation**
+
+Make the immutable hierarchy inputs already stored by `SceneGpuPacket` the authoritative publication for that packet.
+
+```text
+Evaluate placement once
+        ↓
+Publish immutable hierarchy inputs
+        ↓
+Managed packet ─── Native packet ─── GPU
+```
+
+Reidentification should reuse those inputs directly.
+
+This preserves same-frame updates and removes opportunities for two consumers to observe different evaluations of the same publication.
+
+---
+
+<a id="hcsr-077"></a>
+
+### HCSR-077 — Appearance changes invalidate the entire native hierarchy
+
+**Severity — High | Verified**
+
+[SceneGpuPacket.cs, lines 379–386](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs#L379)<br>
+[SceneGpuHierarchy.cs, lines 85–88](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuHierarchy.cs#L85)<br>
+[hcsr_scene_hierarchy.h, lines 55–71](thirdparty/hcsr_newest/native/include/hcsr_scene_hierarchy.h#L55)
+
+Local appearance publication always allocates a new geometry ID.
+
+```csharp
+geometryId = (ulong)Interlocked.Increment(ref nextGeometry);
+```
+
+The hierarchy is then assigned the new identity, its base revision becomes zero and its patches are discarded.
+
+The native consumer interprets the geometry change as a hierarchy replacement.
+
+That causes it to:
+
+1. Allocate a replacement node vector.
+2. Copy every hierarchy page.
+3. Validate the entire hierarchy.
+4. Reconstruct the output-node index.
+5. Mark the hierarchy for a full update.
+
+Consider a dashboard containing 10,000 elements where a single button changes its background color on hover.
+
+Even if every transform and hierarchy link remains identical, the appearance publication can trigger all of this work.
+
+There is an important backend distinction.
+
+| Backend | Consequence |
+|---|---|
+| Native CPU | Full hierarchy reconstruction |
+| Godot RenderingDevice | Can compare previous blocks and avoid unchanged uploads, but still performs the comparison and hierarchy evaluation |
+| OpenGL | Geometry replacement selects the full hierarchy update path |
+
+See [RenderingDevice upload handling](modules/html_css/backend/hcsr_newest_scene_renderer.cpp#L922) and [OpenGL hierarchy handling](modules/html_css/backend/hcsr_newest_scene_renderer_gl.cpp#L271).
+
+**Recommendation**
+
+Separate the identities of the following resources.
+
+| Identity | Changes when |
+|---|---|
+| Surface geometry | Surface definitions or their ordering change |
+| Hierarchy topology | Parent relationships or binding slots change |
+| Placement revision | Transform or opacity values change |
+| Appearance revision | Painted content changes |
+
+A color-only change should leave hierarchy topology and placement untouched.
+
+This is the most significant architectural recommendation from this installment.
+
+---
+
+<a id="hcsr-078"></a>
+
+### HCSR-078 — Local appearance edits can have quadratic complexity
+
+**Severity — High | Verified**
+
+[SceneGpuAppearanceBindings.cs, lines 58–78](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuAppearanceBindings.cs#L58)
+
+When an appearance edit requires additional binding management, the renderer constructs a list of affected ranges.
+
+It then examines every existing surface against every affected range.
+
+```csharp
+for (int i = 0; i < surfaces.Count; i++)
+{
+    bool affected = false;
+
+    foreach (var range in ranges)
+        if (i >= range.First && i < range.First + range.Count)
+        {
+            affected = true;
+            break;
+        }
+
+    if (!affected)
+        ReserveState(surfaces[i].State);
+}
+```
+
+The worst-case complexity is `O(surface count × affected range count)`.
+
+| Surfaces | Dirty ranges | Maximum range checks |
+|---:|---:|---:|
+| 10,000 | 10 | 100,000 |
+| 10,000 | 500 | 5,000,000 |
+| 50,000 | 1,000 | 50,000,000 |
+| 100,000 | 2,000 | 200,000,000 |
+
+These are calculated bounds, not measured timings.
+
+This path is entered when appearance binding editing is required. Ordinary appearance updates that successfully reuse all bindings avoid it.
+
+**Recommendation**
+
+Sort and merge affected ranges, then traverse surfaces and ranges together.
+
+This reduces the operation to `O(R log R + S)` while maintaining the current reservation rules for scrollbars, group masks, backdrop effects and clip states.
+
+---
+
+<a id="hcsr-079"></a>
+
+### HCSR-079 — State lookup falls back to scanning every binding
+
+**Severity — Medium-high | Verified**
+
+[SceneGpuPacket.cs, lines 220–234](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs#L220)
+
+The state cache first performs a dictionary lookup containing the clip collection.
+
+When a painter returns a new collection containing equivalent clip data, the lookup can miss. The appearance-edit path then searches the entire state dictionary.
+
+```csharp
+foreach (var pair in stateIds)
+    if (/* matching owner, transform, tags and clips */)
+        return UseAppearanceState(pair.Value);
+```
+
+This can become expensive for repeatedly repainted elements with rounded clipping and nested overflow containers.
+
+A cache intended to provide constant-time access develops linear lookup behavior precisely when repainting generates fresh geometry.
+
+**Recommendation**
+
+Maintain a secondary index using the stable portions of the key.
+
+- Owner
+- Transform
+- Attachment
+- Popup owner
+- Opacity mode
+- Overflow or scrollbar identity
+
+Perform structural contour comparison only among matching candidates.
+
+A stable contour identity would improve this further, provided structural equality remains verified when necessary.
+
+---
+
+<a id="hcsr-080"></a>
+
+### HCSR-080 — Binding and clip recycling repeatedly search entire collections
+
+**Severity — Medium-high | Verified**
+
+[SceneGpuAppearanceBindings.cs, lines 129–175](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuAppearanceBindings.cs#L129)
+
+When allocating a binding during an appearance edit, the implementation starts at slot zero and searches for an available entry.
+
+When it finds one, it searches the dictionary again to remove keys referring to that slot.
+
+Clip allocation performs similar work, including structural comparisons against existing clip definitions.
+
+The resulting pattern is:
+
+```text
+Allocate binding
+    → Scan binding slots
+    → Scan dictionary for obsolete keys
+
+Allocate clip
+    → Scan clips for matching contour
+    → Scan available slots
+    → Scan dictionary for obsolete keys
+```
+
+This can become quadratic during large appearance updates.
+
+**Recommendation**
+
+During the reservation pass, construct:
+
+- An ordered collection of reusable binding slots.
+- A reverse mapping from slot to cache key.
+- Reusable clip slots indexed by capacity.
+- A structural contour index incorporating coordinate state and parent.
+
+The existing parent-first constraint for native clip records must remain intact. That constraint is correctly recognized by the current implementation.
+
+## 3. Things that are already well designed
+
+Several parts of these files are good enough that I would actively discourage replacing them.
+
+| Mechanism | Assessment |
+|---|---|
+| Immutable hierarchy pages | Good foundation for incremental publication |
+| Copy-on-write page replacement | Appropriate for sparse placement updates |
+| Separate opacity ancestry | Correctly accommodates fixed and sticky positioning |
+| Ordered hierarchy patches | Simplifies native validation and contiguous uploads |
+| Native page pin sharing | Avoids copying all managed hierarchy data unnecessarily |
+| Lazy CPU reference resolution | Appropriate for a GPU-oriented renderer |
+| Separate raster demand metadata | Good separation of resolution selection from placement |
+| Structural fallback on incompatible appearance edits | Important correctness protection |
+
+In particular, I would preserve the synchronous publication model. None of the improvements identified here requires an additional frame of latency or asynchronous scene preparation.
+
+## 4. Recommended implementation order
+
+If this were my codebase, I would address these findings in the following order.
+
+| Priority | Finding | Expected benefit | Regression risk |
+|---:|---|---|---|
+| 1 | HCSR-073 | More reliable reference comparisons | Low |
+| 2 | HCSR-072 | Correct singular transform handling | Medium |
+| 3 | HCSR-076 | Removes repeated hierarchy evaluation | Low–medium |
+| 4 | HCSR-078 | Eliminates quadratic range processing | Low |
+| 5 | HCSR-079 | Faster appearance state reuse | Low–medium |
+| 6 | HCSR-080 | Faster binding allocation and recycling | Medium |
+| 7 | HCSR-077 | Avoids unnecessary hierarchy reconstruction | Medium–high |
+| 8 | HCSR-074–075 | Better transformed raster accuracy | Medium |
+
+HCSR-077 has considerable performance potential. I would implement it after the simpler changes because it alters the revision contract across managed code, native storage and two GPU backends.
+
+## 5. Review progress
+
+The following files were reviewed in full during this installment.
+
+| File | Lines |
+|---|---:|
+| [SceneGpuHierarchy.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuHierarchy.cs) | 228 |
+| [SceneGpuPacket.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuPacket.cs) | 469 |
+| [SceneGpuAppearanceBindings.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGpuAppearanceBindings.cs) | 200 |
+| [SceneSurfaceBindingRebase.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSurfaceBindingRebase.cs) | 144 |
+| [HierarchyStorage.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HierarchyStorage.cs) | 67 |
+| **Newly counted lines** | **1,108** |
+
+I also inspected related call sites in the paint packet builder, native exports, raster density calculations and Godot backends. I have conservatively excluded those cross-checks from the new coverage count.
+
+| Metric | Progress |
+|---|---:|
+| First-party lines in scope | 215,650 |
+| Lines reviewed through Part 5 | 17,225 |
+| Newly reviewed lines | 1,108 |
+| **Total reviewed** | **18,333** |
+| Remaining | 197,317 |
+| Fully reviewed files | 75 |
+| **Coverage** | **8.50%** |
+| New findings | 9 |
+| **Cumulative findings** | **80** |
+
+```text
+████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  8.50%
+```
+
+### Next installment
+
+The next priority is [ScenePaintPacket.cs](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs), approximately 1,995 lines.
+
+This is particularly important because it connects painting, localized appearance updates, clipping, opacity groups, backdrop effects, popup handling and GPU state creation. It is also where several of the optimizations reviewed so far depend on assumptions about what can safely be reused.
+
+I will review it sequentially, including the less frequently executed fallback paths, before moving further into rasterization.
+
+---
+
+<a id="part-7"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR review — Part 7
+
+**Verdict — The paint packet builder needs a clearer separation between appearance generation and compositing commands.** Its incremental update architecture is promising, but some reuse paths assume that an appearance consists exclusively of surfaces. That assumption is already violated by features such as background blending.
+
+I reviewed all **1,995 lines** of `ScenePaintPacket.cs`, including the CPU fallback, clipping helpers, text rendering, form controls, GPU publication and incremental updates.
+
+This installment uncovered **14 additional findings**, bringing the cumulative total to **94**.
+
+The review remains read-only. I did not build, launch or modify anything.
+
+## 1. Most serious rendering defects
+
+<a id="hcsr-081"></a>
+
+### HCSR-081 — Reusing an appearance can silently remove background blending
+
+**Severity — High | Verified implementation defect**
+
+[ScenePaintPacket.cs, lines 659–688](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L659)<br>
+[ScenePaintPacket.cs, lines 1516–1535](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1516)<br>
+[SceneAttachedBackground.cs, lines 23–68](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAttachedBackground.cs#L23)
+
+This is the most concerning defect in this file.
+
+An attached background with blending can produce a sequence containing both surfaces and compositing commands.
+
+```text
+Begin isolated group
+    Background color
+    Begin multiply group
+        Background image
+    End multiply group
+End isolated group
+```
+
+The `TryReuseAppearance()` function reconstructs the appearance by iterating the old surfaces.
+
+```csharp
+for (int i = 0; i < range.Count; i++)
+{
+    var surface = oldSurfaces[range.First + i];
+    var draw = reusablePacket.Draws[
+        reusablePlan.DrawForSurface[range.First + i]];
+
+    surfaces.Add(surface with { State = states[i] });
+    draws.Add(draw with { FirstVertex = first });
+}
+```
+
+The compositing commands have no vertices, so they have no entry in `DrawForSurface`.
+
+The reconstructed sequence can therefore become:
+
+```text
+Background color
+Background image
+```
+
+The blending information has disappeared.
+
+#### Example
+
+```css
+.panel {
+    background-color: #4285f4;
+    background-image: url(texture.png);
+    background-attachment: fixed;
+    background-blend-mode: multiply;
+}
+```
+
+An unrelated structural change that allows this panel's existing appearance to be reused can change its pixels despite the panel itself remaining unchanged.
+
+**Recommendation**
+
+An appearance range should retain both its surface range and its complete draw-command range.
+
+```text
+AppearanceRange
+    FirstSurface
+    SurfaceCount
+    FirstDraw
+    DrawCount
+```
+
+Rebind surface states while preserving every compositing command in its original order.
+
+As an immediate conservative fix, reject appearance reuse for ranges containing internal compositing commands.
+
+---
+
+<a id="hcsr-082"></a>
+
+### HCSR-082 — Empty clip paths can reveal the entire element
+
+**Severity — High | Verified**
+
+[ScenePaintPacket.cs, lines 727–753](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L727)<br>
+[SceneClipPathPaint.cs, lines 22–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneClipPathPaint.cs#L22)
+
+The clip-path builder returns `null` when the calculated circle or ellipse radius is zero.
+
+```csharp
+if (!float.IsFinite(rx + ry) || rx <= 0 || ry <= 0)
+    return null;
+```
+
+The paint packet builder interprets `null` as the absence of clipping.
+
+This produces the opposite of the intended result for a valid zero-radius clip.
+
+```css
+.notification {
+    clip-path: circle(0% at 50% 50%);
+}
+```
+
+| Expected | Current code path |
+|---|---|
+| Entire element hidden | Element rendered without this clip |
+
+This is particularly dangerous for reveal animations.
+
+```css
+@keyframes reveal {
+    from { clip-path: circle(0%); }
+    to   { clip-path: circle(100%); }
+}
+```
+
+The first frame can show the complete element, followed by a nearly invisible element on the second frame.
+
+**Recommendation**
+
+Represent clipping outcomes explicitly.
+
+```csharp
+enum ClipResultKind
+{
+    None,
+    Empty,
+    ConvexPolygon,
+    Mask,
+    Unsupported
+}
+```
+
+An empty clip must suppress the applicable content, including descendants. The same distinction should be respected by painting and hit testing.
+
+---
+
+<a id="hcsr-083"></a>
+
+### HCSR-083 — Perspective clip paths do not use perspective projection
+
+**Severity — High | Verified**
+
+[ScenePaintPacket.cs, lines 744–753](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L744)<br>
+[SceneClipPathPaint.cs, line 50](thirdparty/hcsr_newest/src/Renderer.Scene/SceneClipPathPaint.cs#L50)<br>
+[ExtendedLayoutComponents.cs, lines 450–453](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L450)
+
+Most rectangle projection in the packet builder uses `SceneProjection.Project`, which performs the homogeneous division by W.
+
+The clip-path builder instead does this:
+
+```csharp
+var v = Vector3.Transform(new(p, 0), transform);
+return new Vector2(v.X, v.Y);
+```
+
+That drops the perspective division.
+
+Consider:
+
+```css
+.card {
+    transform: perspective(400px) rotateY(55deg);
+    clip-path: circle(45%);
+}
+```
+
+The element's surface and its clipping contour can be transformed into different screen coordinate systems.
+
+Potential symptoms include:
+
+- Clipping displaced from the element.
+- Content leaking outside the intended contour.
+- Incorrect backdrop-filter coverage.
+- Visible movement between content and clipping during rotation.
+
+**Recommendation**
+
+Use `SceneProjection.Project` consistently for all projected contour points. For geometry crossing the perspective plane, additionally handle homogeneous clipping before projection.
+
+This is a good candidate for harmonization because HCSR already has a shared projection implementation.
+
+---
+
+<a id="hcsr-084"></a>
+
+### HCSR-084 — Valid concave CSS polygons lose their clipping entirely
+
+**Severity — High | Verified unsupported rendering case**
+
+[SceneClipPathPaint.cs, lines 43–50](thirdparty/hcsr_newest/src/Renderer.Scene/SceneClipPathPaint.cs#L43)<br>
+[ScenePaintPacket.cs, lines 745–749](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L745)
+
+The implementation detects concavity and returns `null`.
+
+The decision to avoid passing a concave polygon through a convex clipper is correct. The fallback removes the clip altogether.
+
+For example, this ordinary arrow shape contains concave corners:
+
+```css
+.arrow {
+    clip-path: polygon(
+        0 25%,
+        60% 25%,
+        60% 0,
+        100% 50%,
+        60% 100%,
+        60% 75%,
+        0 75%
+    );
+}
+```
+
+It can be rendered as an unclipped rectangle.
+
+**Recommendation**
+
+Route concave shapes through the existing mask infrastructure. Preserve the fast convex-plane implementation for convex polygons.
+
+This would also provide a reasonable implementation path for:
+
+- Rounded `inset()` shapes.
+- More complex polygon fill rules.
+- CSS paths.
+- Future arbitrary clipping geometry.
+
+There is no need to make the ordinary convex path more expensive.
+
+---
+
+<a id="hcsr-085"></a>
+
+### HCSR-085 — Password placeholders are masked as passwords
+
+**Severity — Medium-high | Verified**
+
+[ScenePaintPacket.cs, lines 1409–1424](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1409)<br>
+[ScenePaintPacket.cs, lines 1680–1682](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1680)
+
+The editable control renderer first selects the value or placeholder.
+
+```csharp
+var visibleText = control.Value.Length > 0
+    ? control.Value
+    : placeholder;
+```
+
+It subsequently applies password masking to the selected text unconditionally.
+
+```csharp
+var visual = new SceneEditableVisualLine(
+    node, Mask(control.Kind, line.Text));
+```
+
+For this HTML:
+
+```html
+<input type="password" placeholder="Enter your password">
+```
+
+The empty input can display bullets instead of the placeholder.
+
+| State | Expected | Current code path |
+|---|---|---|
+| Empty | Enter your password | ••••••••••••••••••• |
+| Value entered | •••••••• | •••••••• |
+
+**Recommendation**
+
+Apply password masking only to the actual entered value. Keep placeholder rendering and placeholder caret positioning separate from the password's grapheme mapping.
+
+---
+
+<a id="hcsr-086"></a>
+
+### HCSR-086 — Editable text loses the actual raster font size
+
+**Severity — Medium-high | Verified data loss**
+
+[SceneEditableVisualLine.cs, lines 9–48](thirdparty/hcsr_newest/src/Renderer.Scene/SceneEditableVisualLine.cs#L9)<br>
+[ScenePaintPacket.cs, lines 1434–1441](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1434)
+
+Ordinary text rendering accounts for the raster font size supplied by the shaping engine.
+
+```csharp
+run.RasterFontSize > 0
+    ? run.RasterFontSize
+    : style.FontSize
+```
+
+Editable text receives that same information from the shaper, but discards it while constructing the editable glyph records.
+
+The packet builder then always uses:
+
+```csharp
+new SceneGlyphPaint(
+    glyph.Font,
+    glyph.Placement.GlyphId,
+    textLayout.FontSize,
+    baseline,
+    color)
+```
+
+This can disagree with the metrics and glyph bounds used during shaping.
+
+Situations worth testing include:
+
+- Font fallback.
+- Emoji and CJK fallback fonts.
+- Font-size adjustment.
+- Mixed-font text inside an input.
+- Glyphs whose raster size differs from the requested CSS size.
+
+**Recommendation**
+
+Carry `RasterFontSize` through `SceneEditableVisualLine.Glyph` and use the same fallback rule as ordinary text and labels.
+
+The glyph material construction should ideally be shared by all three paths.
+
+---
+
+<a id="hcsr-087"></a>
+
+### HCSR-087 — Text selection and resize handles use diagnostic grayscale materials
+
+**Severity — Medium-high | Verified material path**
+
+[ScenePaintPacket.cs, lines 1428–1432](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1428)<br>
+[ScenePaintPacket.cs, lines 1458–1465](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1458)<br>
+[Exports.cs, lines 1489–1493](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1489)<br>
+[hcsr_scene_submission.h, lines 33–42](thirdparty/hcsr_newest/native/include/hcsr_scene_submission.h#L33)
+
+Both text selection and resize handles are emitted as plain, untextured rectangles.
+
+The packet builder calculates an area-dependent luminance for these rectangles.
+
+```csharp
+MathF.Log10(
+    Math.Clamp(area / viewportArea, MinimumCoverage, 1f))
+```
+
+I followed this through native export and surface preparation. An untextured area material receives that luminance as grayscale RGB.
+
+This means the appearance of a selection highlight can depend on:
+
+- The width of the selected text.
+- The height of the line.
+- The size of the viewport.
+- The number of selected characters.
+
+For example, selecting five characters and selecting fifty characters can produce different highlight shades despite identical styling.
+
+The caret renderer already takes a better approach by calling `EmitControl()` with an explicit caret color.
+
+**Recommendation**
+
+Use explicit selection colors, selected text colors and resize-handle appearance.
+
+Longer term, I would introduce a lightweight solid-color GPU surface material. Simple solid rectangles should not need a raster image or diagnostic luminance.
+
+---
+
+## 2. Text rendering accuracy and performance
+
+<a id="hcsr-088"></a>
+
+### HCSR-088 — Blurred text shadows are discarded
+
+**Severity — Medium-high | Verified**
+
+[ScenePaintPacket.cs, lines 1161–1172](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1161)<br>
+[SceneTextPaintEffects.cs, lines 10–30](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextPaintEffects.cs#L10)
+
+The helper explicitly rejects any shadow with a nonzero blur radius.
+
+```csharp
+if (lengths.Count is < 2 or > 3
+    || lengths.Count == 3 && lengths[2] != 0)
+    continue;
+```
+
+Consequently:
+
+```css
+.title {
+    text-shadow: 0 2px 6px rgba(0, 0, 0, .5);
+}
+```
+
+does not produce the requested shadow through this rendering path.
+
+Multiple shadows are also partially lost when only some have blur.
+
+**Recommendation**
+
+Reuse the existing filter and raster infrastructure to generate a blurred glyph coverage mask, then apply the shadow color and offset.
+
+Cache coverage independently from the shadow color where possible. That would permit inexpensive color animation without recalculating the blur.
+
+---
+
+<a id="hcsr-089"></a>
+
+### HCSR-089 — Text strokes multiply glyph submission by seventeen
+
+**Severity — High for text-heavy interfaces | Verified**
+
+[ScenePaintPacket.cs, lines 1173–1191](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1173)<br>
+[ScenePaintPacket.cs, lines 1257–1265](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1257)
+
+Text strokes are simulated by drawing the same glyph sixteen times around a circle, followed by the original glyph.
+
+```csharp
+for (int sample = 0; sample < 16; sample++)
+{
+    // Offset glyph and submit it again.
+}
+```
+
+The resulting submission count scales rapidly.
+
+| Visible glyphs | Ordinary text | With stroke | With stroke and two shadows |
+|---:|---:|---:|---:|
+| 100 | 100 | 1,700 | 1,900 |
+| 1,000 | 1,000 | 17,000 | 19,000 |
+| 5,000 | 5,000 | 85,000 | 95,000 |
+| 20,000 | 20,000 | 340,000 | 380,000 |
+
+These are emitted glyph records before any downstream batching.
+
+There is a correctness problem as well. Drawing overlapping translucent glyphs repeatedly accumulates opacity. A semitransparent stroke can become substantially more opaque than its specified color.
+
+Widely separated samples also produce uneven outlines at larger stroke widths.
+
+**Recommendation**
+
+I would prioritize a cached stroked glyph coverage representation.
+
+A possible cache key could include:
+
+```text
+Font face
+Glyph ID
+Raster size
+Stroke width
+Rasterization parameters
+```
+
+The overlap should be resolved in coverage space before applying stroke color and opacity.
+
+This has the potential to reduce seventeen submitted glyphs to two while improving accuracy. The actual performance improvement would need measurement.
+
+---
+
+<a id="hcsr-090"></a>
+
+### HCSR-090 — Aligned control labels calculate the wrong text width
+
+**Severity — Medium | Verified**
+
+[ScenePaintPacket.cs, lines 981–999](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L981)
+
+The label renderer calculates alignment using only glyph advances.
+
+```csharp
+float advance = shaped.Runs
+    .SelectMany(r => r.Glyphs)
+    .Sum(g => Math.Abs(g.Advance.X));
+```
+
+When it actually positions the glyphs, it adds letter spacing and word spacing.
+
+```csharp
+cursor.X += MathF.Abs(glyph.Advance.X)
+    + style.LetterSpacing
+    + wordSpacing;
+```
+
+The measured width and painted width disagree.
+
+```css
+button {
+    width: 300px;
+    text-align: center;
+    letter-spacing: 5px;
+}
+```
+
+For a ten-character label, the accumulated spacing can move the visual center by more than twenty pixels.
+
+The implementation also treats `text-align: end` as right alignment regardless of writing direction.
+
+**Recommendation**
+
+Use one shared advance calculation for measuring and placing control text. Resolve logical alignment against the text direction.
+
+This would also reduce differences between ordinary text, editable controls and button labels.
+
+---
+
+## 3. Incremental rendering and performance
+
+<a id="hcsr-091"></a>
+
+### HCSR-091 — Incremental root scrollbar painting loses the HTML style source
+
+**Severity — Medium | Verified inconsistency, trigger needs testing**
+
+[ScenePaintPacket.cs, line 272](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L272)<br>
+[ScenePaintPacket.cs, lines 1302–1308](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1302)
+
+During localized painting, the flattened scene is deliberately empty.
+
+```csharp
+var flattened = localized
+    ? Array.Empty<SceneObject>()
+    : ScenePaintOrder.Flatten(scene.Root);
+```
+
+The root scrollbar painter subsequently searches that collection for the HTML element.
+
+```csharp
+var styleNode = bar.IsRoot
+    ? flattened.FirstOrDefault(/* html */)
+    : node;
+```
+
+On a localized update, the root scrollbar has no style source.
+
+It therefore falls back to default colors.
+
+```css
+html {
+    scrollbar-color: #ff6600 #202020;
+}
+```
+
+A full publication and a localized root scrollbar repaint can produce different colors.
+
+The missing style source is certain from the code. I have not established which ordinary DOM or styling mutations reliably select this specific localized repaint route.
+
+**Recommendation**
+
+Use the existing `AppearancePublicationPlan.CanvasStyleOwner`, or retain the document element explicitly in the publication plan.
+
+This avoids flattening and searching the document again.
+
+---
+
+<a id="hcsr-092"></a>
+
+### HCSR-092 — Moving appearance ranges after edits has quadratic complexity
+
+**Severity — High | Verified**
+
+[ScenePaintPacket.cs, lines 450–478](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L450)<br>
+[ScenePaintPacket.cs, lines 549–571](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L549)
+
+When a localized edit changes the number of surfaces, the renderer relocates every subsequent appearance range.
+
+```csharp
+foreach (var range in plan.Ranges.Values)
+    Relocate(range);
+```
+
+Each relocation calls `ShiftSurface()` and `ShiftDraw()`.
+
+Both functions restart their traversal of the splice list at zero.
+
+```csharp
+for (int i = 0;
+     i < surfaceSplices.Count && spliceOrdinals[i] < ordinal;
+     i++)
+{
+    result += surfaceSplices[i].Values.Count
+        - surfaceSplices[i].Count;
+}
+```
+
+The splice ordinals are already sorted, which makes the repeated traversal unnecessary.
+
+| Appearance ranges | Splices | Approximate upper bound for both scans |
+|---:|---:|---:|
+| 1,000 | 100 | 200,000 |
+| 10,000 | 500 | 10 million |
+| 50,000 | 1,000 | 100 million |
+| 100,000 | 2,000 | 400 million |
+
+These are algorithmic bounds, not benchmark results.
+
+**Recommendation**
+
+Build prefix sums for the sorted splice differences.
+
+```text
+Ordinal       10     25     40     60
+Change        +2     -1     +5     -3
+Cumulative    +2     +1     +6     +3
+```
+
+A binary search then finds the displacement for any range.
+
+Alternatively, process the ranges once in submission order alongside the ordered edits.
+
+The latter can achieve `O(ranges + edits)`.
+
+This is separate from HCSR-078, which concerned binding reservation. Both costs can occur during the same appearance update.
+
+---
+
+<a id="hcsr-093"></a>
+
+### HCSR-093 — Surface-count changes perform another quadratic placement search
+
+**Severity — Medium-high | Verified**
+
+[ScenePaintPacket.cs, lines 517–527](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L517)
+
+For every newly generated surface, the patcher searches the previous surfaces for an equivalent placement.
+
+```csharp
+for (int i = 0; i < surfaces.Count; i++)
+{
+    for (int j = 0; j < count; j++)
+    {
+        if (gpu.EquivalentPlacement(
+            surfaces[i].State,
+            oldSurfaces[first + j].State))
+        {
+            // Reuse the old placement.
+            break;
+        }
+    }
+}
+```
+
+Large runs of ordinary glyphs often share the first matching state, so the common case can be cheap.
+
+The pathological case becomes expensive when surfaces have different clip chains or placements.
+
+Examples include:
+
+- Large tiled backgrounds.
+- Fragmented appearances.
+- Text with many independently clipped lines.
+- Complex control appearances.
+- Repainting an element whose surface structure changes significantly.
+
+A transition from 5,000 old surfaces to 5,100 new surfaces permits roughly 25.5 million comparisons.
+
+**Recommendation**
+
+Index the distinct previous placement states once per affected range.
+
+Preserve the exact `EquivalentPlacement()` checks when resolving candidates. A dictionary or hash must not become the sole proof of equivalence.
+
+---
+
+<a id="hcsr-094"></a>
+
+### HCSR-094 — Polygon winding and area calculations lose precision at large coordinates
+
+**Severity — Medium-high | Verified numerical defect**
+
+[ScenePaintPacket.cs, lines 1748–1752](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1748)<br>
+[ScenePaintPacket.cs, lines 1838–1846](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1838)<br>
+[ScenePaintPacket.cs, lines 1940–1950](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1940)
+
+Both area calculations use single-precision products of absolute coordinates.
+
+```csharp
+twiceArea += polygon[index].X * polygon[next].Y
+    - polygon[next].X * polygon[index].Y;
+```
+
+This produces cancellation when the polygon is small relative to its position.
+
+I reproduced the calculation independently using single-precision arithmetic for a 1 × 1 rectangle.
+
+| Rectangle origin | Correct area | Calculated area |
+|---|---:|---:|
+| (0, 0) | 1 | 1 |
+| (8,192, 8,192) | 1 | 0 |
+| (10,000, 10,000) | 1 | 0 |
+| (16,384, 16,384) | 1 | 0 |
+
+This matters for large documents, zoomed interfaces, transformed geometry and clip contours retained outside the viewport.
+
+A lost winding sign can orient clip planes incorrectly. A lost visible area can cause the CPU path to reject a valid polygon.
+
+**Recommendation**
+
+Translate the polygon to a nearby origin before calculating its area, and use double-precision intermediates.
+
+```csharp
+var origin = polygon[0];
+double twiceArea = 0;
+
+for (int i = 1; i + 1 < polygon.Count; i++)
+{
+    var a = polygon[i] - origin;
+    var b = polygon[i + 1] - origin;
+
+    twiceArea += (double)a.X * b.Y
+               - (double)a.Y * b.X;
+}
+
+return (float)(twiceArea * 0.5);
+```
+
+Share the implementation between winding detection and visible-area calculation.
+
+This is an inexpensive accuracy improvement.
+
+---
+
+## 4. Architectural observations
+
+### The paint packet builder has accumulated too many responsibilities
+
+`ScenePaintPacket.cs` currently handles all of the following inside one main construction process.
+
+| Responsibility | Approximate location |
+|---|---|
+| Publication routing | 187–219 |
+| Scene traversal and scheduling | 224–333 |
+| Canvas appearance | 358–381 |
+| Incremental appearance replacement | 383–572 |
+| Popup rendering | 598–710 |
+| Group and clipping planning | 712–783 |
+| Submission and compositing | 785–971 |
+| Text rendering | 973–1275 |
+| Scrollbars | 1277–1323 |
+| Form controls | 1325–1465 |
+| Backdrop rendering | 1467–1507 |
+| Box and raster emission | 1509–1571 |
+| Geometry emission | 1573–1634 |
+| Clipping mathematics | 1710–1951 |
+| Glyph cluster indexing | 1954–1995 |
+
+I would progressively separate these responsibilities while retaining one synchronous execution chain.
+
+```text
+Scene invalidation
+        │
+        ▼
+Publication planner
+        │
+        ├── Unchanged
+        ├── Placement update
+        ├── Appearance update
+        └── Structural rebuild
+                │
+                ▼
+      Ordered paint schedule
+                │
+        ┌───────┼────────┐
+        ▼       ▼        ▼
+      Boxes    Text    Controls
+        └───────┼────────┘
+                ▼
+       Compositing commands
+                │
+                ▼
+      Immutable paint packet
+                │
+                ▼
+        Native submission
+```
+
+The important invariant is that full construction and incremental construction produce equivalent command streams for the same final scene.
+
+HCSR-081 demonstrates why enforcing that invariant is necessary.
+
+### Harmonize text appearance generation
+
+The file currently contains multiple implementations of essentially the same glyph emission operation.
+
+| Feature | Ordinary text | Overflow markers | Labels | Editable text |
+|---|---|---|---|---|
+| Actual raster font size | Yes | Yes | Yes | No |
+| Synthetic slant | Yes | Yes | Yes | Yes |
+| Unblurred shadows | Yes | Yes | No | No |
+| Text stroke | Yes | Yes | No | No |
+| Blurred shadows | No | No | No | No |
+| Shared glyph placement cache | Yes | No equivalent here | No equivalent here | No equivalent here |
+
+I would introduce a shared glyph appearance emitter accepting:
+
+- Glyph ID and font face.
+- Actual raster size.
+- Local baseline.
+- Glyph orientation.
+- Synthetic skew.
+- Color and text effects.
+- Clip binding.
+- Opacity.
+
+Each text subsystem could retain its specialized layout rules. The final appearance generation would be consistent.
+
+This is directly aligned with your preference for harmonizing systems that perform similar work independently.
+
+## 5. What I would keep
+
+Several implementation details in this file are sound.
+
+### Early publication routing
+
+The unchanged and placement-only paths avoid entering the large closure-heavy `BuildDefinitions()` function.
+
+That is a worthwhile optimization. I would preserve it.
+
+### Immutable page replacement
+
+The localized appearance update constructs replacement pages while leaving the previous packet available to consumers.
+
+This is a good fit for same-frame rendering and safe resource lifetime management.
+
+### Omitted opacity-group checks
+
+The code explicitly guards against growing an appearance that previously had a collapsed opacity group.
+
+That is precisely the kind of correctness safeguard incremental rendering needs.
+
+### Scrollbar movement separation
+
+The canonical scrollbar thumb starts at its original track position, with the hierarchy responsible for applying the current movement.
+
+The code correctly avoids applying the scroll offset twice during repainting.
+
+### Glyph cluster indexing
+
+The final `GlyphClusterIndex` implementation handles ascending and descending glyph clusters and falls back to scanning when the input is nonmonotonic.
+
+I did not find a correctness defect in its binary search or repeated-cluster handling.
+
+## 6. Recommended priority
+
+| Priority | Finding | Benefit | Implementation risk |
+|---:|---|---|---|
+| 1 | HCSR-081 | Prevents compositing corruption during reuse | Medium |
+| 2 | HCSR-082 | Prevents completely incorrect clip visibility | Low–medium |
+| 3 | HCSR-083 | Correct perspective clipping | Low |
+| 4 | HCSR-094 | More reliable geometric calculations | Low |
+| 5 | HCSR-085 | Correct password placeholders | Very low |
+| 6 | HCSR-086 | Correct editable font rasterization | Low |
+| 7 | HCSR-087 | Correct control appearance | Low–medium |
+| 8 | HCSR-092 | Removes quadratic incremental work | Low–medium |
+| 9 | HCSR-093 | Accelerates complex appearance replacement | Medium |
+| 10 | HCSR-089 | Major reduction in stroked text submissions | Medium–high |
+| 11 | HCSR-090 | Correct control label alignment | Low |
+| 12 | HCSR-091 | Consistent scrollbar styling | Low |
+| 13 | HCSR-084 | Complex CSS clipping support | Medium |
+| 14 | HCSR-088 | Blurred text shadow support | Medium–high |
+
+## 7. Review progress
+
+The following file has now been reviewed in its entirety.
+
+| File | Lines | Coverage |
+|---|---:|---:|
+| [ScenePaintPacket.cs](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs) | 1,995 | 100% |
+
+Additional files were inspected to verify dependencies and downstream behavior. I have conservatively excluded those cross-checks from the cumulative line count.
+
+| Metric | Progress |
+|---|---:|
+| First-party lines in scope | 215,650 |
+| Reviewed through Part 6 | 18,333 |
+| Newly reviewed lines | 1,995 |
+| **Total reviewed** | **20,328** |
+| Remaining | 195,322 |
+| Fully reviewed files | 76 |
+| **Coverage** | **9.43%** |
+| New findings | 14 |
+| **Cumulative findings** | **94** |
+
+```text
+█████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  9.43%
+```
+
+These are source-review findings. Except for the independently reproduced floating-point calculation, I have not executed runtime reproductions or performance benchmarks.
+
+## 8. Next priority
+
+I recommend continuing with native packet publication and resource management, followed by the rasterization pipeline.
+
+| Order | Area | Reason |
+|---:|---|---|
+| 1 | `Hcsr.Scene.Native/Exports.cs` | Native packet lifetime, allocation, copying and cache coherency |
+| 2 | `SceneRasterResources.cs` | Resource reuse, invalidation and memory retention |
+| 3 | `SceneBoxAppearance.cs` | Background, border and shadow composition |
+| 4 | `SceneBoxSurfacePaint.cs` | Raster density and surface generation |
+| 5 | `SceneRasterTilePaint.cs` | Tile seams, sampling and excessive rasterization |
+| 6 | `SceneGradientPaint.cs` | Gradient accuracy and repeated generation |
+| 7 | `SceneMaskPaint.cs` | Mask compositing, clipping and coverage |
+| 8 | Text shaping and placement | Glyph accuracy and repeated layout work |
+
+**My main conclusion after these seven installments is that HCSR's incremental architecture is worth retaining.** The most promising performance improvements are increasingly concentrated in repeated processing of unchanged information, excessive appearance expansion and overly broad invalidation. All three can be addressed while preserving your same-frame latency requirement.
+
+---
+
+<a id="part-8"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR review — Part 8
+
+**Verdict — Keep the native packet ownership architecture, but reduce unnecessary work at the managed/native boundary.**
+
+The reference-counted submission storage is one of the better-designed parts of HCSR. However, the native export layer still performs considerable work that undermines the incremental rendering optimizations implemented elsewhere.
+
+The most important discovery is that **even a simple text mutation can cause a complete scene traversal looking for images**.
+
+I reviewed all 1,821 lines of `Exports.cs` and cross-checked the related submission storage, appearance records, image resolver, native ABI and Godot integration.
+
+This installment adds **11 findings**, bringing the cumulative total to **105**.
+
+## 1. Most important performance problems
+
+<a id="hcsr-095"></a>
+
+### HCSR-095 — Every mutation batch triggers a complete image discovery traversal
+
+**Severity — High | Verified**
+
+[Exports.cs, lines 1091–1140](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1091)<br>
+[Exports.cs, lines 746–749](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L746)<br>
+[HostImageResolver.cs, lines 81–107](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostImageResolver.cs#L81)
+
+This is the first issue I would address in this installment.
+
+After committing any pending mutation batch, HCSR executes:
+
+```csharp
+transaction.Commit();
+state.NeedsImageMetadataRefresh = true;
+```
+
+The next scene step executes:
+
+```csharp
+var imageMetadataChanged =
+    state.NeedsImageMetadataRefresh
+    && (Runtimes[state.Runtime].ImageResolver
+        ?.Apply(mutable) ?? false);
+```
+
+The image resolver then traverses the entire document.
+
+```csharp
+lock (this)
+foreach (var node in scene.TraverseDepthFirst())
+{
+    // Check whether this node needs image metadata.
+}
+```
+
+The resolver correctly skips images whose metadata is already available. It still visits every node to make that decision.
+
+Godot registers this resolver in [html_surface_hcsr_newest_backend.cpp, line 658](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L658).
+
+#### Practical example
+
+Imagine a dashboard containing 20,000 scene objects and a clock updated every frame.
+
+```html
+<span id="clock">12:34:56</span>
+```
+
+The application updates only the clock's text.
+
+| Scene size | Node visits per update | Node visits at 60 updates/sec |
+|---:|---:|---:|
+| 1,000 | 1,000 | 60,000 |
+| 10,000 | 10,000 | 600,000 |
+| 20,000 | 20,000 | 1,200,000 |
+| 100,000 | 100,000 | 6,000,000 |
+
+These are traversal counts, excluding the cost of component lookups and other processing.
+
+It happens even when the document contains no images.
+
+**Recommendation**
+
+Make the existing mutation and resource invalidation system responsible for identifying image metadata candidates.
+
+```text
+Mutation
+    │
+    ├── Text changed              → No image discovery
+    ├── Checked state changed     → No image discovery
+    ├── Selection changed         → No image discovery
+    ├── Image source changed      → Resolve affected image
+    ├── Subtree inserted          → Inspect inserted subtree
+    └── Global resource change    → Full discovery if necessary
+```
+
+An unresolved-image queue maintained by the resource system would provide a clean solution. It should include generated images and style-dependent image selection.
+
+The queue can be consumed synchronously before layout in the same frame.
+
+---
+
+<a id="hcsr-096"></a>
+
+### HCSR-096 — A small appearance change still reconstructs the complete native drawing buffers
+
+**Severity — High | Verified**
+
+[Exports.cs, lines 1342–1356](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1342)<br>
+[Exports.cs, lines 1376–1390](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1376)<br>
+[AppearanceRecord.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/AppearanceRecord.cs)
+
+The managed renderer has a sophisticated immutable page system.
+
+For an appearance change, it can replace only the affected pages.
+
+However, native publication allocates complete replacement buffers.
+
+```csharp
+draws = Allocate<DrawItem>(packet.Draws.Count);
+materials = Allocate<Material>(packet.Draws.Count);
+payload = Allocate<byte>(payloadSize);
+```
+
+Unchanged pages are copied from the preceding publication.
+
+```csharp
+record.CopyFrom(source, from, draws, materials, payload);
+```
+
+This avoids recalculating individual material descriptions, which is valuable. It still copies all of their bytes.
+
+#### Estimated native buffer traffic
+
+Assuming ordinary raster draws on a 64-bit build:
+
+| Structure | Approximate size |
+|---|---:|
+| DrawItem | 40 bytes |
+| Material | 16 bytes |
+| RasterMaterial | 56 bytes |
+| **Total per draw** | **112 bytes** |
+
+| Draw records | Native data reconstructed | At 60 appearance updates/sec |
+|---:|---:|---:|
+| 1,000 | 112 KB | 6.72 MB/s |
+| 10,000 | 1.12 MB | 67.2 MB/s |
+| 50,000 | 5.60 MB | 336 MB/s |
+| 100,000 | 11.20 MB | 672 MB/s |
+
+These estimates exclude surfaces, hierarchy data, resource liveness, allocation overhead and the eventual GPU transfer.
+
+Placement-only updates already avoid much of this work.
+
+**Recommendation**
+
+Extend the existing exclusive ownership optimization used for surface buffers to the draw, material and payload buffers.
+
+The implementation already detects when no external packet references remain.
+
+```text
+Previous packet exclusively owned?
+    │
+    ├── Yes
+    │    Reuse compatible native buffers
+    │    Patch changed appearance pages
+    │
+    └── No
+         Allocate independent buffers
+         Preserve the previous publication
+```
+
+For variable-length material payloads, use page-local storage or track relocated ranges carefully.
+
+This must retain the current guarantee that outstanding packet handles remain immutable.
+
+---
+
+<a id="hcsr-097"></a>
+
+### HCSR-097 — Unchanged raster resources are repeatedly pinned and unpinned
+
+**Severity — Medium-high | Verified**
+
+[Exports.cs, lines 1365–1375](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1365)<br>
+[Exports.cs, lines 1381–1388](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1381)<br>
+[SubmissionInputs.cs, lines 10–35](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/SubmissionInputs.cs#L10)
+
+When rebuilding native appearance storage, the renderer creates a new dictionary of raster pins.
+
+```csharp
+pins = new Dictionary<ulong, MemoryHandle>();
+```
+
+Even when an appearance page is reused unchanged, every image belonging to that page goes through `Pin()` again.
+
+```csharp
+foreach (var image in record.Images)
+    Pin(image);
+```
+
+The previous packet's pins remain alive while this occurs.
+
+The current implementation is correct regarding pointer lifetime under ordinary publication. It performs avoidable pinning and disposal operations.
+
+Interestingly, HCSR already solved a closely related problem for:
+
+- Clip records.
+- Clip planes.
+- Raster demand scales.
+- Hierarchy pages.
+
+Those resources use reference-counted pinned inputs.
+
+**Recommendation**
+
+Harmonize raster pin management with `PinnedInput<T>`.
+
+```text
+Immutable raster image
+        │
+        ▼
+Shared pixel pin
+        ├── Publication A
+        ├── Publication B
+        └── Publication C
+```
+
+Release the pin when its final publication reference disappears.
+
+I would keep ownership bounded to live publications. A permanent pin cache could introduce undesirable managed heap fragmentation and resource retention.
+
+This is another strong candidate for the cache harmonization you previously requested.
+
+---
+
+<a id="hcsr-098"></a>
+
+### HCSR-098 — The raster page image collector accidentally retains the previous page's working list
+
+**Severity — Medium | Verified**
+
+[Exports.cs, lines 1365–1392](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1365)<br>
+[Exports.cs, line 1496](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1496)
+
+This is a subtle performance defect.
+
+`Pin()` has an additional responsibility beyond pinning the image.
+
+```csharp
+if (pageImages is not null && !pageImages.Contains(image))
+    pageImages.Add(image);
+```
+
+When a changed page begins, `pageImages` becomes a new list.
+
+When the page finishes, its contents are copied into an array.
+
+```csharp
+record.Images = pageImages!.ToArray();
+```
+
+The working list remains assigned.
+
+If the subsequent pages are reused, their pinning operations continue appending images to the preceding page's working list.
+
+```text
+Changed page A
+    Build image collection
+    Save array
+
+Unchanged page B
+    Append images to A's obsolete working list
+
+Unchanged page C
+    Append images to A's obsolete working list
+
+Unchanged page D
+    Append images to A's obsolete working list
+```
+
+For a localized change near the beginning of a large document, this can create an increasingly expensive linear `Contains()` search across many unrelated pages.
+
+With 5,000 distinct subsequent images, the redundant list comparisons can approach 12.5 million.
+
+The saved page array remains correct because it was already copied.
+
+**Recommendation**
+
+Separate these operations.
+
+```csharp
+PinImage(image);
+CollectPageImage(image);
+```
+
+Only collect page membership while encoding a newly calculated page.
+
+An immediate fix would be clearing the `pageImages` reference before processing reused pages.
+
+This is a particularly attractive optimization because it has little architectural risk.
+
+---
+
+<a id="hcsr-099"></a>
+
+### HCSR-099 — Resource liveness is reconstructed in full for every new appearance publication
+
+**Severity — Medium-high | Verified**
+
+[Exports.cs, lines 1507–1511](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1507)<br>
+[Exports.cs, lines 1637–1668](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1637)
+
+Every newly constructed submission rebuilds native arrays containing:
+
+- Live raster identities.
+- Live glyph identities.
+- Live image source strings.
+
+The image sources receive particularly expensive treatment.
+
+```csharp
+var bytes = Encoding.UTF8.GetBytes(image);
+var data = PacketState.Allocate<byte>(bytes.Length);
+bytes.CopyTo(new Span<byte>(data, bytes.Length));
+```
+
+Each image source requires a managed byte array, unmanaged allocation and copy. Its unmanaged storage is individually freed when the submission retires.
+
+Consider a document containing 2,000 distinct image URLs where one button changes color.
+
+The native liveness publication can repeat thousands of allocations despite unchanged image membership.
+
+**Recommendation**
+
+Treat immutable resource membership as a separately shareable publication.
+
+```text
+Drawing publication
+    ├── Appearance definitions
+    ├── Placement hierarchy
+    ├── Surface inputs
+    └── Resource membership
+            ├── Raster IDs
+            ├── Glyph IDs
+            └── Image identifiers
+```
+
+Only replace membership storage when the actual resource set changes.
+
+For image identifiers, a single contiguous UTF-8 allocation with offset records would also reduce allocator traffic.
+
+This is an opportunity to extend the existing reference-counted ownership model.
+
+---
+
+## 2. Correctness and reliability
+
+<a id="hcsr-100"></a>
+
+### HCSR-100 — Legacy input event arrays are read using the wrong stride
+
+**Severity — High for ABI compatibility | Verified**
+
+[Exports.cs, lines 368–377](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L368)<br>
+[Exports.cs, lines 1738–1746](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1738)<br>
+[hcsr_scene.h, lines 663–682](thirdparty/hcsr_newest/native/include/hcsr_scene.h#L663)
+
+The ABI explicitly supports legacy input structures.
+
+```csharp
+public const uint LegacySize = 52;
+```
+
+However, the implementation reads the event before checking the size.
+
+```csharp
+var input = events[index];
+
+if (input.StructSize < InputEvent.LegacySize)
+    return Fail(...);
+```
+
+`events[index]` uses the full current structure size and stride.
+
+On a conventional 64-bit build, the previous structure can occupy 56 bytes after alignment, while the extended structure occupies 72 bytes.
+
+| Event | Legacy array offset | Current indexing offset |
+|---|---:|---:|
+| 0 | 0 | 0 |
+| 1 | 56 | 72 |
+| 2 | 112 | 144 |
+| 3 | 168 | 216 |
+
+The second legacy event is therefore read from the wrong location.
+
+Even one legacy event can cause a read beyond the caller's declared structure.
+
+I checked Godot's current caller at [html_surface_hcsr_newest_backend.cpp, line 1150](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1150). It submits current-size events individually, so this is not an immediate defect in the current Godot input path.
+
+**Recommendation**
+
+Either formally remove unsupported legacy input array compatibility through an ABI revision, or read the declared legacy layout using an explicitly defined stride and copy only fields present in that layout.
+
+The step descriptor already handles its legacy extension more carefully.
+
+---
+
+<a id="hcsr-101"></a>
+
+### HCSR-101 — A rejected input batch can leave earlier events queued
+
+**Severity — Medium | Verified**
+
+[Exports.cs, lines 366–383](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L366)
+
+Input validation and queue insertion happen in the same loop.
+
+```csharp
+for (...)
+{
+    // Validate event.
+
+    SceneInputQueueSystem.Enqueue(...);
+}
+```
+
+Consider a batch containing:
+
+1. Pointer pressed.
+2. Pointer moved.
+3. Invalid event.
+4. Pointer released.
+
+The function returns an error at event three, while the first two events remain queued.
+
+The next frame can receive a press without its corresponding release.
+
+If an application corrects and resubmits the entire batch, the earlier events can also be duplicated.
+
+This is inconsistent with the more careful mutation acceptance path, which validates into temporary storage before adding commands to the live queue.
+
+**Recommendation**
+
+Validate and map all events first, then append them together.
+
+Preserve a zero-allocation fast path for Godot's normal single-event call.
+
+---
+
+<a id="hcsr-102"></a>
+
+### HCSR-102 — Clipboard reads can consume mutation rejections before Godot receives them
+
+**Severity — Medium-high | Verified control flow**
+
+[Exports.cs, lines 678–702](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L678)<br>
+[Exports.cs, lines 1091–1140](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1091)<br>
+[html_surface_hcsr_newest_backend.cpp, lines 1290–1299](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1290)
+
+The clipboard API flushes pending mutations to support operations such as selecting text and copying immediately before the next rendered frame.
+
+That is a reasonable same-frame behavior.
+
+The problem occurs when one of the pending mutations is rejected.
+
+```csharp
+var rejection = FlushPendingMutations(state, mutable);
+
+if (rejection is not null)
+    return Fail(...);
+```
+
+`FlushPendingMutations()` commits valid mutations and clears the pending mutation list before returning the rejection.
+
+Godot's clipboard caller converts this failure to `ERR_UNAVAILABLE`.
+
+When the next scene step runs, the rejected mutation has already disappeared. The normal `HCSR_STEP_RESULT_MUTATION_REJECTED` reporting path no longer sees it.
+
+#### Example
+
+```text
+Queue replacement of a panel
+Queue modification of a child removed by that replacement
+Request clipboard contents
+Advance scene
+```
+
+The replacement is committed. The invalid child modification is consumed. The application can receive a clipboard failure without its usual mutation rejection notification.
+
+**Recommendation**
+
+Retain unreported mutation rejections in `SceneState` until the next successful scene step reports them.
+
+Keep the synchronous clipboard behavior and ensure rejected commands are never replayed.
+
+---
+
+<a id="hcsr-103"></a>
+
+### HCSR-103 — Queued form-state queries can resolve against obsolete DOM identities
+
+**Severity — Medium | Verified inconsistency**
+
+[Exports.cs, lines 475–495](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L475)<br>
+[Exports.cs, lines 1201–1239](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1201)<br>
+[hcsr_scene.h, lines 819–827](thirdparty/hcsr_newest/native/include/hcsr_scene.h#L819)
+
+Mutation application correctly recognizes that earlier commands can change the identity of subsequent targets.
+
+For example, after an inner-HTML replacement, target resolution is deferred until execution.
+
+The pending form-state queries instead use:
+
+```csharp
+mutation.Node ?? MutationTarget(state.Document.Scene, mutation)
+```
+
+That resolves the target against the currently committed DOM.
+
+Consider this sequence:
+
+```html
+<input id="name" value="Alice">
+```
+
+```text
+1. Queue replacement of the containing panel.
+2. The replacement contains a new input with id="name".
+3. Queue setting "name" to "Bob".
+4. Query form state before the next step.
+```
+
+The query can attribute the pending value to the old input object, including its obsolete object ID, selection, disabled state and other metadata.
+
+The eventual mutation applies to the newly created input.
+
+This is particularly relevant because the native API explicitly promises read-your-writes behavior for queued form values and checked states.
+
+**Recommendation**
+
+Define a consistent rule for form queries across pending structural mutations.
+
+For ordinary value and checkbox updates, retain the inexpensive pending-value overlay.
+
+When object identity is ambiguous, either resolve through a transaction-aware identity mapping or explicitly report that the target cannot yet be identified.
+
+Avoid silently combining the old object's properties with the new object's pending value.
+
+---
+
+## 3. Profiling problems
+
+<a id="hcsr-104"></a>
+
+### HCSR-104 — The profiler can underreport layout time and misattribute it to styling
+
+**Severity — High for optimization decisions | Verified**
+
+[Exports.cs, lines 738–769](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L738)<br>
+[Exports.cs, lines 1143–1174](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1143)<br>
+[SceneLayoutSystem.cs, lines 122–125](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L122)
+
+This is important because inaccurate profiling can lead to optimizing the wrong subsystem.
+
+The layout profiler stores the last completed layout and increments a counter.
+
+```csharp
+profileComponent.Last = profile;
+profileComponent.LayoutCount++;
+```
+
+The native wrapper obtains the layout work since a previous counter using:
+
+```csharp
+component.LayoutCount > priorCount
+    ? component.Last
+    : default;
+```
+
+If multiple layouts occurred during the measured interval, only the last one's duration and node counts are returned.
+
+#### Example
+
+Suppose input processing triggers three layout passes.
+
+| Layout pass | Actual duration |
+|---|---:|
+| Mutation-related layout | 3.0 ms |
+| Interaction-related layout | 2.0 ms |
+| Final layout | 0.5 ms |
+| **Total** | **5.5 ms** |
+
+The native `LayoutSince()` function reports 0.5 ms for that interval.
+
+The missing five milliseconds can subsequently be attributed to styling because the implementation calculates:
+
+```csharp
+styleSeconds = Math.Max(
+    0,
+    output->InputSeconds
+        - inputLayout.TotalMilliseconds / 1000d);
+```
+
+Input processing, resource discovery, mutation application and unrelated work are also included in this derived style measurement.
+
+The profiler already has proper accumulated counters for individual style stages, making this inconsistency particularly unfortunate.
+
+**Recommendation**
+
+Use accumulated layout totals, following the existing style profiling model.
+
+```text
+Before step       Snapshot cumulative counters
+After step        Snapshot cumulative counters
+Reported work     Difference between snapshots
+```
+
+Track at least:
+
+- Layout duration.
+- Layout passes.
+- Node calls.
+- Intrinsic measurements.
+- Text shaping.
+- Positioning.
+- Finalization.
+- Resource discovery.
+- Mutation application.
+
+I would correct this before relying on fine-grained benchmark comparisons.
+
+Previously collected whole-frame measurements can remain useful. The reported breakdown may be misleading.
+
+---
+
+## 4. Additional avoidable allocation
+
+<a id="hcsr-105"></a>
+
+### HCSR-105 — UTF-8 sizing queries allocate and encode complete strings unnecessarily
+
+**Severity — Low-medium | Verified**
+
+[Exports.cs, lines 1029–1037](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1029)
+
+The shared copy helper always allocates a complete UTF-8 byte array.
+
+```csharp
+var bytes = Encoding.UTF8.GetBytes(value);
+*outputRequired = (nuint)bytes.Length + 1;
+
+if (utf8 is null || capacity < *outputRequired)
+    return Result.BufferTooSmall;
+```
+
+The standard usage pattern calls this function twice.
+
+```text
+First call
+    Allocate UTF-8 byte array
+    Encode string
+    Return required size
+    Discard array
+
+Second call
+    Allocate UTF-8 byte array
+    Encode string
+    Copy into caller buffer
+    Discard array
+```
+
+This affects element attributes, form values, clipboard selection and other native string queries.
+
+Large editable documents or frequent interactions can generate significant transient allocations.
+
+**Recommendation**
+
+Calculate the required size without allocating an array, then encode directly into the caller's provided span.
+
+```csharp
+int count = Encoding.UTF8.GetByteCount(value);
+*outputRequired = checked((nuint)count + 1);
+
+if (utf8 is null || capacity < *outputRequired)
+    return Result.BufferTooSmall;
+
+Encoding.UTF8.GetBytes(
+    value.AsSpan(),
+    new Span<byte>(utf8, count));
+
+utf8[count] = 0;
+return Result.Ok;
+```
+
+This preserves the ABI and eliminates the intermediate byte arrays.
+
+The same technique could be applied to image material encoding.
+
+---
+
+## 5. What is already well designed
+
+I found several parts of this implementation that I would explicitly preserve.
+
+### Reference-counted native packet ownership
+
+[Exports.cs, lines 823–831](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L823)
+
+The scene cache and public packet handles own separate references.
+
+That allows the scene to advance while a previous packet remains available to a consumer.
+
+This is an important property for the Godot integration.
+
+### Separation of immutable drawing storage and frame placement
+
+[Exports.cs, lines 1299–1340](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1299)
+
+The implementation correctly shares immutable drawing streams across placement updates.
+
+```text
+Drawing storage
+    ├── Surfaces
+    ├── Draw items
+    ├── Materials
+    ├── Clip definitions
+    └── Raster resources
+
+Frame publication
+    ├── Reference to drawing storage
+    ├── Current hierarchy
+    └── Optional resolved reference states
+```
+
+This is the right general architecture for scroll and transform animations.
+
+### Exclusive surface-buffer transfer
+
+[Exports.cs, lines 1314–1322](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs#L1314)<br>
+[SubmissionInputs.cs, lines 68–79](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/SubmissionInputs.cs#L68)
+
+The code checks that the preceding publication and its shared storage are exclusively owned before transferring their surface allocation.
+
+The transfer also occurs at the end of preparation, reducing the possibility of invalidating the preceding publication during construction.
+
+I would extend this approach to compatible appearance buffers.
+
+### Mutation transaction ordering
+
+The mutation system deliberately defers target resolution after structural mutations and ID changes.
+
+That correctly supports operations such as:
+
+```text
+Insert new HTML
+Modify one of the newly inserted elements
+Change its attributes
+Scroll it into view
+Render the result in the current frame
+```
+
+This is exactly the behavior that should survive future optimizations.
+
+### Raster pointer lifetime
+
+I specifically checked the reused-page path because copying material bytes containing native pixel pointers can be dangerous.
+
+The existing code retains the preceding owner while acquiring the new pins. Under its ordinary ownership model, the copied pointers remain valid during this transition.
+
+I did not find evidence of an ordinary placement-update use-after-free in this path.
+
+---
+
+## 6. Architectural recommendation — Harmonize native resource ownership
+
+After reviewing the GPU packet, paint packet and native export layers, a common pattern is becoming clear.
+
+HCSR already has several mechanisms solving variations of the same ownership problem.
+
+| Resource | Current strategy |
+|---|---|
+| Surface definitions | Native buffer with exclusive transfer |
+| Clip records | Reference-counted pinned input |
+| Clip planes | Reference-counted pinned input |
+| Raster scales | Reference-counted pinned input |
+| Hierarchy pages | Shared pinned immutable pages |
+| Raster pixels | Per-submission pin dictionary |
+| Appearance draw items | Full replacement and copying |
+| Material descriptions | Full replacement and copying |
+| Resource liveness | Full replacement and copying |
+| Image identifiers | Individual unmanaged allocations |
+
+I would harmonize these around three established ownership strategies.
+
+| Strategy | Applicable resources |
+|---|---|
+| Shared immutable inputs | Clip tables, raster pixels, hierarchy pages, raster demand |
+| Exclusive writable buffers | Surfaces, draw items, compatible material payloads |
+| Shared immutable resource sets | Liveness tables, image identifiers, glyph membership |
+
+The resulting architecture would look like this:
+
+```text
+                  Scene publication
+                          │
+          ┌───────────────┼────────────────┐
+          ▼               ▼                ▼
+   Drawing storage   Placement inputs   Resource sets
+          │               │                │
+    ┌─────┴─────┐    Shared hierarchy   Shared pins
+    ▼           ▼         pages          and IDs
+ Surfaces    Materials
+    │           │
+    └─────┬─────┘
+          ▼
+  Native packet view
+          │
+          ▼
+    Godot renderer
+```
+
+Each resource should have an independent lifetime and revision appropriate to what actually changed.
+
+This can remain entirely synchronous. All required resources would be available before returning the current scene step.
+
+## 7. Recommended implementation order
+
+| Priority | Finding | Expected benefit | Risk |
+|---:|---|---|---|
+| 1 | HCSR-098 | Eliminates accidental quadratic image searches | Very low |
+| 2 | HCSR-104 | Trustworthy performance measurements | Low |
+| 3 | HCSR-095 | Avoids full-document scans after ordinary mutations | Medium |
+| 4 | HCSR-105 | Eliminates unnecessary UTF-8 allocations | Very low |
+| 5 | HCSR-100 | Correct legacy ABI handling | Low |
+| 6 | HCSR-101 | Consistent input batch acceptance | Low |
+| 7 | HCSR-102 | Reliable mutation rejection reporting | Low |
+| 8 | HCSR-103 | Consistent pending form-state queries | Medium |
+| 9 | HCSR-097 | Reduces raster pinning overhead | Medium |
+| 10 | HCSR-099 | Avoids repeated resource membership reconstruction | Medium |
+| 11 | HCSR-096 | Reduces native publication memory bandwidth | Medium-high |
+
+HCSR-096 potentially offers the largest improvement on very large documents with localized appearance updates. Its ownership implications justify tackling it after the simpler changes.
+
+## 8. Review progress
+
+The following file has been reviewed in its entirety.
+
+| File | Lines | Coverage |
+|---|---:|---:|
+| [Exports.cs](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/Exports.cs) | 1,821 | 100% |
+
+I also examined the related native storage implementations and engine call sites. I have conservatively excluded those cross-checks from the cumulative coverage count to avoid double-counting.
+
+| Metric | Progress |
+|---|---:|
+| First-party lines in scope | 215,650 |
+| Reviewed through Part 7 | 20,328 |
+| Newly reviewed lines | 1,821 |
+| **Total reviewed** | **22,149** |
+| Remaining | 193,501 |
+| Fully reviewed files | 77 |
+| **Coverage** | **10.27%** |
+| New findings | 11 |
+| **Cumulative findings** | **105** |
+
+```text
+█████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  10.27%
+```
+
+All findings in this installment are based on static source inspection. The operation counts and memory traffic estimates are calculated examples, without measured runtime timings.
+
+**No files changed. No builds performed. No editor interaction.**
+
+## 9. Next installment
+
+The next priority is the raster resource system.
+
+1. `SceneRasterResources.cs`
+2. `SceneRasterImage.cs`
+3. `SceneResourceLiveness.cs`
+4. `SceneBoxAppearance.cs`
+5. `SceneBoxSurfacePaint.cs`
+
+I want to establish exactly how HCSR decides that previously rasterized pixels remain valid, how much memory it retains, whether equivalent resources are unnecessarily duplicated and whether the current invalidation rules can produce stale appearances.
+
+That is the next major area where I expect to find opportunities to improve both rendering accuracy and performance while preserving same-frame latency.
+
+---
+
+<a id="part-9"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR review — Part 9
+
+**Verdict — The raster resource architecture is fundamentally sound, but its cache keys, resource accounting and raster resolution policies need harmonization.**
+
+This installment uncovered several important problems affecting both rendering quality and memory consumption. In particular, HCSR can retain multiple identical decoded copies of the same bitmap, reuse a background raster generated at a different SVG resolution, and allocate hundreds of megabytes for a sufficiently large tiled background.
+
+The nine-slice optimization for ordinary boxes is particularly good. I would preserve and extend it.
+
+I reviewed **15 complete files containing 1,783 lines** and cross-checked their consumers in the native adapter and Godot renderer.
+
+This installment adds **14 findings**, bringing the cumulative total to **119**.
+
+## 1. Most serious rendering defects
+
+<a id="hcsr-106"></a>
+
+### HCSR-106 — Attached backgrounds can reuse rasterized SVG pixels from the wrong resolution
+
+**Severity — High | Verified cache-key inconsistency**
+
+[SceneBackgroundImagePaint.cs, lines 177–206](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackgroundImagePaint.cs#L177)<br>
+[SceneRasterResources.cs, lines 17–27](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L17)
+
+The attached-background renderer resolves its source image using the original requested density.
+
+```csharp
+image = resources.ResolveAsset(
+    service, url.Url, placement.Size, density);
+```
+
+It then rounds the density to a whole-number tier.
+
+```csharp
+density = SceneRasterDensity.ForSurface(density);
+```
+
+The resulting background tile cache key contains the rounded density and the source URL. It does not contain the identity of the resolved source raster.
+
+Consider a 100 × 100 CSS pixel SVG background.
+
+```css
+.panel {
+    background-image: url(icon.svg);
+    background-attachment: fixed;
+    background-size: 100px 100px;
+}
+```
+
+| Parameter | First publication | Second publication |
+|---|---:|---:|
+| Requested density | 1.1 | 1.9 |
+| SVG source raster | 110 × 110 | 190 × 190 |
+| Background density tier | 2 | 2 |
+| Background tile cache key | A | A |
+
+The second publication can resolve the higher-quality source image and subsequently reuse the background tile painted from the lower-quality image.
+
+The stale reuse follows directly from the cache-key construction when the remaining placement inputs are unchanged. Its visual severity depends on the SVG and scaling.
+
+**Recommendation**
+
+Include the actual resolved source raster identity and optional spacing-tile identity in the final background appearance key.
+
+Alternatively, establish the final density tier before requesting source rasterization so the source and destination policies agree.
+
+I prefer including explicit source identities because it also handles future resource replacement and reloads.
+
+---
+
+<a id="hcsr-107"></a>
+
+### HCSR-107 — Rounded overflow clipping ignores perspective projection
+
+**Severity — High | Verified**
+
+[SceneBoxPaintGeometry.cs, lines 134–155](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxPaintGeometry.cs#L134)<br>
+[ScenePaintPacket.cs, lines 1519–1533](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1519)
+
+In Part 7, HCSR-083 identified a perspective projection problem in CSS `clip-path`.
+
+I have now confirmed that the ordinary rounded box contour implementation has the same mathematical defect.
+
+```csharp
+var v = Vector3.Transform(
+    new Vector3(p, 0), transform);
+
+return new Vector2(v.X, v.Y);
+```
+
+This omits the homogeneous division by W.
+
+Unlike the previous finding, this affects ordinary box clipping without requiring explicit `clip-path`.
+
+```css
+.card {
+    width: 400px;
+    height: 250px;
+    overflow: hidden;
+    border-radius: 30px;
+    transform: perspective(500px) rotateY(45deg);
+}
+```
+
+Potential consequences include:
+
+- Child elements escaping rounded corners.
+- Background images clipped at incorrect positions.
+- Misaligned curved borders and content.
+- Incorrect clipping during 3D animations.
+- Disagreement between backdrop coverage and foreground appearance.
+
+**Recommendation**
+
+Replace the contour-specific projection with the shared `SceneProjection.Project()` implementation.
+
+HCSR-083 and HCSR-107 should be addressed together. The renderer should have one authoritative implementation of point projection and projected contour handling.
+
+---
+
+<a id="hcsr-108"></a>
+
+### HCSR-108 — An attached background without an explicit image can throw during painting
+
+**Severity — High | Verified unsafe lookup, runtime trigger requires confirmation**
+
+[SceneAttachedBackground.cs, lines 11–20](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAttachedBackground.cs#L11)<br>
+[SceneAttachedBackground.cs, lines 39–59](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAttachedBackground.cs#L39)<br>
+[SceneBackgroundImagePaint.cs, lines 177–183](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackgroundImagePaint.cs#L177)
+
+The attached-background system explicitly handles the absence of a background image.
+
+```csharp
+var images = values.GetValueOrDefault(
+    CssPropertyId.BackgroundImage)
+    ?? K(CssKeyword.None);
+```
+
+It then iterates the resulting layers and calls `DescribeLayer()`.
+
+That function performs a direct dictionary lookup.
+
+```csharp
+var sources = values["background-image"]
+    .Split(CssValueSeparator.Comma);
+```
+
+The property map throws `KeyNotFoundException` when a property is missing.
+
+A candidate reproduction is:
+
+```css
+.panel {
+    background-color: red;
+    background-attachment: fixed;
+}
+```
+
+Whether this reaches the exception depends on whether the applicable style compilation path materializes the initial `background-image` property.
+
+The inconsistent handling itself is verified.
+
+This deserves attention because Godot treats a failed native scene step as a terminal rendering error in [html_surface_hcsr_newest_backend.cpp, line 923](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L923).
+
+**Recommendation**
+
+Skip `none` image layers before invoking the image painter and use a consistent default-value accessor throughout background evaluation.
+
+A missing image should never prevent an otherwise valid background color from rendering.
+
+---
+
+<a id="hcsr-109"></a>
+
+### HCSR-109 — Null raster results can remain cached indefinitely
+
+**Severity — Medium-high | Verified cache behavior**
+
+[SceneRasterResources.cs, lines 124–145](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L124)<br>
+[SceneRasterResources.cs, lines 197–216](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L197)
+
+The raster cache stores unsuccessful painting results.
+
+```csharp
+image = request.Paint(scratch.Workspace);
+
+entry = new Entry(request.Inputs, image);
+images.Add(request.Inputs, entry);
+```
+
+Subsequent requests immediately return the stored result.
+
+```csharp
+if (images.TryGetValue(request.Inputs, out var entry))
+{
+    Touch(entry);
+    return entry.Image;
+}
+```
+
+`entry.Image` may be null.
+
+There is an additional problem in resource retention. `KeepPublished()` only rejects a binding when a **non-null** image is missing from the published resource set.
+
+A failed image request can therefore remain associated with an active box indefinitely.
+
+#### Example
+
+1. An SVG background is requested.
+2. The host cannot supply its pixels at that moment.
+3. The cache stores a null result.
+4. The asset becomes available later.
+5. The same background is repainted using identical input values.
+6. The cached null result is returned again.
+
+Changing an asset at the same URL or recovering from a transient resource failure is particularly relevant here.
+
+I have verified the permanent negative-cache behavior while the entry remains active. I have not established how frequently Godot's current synchronous asset loader produces recoverable failures.
+
+**Recommendation**
+
+Distinguish between three outcomes.
+
+| Outcome | Cache behavior |
+|---|---|
+| Successfully rendered pixels | Cache normally |
+| Intentionally empty appearance | Cache as a valid empty result |
+| Failed or unavailable resource | Associate with resource revision or explicit retry eligibility |
+
+A failed resource should become eligible for resolution when its source revision changes.
+
+This does not require asynchronous loading or continuous polling.
+
+---
+
+<a id="hcsr-110"></a>
+
+### HCSR-110 — Box shadows ignore output density and transform magnification
+
+**Severity — Medium-high | Verified**
+
+[SceneBoxAppearance.cs, lines 93–95](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxAppearance.cs#L93)<br>
+[SceneBoxAppearance.cs, lines 123–125](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxAppearance.cs#L123)<br>
+[SceneShadowPaint.cs, lines 22–57](thirdparty/hcsr_newest/src/Renderer.Scene/SceneShadowPaint.cs#L22)
+
+Ordinary box surfaces calculate raster resolution using both the scene transform and output density.
+
+Shadows do not receive either parameter.
+
+```csharp
+var shadow = SceneShadowPaint.Describe(
+    node, box, false);
+```
+
+Inside the shadow painter:
+
+```csharp
+float scale = Math.Min(
+    1,
+    1024 / Math.Max(bounds.Width, bounds.Height));
+```
+
+The shadow raster never exceeds one source pixel per CSS pixel.
+
+Consider a 200 × 100 button with a small sharp shadow.
+
+```css
+button {
+    border-radius: 8px;
+    box-shadow: 0 1px 2px #0008;
+}
+```
+
+| Output scale | Shadow source density | Approximate magnification |
+|---:|---:|---:|
+| 1× | 1× | 1× |
+| 2× | 1× | 2× |
+| 3× | 1× | 3× |
+| 4× | 1× | 4× |
+
+This particularly affects:
+
+- Small blur radii.
+- Sharp spread shadows.
+- Inset shadows.
+- High-DPI interfaces.
+- Transformed controls.
+
+The sharpness mismatch is predictable from the resolution policy, although I have not measured its pixel difference.
+
+**Recommendation**
+
+Introduce a shadow-specific density policy in `SceneRasterDensity`.
+
+Allow a lower density for heavily blurred shadows when mathematically justified, while retaining higher resolution for hard edges and narrow blur radii.
+
+Avoid applying the maximum box density blindly to all shadows because that could substantially increase rasterization cost.
+
+---
+
+<a id="hcsr-111"></a>
+
+### HCSR-111 — Large shadows lose resolution before nine-slice compression is applied
+
+**Severity — Medium-high | Verified**
+
+[SceneShadowPaint.cs, lines 43–82](thirdparty/hcsr_newest/src/Renderer.Scene/SceneShadowPaint.cs#L43)
+
+The shadow implementation contains a useful nine-slice optimization.
+
+It detects straight, invariant portions of the shadow and compresses them into a narrow stretchable region.
+
+However, resolution is reduced based on the original full box size **before** calculating the compressed representation.
+
+```csharp
+float scale = Math.Min(
+    1,
+    1024 / Math.Max(bounds.Width, bounds.Height));
+```
+
+Only afterwards does it determine the compact raster dimensions.
+
+Consider a panel that is 4,096 pixels wide and has a six-pixel blur radius.
+
+The scale becomes slightly less than 0.25, so the blur radius is represented by approximately 1.5 raster pixels.
+
+The compact nine-slice shadow might fit comfortably into a small texture at full resolution.
+
+The quality loss is therefore avoidable for many large rectangular elements.
+
+**Recommendation**
+
+Calculate the required invariant edge and corner support in logical coordinates first.
+
+Then choose the raster scale using the compact dimensions and the actual physical output demand.
+
+```text
+Current
+    Full box dimensions
+        ↓
+    Reduce resolution
+        ↓
+    Compress straight portions
+
+Recommended
+    Determine required edge support
+        ↓
+    Calculate compact dimensions
+        ↓
+    Select appropriate resolution
+```
+
+This could improve shadow quality without proportionately increasing memory usage.
+
+---
+
+<a id="hcsr-112"></a>
+
+### HCSR-112 — Background raster downscaling can alias fine image details
+
+**Severity — Medium | Verified sampling limitation**
+
+[SceneRasterImage.cs, lines 15–50](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterImage.cs#L15)<br>
+[SceneImageSampling.cs, lines 18–35](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSampling.cs#L18)<br>
+[SceneBackgroundImagePaint.cs, lines 132–155](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackgroundImagePaint.cs#L132)
+
+HCSR already implements an exact box-coverage sampler.
+
+```csharp
+internal Vector4 SampleArea(Vector2 low, Vector2 high)
+```
+
+However, I found no callers of this function in `Renderer.Scene`.
+
+The ordinary automatic image sampling path uses four-texel bilinear interpolation.
+
+Imagine a 2,048 × 2,048 bitmap displayed as a 64 × 64 CSS background.
+
+Each output pixel represents approximately 32 × 32 source pixels.
+
+| Sampling technique | Source texels contributing to one output pixel |
+|---|---:|
+| Current bilinear sampling | 4 |
+| Full area coverage | Up to 1,024 |
+
+For detailed patterns, the current result can suffer from:
+
+- Moiré patterns.
+- Missing thin lines.
+- Incorrect average colors.
+- Flickering details as image dimensions change.
+
+**Recommendation**
+
+Introduce footprint-aware minification for automatic image rendering.
+
+The existing `SampleArea()` implementation is a useful correctness reference. For repeated sampling, use prefiltered mip levels or another efficient area-filtering technique.
+
+Preserve the intended behavior of `pixelated` and `crisp-edges`.
+
+---
+
+## 2. Memory and cache efficiency
+
+<a id="hcsr-113"></a>
+
+### HCSR-113 — The same bitmap can be decoded and retained multiple times at different requested sizes
+
+**Severity — High | Verified across HCSR and Godot**
+
+[SceneRasterResources.cs, lines 8–27](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L8)<br>
+[SceneImageSourceMetadata.cs, lines 23–28](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSourceMetadata.cs#L23)<br>
+[hcsr_newest_raster_resources.cpp, lines 82–142](modules/html_css/backend/hcsr_newest_raster_resources.cpp#L82)<br>
+[HostImageResolver.cs, lines 159–174](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostImageResolver.cs#L159)
+
+This is probably the most important memory optimization in this installment.
+
+The managed asset cache key includes the requested raster dimensions.
+
+```csharp
+private sealed record AssetInput(
+    string Source,
+    int Width,
+    int Height,
+    int Orientation,
+    float StrokeScale);
+```
+
+This is appropriate for SVGs, whose pixels depend on the requested dimensions.
+
+The Godot bitmap decoder, however, decodes PNG, JPEG and BMP images at their original dimensions through the relevant code path.
+
+HCSR subsequently copies those original pixels into a new managed raster image.
+
+#### Example
+
+```css
+.small  { background-size: 32px 32px; }
+.medium { background-size: 64px 64px; }
+.large  { background-size: 128px 128px; }
+```
+
+All three elements use the same 2,048 × 2,048 PNG.
+
+The cache can contain:
+
+```text
+AssetInput(icon.png, 32, 32)    → 2048 × 2048 pixels
+AssetInput(icon.png, 64, 64)    → 2048 × 2048 pixels
+AssetInput(icon.png, 128, 128)  → 2048 × 2048 pixels
+```
+
+Each decoded copy occupies 16 MiB.
+
+| Distinct requested sizes | Potential decoded pixel storage |
+|---:|---:|
+| 1 | 16 MiB |
+| 3 | 48 MiB |
+| 10 | 160 MiB |
+| 30 | 480 MiB |
+
+These figures assume simultaneous retained requests and exclude generated background surfaces and GPU storage.
+
+**Recommendation**
+
+Separate decoded bitmap identity from resolution-dependent vector rasterization.
+
+```text
+Source asset
+    │
+    ├── Bitmap
+    │     One decoded image per source revision
+    │
+    └── Vector image
+          Resolution-dependent raster variants
+```
+
+Account for orientation and any host-specific decoding behavior.
+
+This would reduce decoding, pixel copying, managed memory, pinning and garbage collection pressure.
+
+---
+
+<a id="hcsr-114"></a>
+
+### HCSR-114 — The active raster cache has no memory budget
+
+**Severity — High | Verified design limitation**
+
+[SceneRasterResources.cs, lines 29–30](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L29)<br>
+[SceneRasterResources.cs, lines 170–196](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L170)
+
+The cache establishes two limits.
+
+```csharp
+internal const long MaxInactiveBytes = 8 * 1024 * 1024;
+internal const int MaxInactiveEntries = 128;
+```
+
+Both limits apply exclusively to inactive resources.
+
+```csharp
+while (InactiveBytes > MaxInactiveBytes
+    || InactiveEntries > MaxInactiveEntries)
+```
+
+Resources belonging to the current publication are protected against eviction.
+
+That protection is necessary for correctness. The problem is that active publication membership does not establish a practical memory ceiling.
+
+For example, 300 independent 512 × 512 raster images consume approximately 300 MiB of managed pixel storage alone.
+
+The situation becomes more significant when the renderer also retains intermediate source assets, native pinning, decoded host images and GPU atlas allocations.
+
+**Recommendation**
+
+Keep the existing inactive-resource history limits.
+
+Add separate accounting for:
+
+- Active published images.
+- Intermediate decoded assets.
+- Reconstructible appearance inputs.
+- Resources retained by outstanding native packets.
+- GPU atlas allocations.
+- Temporary rasterization buffers.
+
+For active resources under pressure, first eliminate duplicate and reconstructible intermediates. Avoid evicting pixels required by a current publication.
+
+---
+
+<a id="hcsr-115"></a>
+
+### HCSR-115 — Large local backgrounds eagerly rasterize their complete scrollable area
+
+**Severity — High | Verified**
+
+[SceneAttachedBackground.cs, lines 45–65](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAttachedBackground.cs#L45)<br>
+[SceneBackgroundImagePaint.cs, lines 193–207](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackgroundImagePaint.cs#L193)
+
+For `background-attachment: local`, the renderer expands the background domain based on the scrollable content extent.
+
+```csharp
+domain = domain with {
+    Width = ...,
+    Height = domain.Height
+        - reserved.Y
+        + Math.Max(0,
+            scroll.ContentExtent.Y
+            - scroll.ViewportExtent.Y)
+};
+```
+
+The painter then creates tiles covering the entire resulting domain.
+
+```csharp
+for (int y = 0; y < height; y += TileSize)
+for (int x = 0; x < width; x += TileSize)
+{
+    // Describe tile.
+}
+```
+
+The caller resolves those tiles immediately.
+
+Consider:
+
+```css
+.document {
+    width: 1280px;
+    height: 720px;
+    overflow: auto;
+    background-attachment: local;
+    background-image: linear-gradient(#222, #444);
+}
+```
+
+Suppose that document contains 10,000 CSS pixels of vertical content.
+
+| Output density | Approximate raw background storage |
+|---:|---:|
+| 1× | 48.8 MiB |
+| 2× | 195.3 MiB |
+| 3× | 439.5 MiB |
+| 4× | 781.3 MiB |
+
+These are theoretical BGRA storage requirements before tile support margins and other overhead.
+
+The visible viewport covers only a fraction of that background.
+
+**Recommendation**
+
+Introduce visible-region tile selection with a small surrounding margin.
+
+For your same-frame requirement, this must be integrated into synchronous placement evaluation.
+
+```text
+Scroll position changes
+        ↓
+Determine visible tile coordinates
+        ↓
+Reuse existing visible tiles
+        ↓
+Synchronously generate missing tiles
+        ↓
+Publish complete current frame
+```
+
+No visible tile should be deferred to the following frame.
+
+I would also investigate whether common linear gradients can be represented analytically or by compact one-dimensional rasters, avoiding full-area rasterization entirely when their semantics permit it.
+
+---
+
+<a id="hcsr-116"></a>
+
+### HCSR-116 — Intermediate source images are treated as permanently active box resources
+
+**Severity — Medium-high | Verified**
+
+[SceneRasterResources.cs, lines 73–85](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L73)<br>
+[SceneRasterResources.cs, lines 128–143](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L128)<br>
+[SceneBackgroundImagePaint.cs, lines 100–111](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackgroundImagePaint.cs#L100)
+
+During box evaluation, `capturedEntries` collects every raster resource resolved while generating that appearance.
+
+This includes both final appearance pixels and intermediate image assets.
+
+```text
+Decoded source image
+        ↓
+Background composition
+        ↓
+Final appearance raster
+        ↓
+Published surface
+```
+
+A cached `BoxBinding` retains those entries and touches all of them when reused.
+
+The final surface may be the only image that appears in the draw packet.
+
+The source image may only be required if the appearance needs to be regenerated.
+
+This also creates a second inconsistency. `KeepPublished()` checks every captured image against the final published surface identities. Intermediate images generally do not appear in that set, which can cause otherwise reusable box bindings to be pruned on localized updates.
+
+Consequently, the ownership model can simultaneously:
+
+- Retain unnecessary intermediate pixels during some evaluations.
+- Discard valid box descriptions during other evaluations.
+
+**Recommendation**
+
+Separate the dependencies used to **produce** an appearance from the resources required to **display** it.
+
+| Dependency | Required residency |
+|---|---|
+| Final raster image | While published or externally retained |
+| Decoded source asset | While needed for painting or justified by cache policy |
+| Painter inputs | While needed for regeneration or validity checks |
+| Geometry placement | While its publication is active |
+
+An appearance can remain valid after its intermediate source pixels are evicted, provided the source revision remains unchanged.
+
+---
+
+## 3. Incremental rendering performance
+
+<a id="hcsr-117"></a>
+
+### HCSR-117 — A localized repaint still scans all raster resources and box bindings
+
+**Severity — High | Verified**
+
+[SceneRasterResources.cs, lines 170–177](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L170)<br>
+[SceneRasterResources.cs, lines 197–216](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs#L197)
+
+The localized appearance update currently calls:
+
+```csharp
+rasterResources.KeepPublished(scene, next);
+rasterResources.EndEvaluation();
+```
+
+`KeepPublished()` traverses every retained raster entry.
+
+```csharp
+foreach (var entry in images.Values)
+```
+
+Then it traverses every box binding.
+
+```csharp
+foreach (var pair in boxes)
+```
+
+`EndEvaluation()` subsequently traverses the box dictionary again.
+
+```csharp
+foreach (var pair in boxes)
+    if (pair.Value.Evaluation != evaluation)
+        unusedBoxes.Add(pair.Key);
+```
+
+Suppose a scene retains 20,000 box descriptions and 5,000 raster entries.
+
+Changing a single button's background color can require at least:
+
+| Operation | Entries inspected |
+|---|---:|
+| Raster membership scan | 5,000 |
+| Box publication scan | 20,000 |
+| Box removal scan | 20,000 |
+| **Total** | **45,000** |
+
+This excludes per-binding image membership checks and dictionary operations.
+
+**Recommendation**
+
+Maintain resource membership incrementally using the publication pages that were actually replaced.
+
+```text
+Changed appearance pages
+    ├── Remove old resource references
+    ├── Add new resource references
+    └── Update affected box ownership
+```
+
+Retain full reconciliation for complete rebuilds and as an optional diagnostic validation path.
+
+This would allow localized appearance updates to scale much more closely with the amount of changed content.
+
+---
+
+<a id="hcsr-118"></a>
+
+### HCSR-118 — Resource liveness rebuilds complete hash sets despite having cached page summaries
+
+**Severity — Medium-high | Verified**
+
+[SceneResourceLiveness.cs, lines 31–56](thirdparty/hcsr_newest/src/Renderer.Scene/SceneResourceLiveness.cs#L31)
+
+The current implementation caches resource identities for each immutable appearance page.
+
+That is good.
+
+```csharp
+var named = page.Resources ??= Collect(page);
+```
+
+However, every new liveness publication still combines every page's identities into three newly allocated hash sets.
+
+```csharp
+foreach (var id in named.Surfaces)
+    surfaces.Add(id);
+
+foreach (var glyph in named.Glyphs)
+    glyphs.Add(glyph);
+
+foreach (var image in named.Images)
+    images.Add(image);
+```
+
+A localized edit to one page still processes the identities of every other page.
+
+This is the managed equivalent of the native publication overhead identified in HCSR-099.
+
+Together, the current sequence can look like this:
+
+```text
+Change one appearance page
+        ↓
+Reassemble all managed resource identities
+        ↓
+Scan all raster entries
+        ↓
+Scan all box bindings
+        ↓
+Reconstruct all native liveness arrays
+        ↓
+Re-encode image strings
+```
+
+**Recommendation**
+
+Use resource reference counts derived from immutable page membership.
+
+The new publication should reuse the previous membership snapshot when no identity changes occur.
+
+When a page changes, apply only the difference between its previous and current resource sets.
+
+The managed and native liveness systems should share the same membership revision.
+
+This is an especially good harmonization opportunity across HCSR-099, HCSR-116, HCSR-117 and HCSR-118.
+
+---
+
+<a id="hcsr-119"></a>
+
+### HCSR-119 — Large tiled boxes rebuild their entire vector geometry for every tile
+
+**Severity — High for large tiled appearances | Verified**
+
+[SceneBoxSurfacePaint.cs, lines 24–40](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxSurfacePaint.cs#L24)<br>
+[SceneRasterTilePaint.cs, lines 13–34](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterTilePaint.cs#L13)<br>
+[SceneLocalRasterizer.cs, lines 8–32](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLocalRasterizer.cs#L8)
+
+The tiled rasterization function receives a painter callback.
+
+```csharp
+scratch => Build(inputs, scratch)
+```
+
+Each missing tile executes:
+
+```csharp
+SceneLocalRasterizer.Paint(
+    paint(scratch),
+    w + 2 * Support,
+    h + 2 * Support,
+    scale,
+    Support,
+    origin)
+```
+
+The `paint(scratch)` call reconstructs the complete box mesh.
+
+That includes:
+
+- Border sides.
+- Rounded corner contours.
+- Antialiasing contours.
+- Corner join calculations.
+- Triangle generation.
+- Legend cutouts where applicable.
+
+The rasterizer then iterates the resulting triangles for the individual tile.
+
+For an appearance requiring 100 uncached tiles, the same source geometry can be generated 100 times.
+
+This is particularly inefficient for complex rounded boxes and fieldsets.
+
+**Recommendation**
+
+Build the transient source geometry once per painting operation, then rasterize all missing tiles from that geometry.
+
+```text
+Describe appearance
+        ↓
+Identify missing raster tiles
+        ↓
+Build transient geometry once
+        ↓
+Rasterize missing tiles
+        ↓
+Release transient geometry
+```
+
+For very large meshes, triangle bounds could additionally be used to partition the work by tile.
+
+I would preserve the existing policy of avoiding retained vector meshes. The geometry only needs to survive the current synchronous painting operation.
+
+---
+
+## 4. Additional architectural observations
+
+### The raster cache already has a good foundation
+
+[SceneRasterResources.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs)
+
+The following decisions are worth keeping.
+
+| Mechanism | Assessment |
+|---|---|
+| Detached appearance inputs | Allows different elements to share identical painted pixels |
+| Immutable raster images | Simplifies native ownership and lifetime guarantees |
+| Per-scene resource owner | Avoids uncontrolled global cache dependencies |
+| Bounded inactive history | Useful for hover and reversible state transitions |
+| Explicit raster identities | Appropriate for atlas and publication tracking |
+| Caller-owned paint workspace | Avoids many transient geometry allocations |
+| Separate box descriptions and pixel storage | Good architectural separation |
+
+I would improve the existing resource owner incrementally.
+
+### The nine-slice optimization for ordinary boxes is particularly effective
+
+[SceneBoxSurfacePaint.cs, lines 99–131](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxSurfacePaint.cs#L99)
+
+The implementation calculates the minimum source dimensions needed to represent corners, borders and a stretchable interior.
+
+For example, consider a 1,000 × 500 CSS pixel rectangle with:
+
+- Eight-pixel corner radii.
+- Two-pixel solid borders.
+- Two raster pixels per CSS pixel.
+
+A full rasterization would require approximately:
+
+```text
+2000 × 1000 × 4 bytes = 7.63 MiB
+```
+
+Using the nine-slice calculation in the source, the compact raster can be approximately:
+
+```text
+43 × 43 × 4 bytes = 7.22 KiB
+```
+
+That represents a potential source pixel storage reduction of more than **1,000 times** for this example.
+
+There is a trade-off in surface count and sampling, but the memory reduction is excellent.
+
+HCSR should extend compatible forms of this technique to more appearance families.
+
+### Premultiplied sampling is handled correctly
+
+[SceneRasterImage.cs, lines 15–58](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterImage.cs#L15)
+
+The implementation stores straight-alpha BGRA pixels and converts to premultiplied values before filtering.
+
+That is important for preventing color fringes around transparent image edges.
+
+I would preserve this behavior when adding improved minification and mipmap generation.
+
+### The local rasterizer has sensible coverage rules
+
+[SceneLocalRasterizer.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLocalRasterizer.cs)
+
+The rasterizer uses:
+
+- Shared subpixel snapping.
+- Double-precision edge equations.
+- Consistent top-left triangle coverage.
+- Scanline intersection before visiting pixels.
+- Premultiplied alpha compositing.
+
+These are sensible choices.
+
+I did not find a sufficiently supported coverage defect in the rasterizer itself during this pass.
+
+Its larger optimization opportunity is reducing the amount of geometry and temporary storage supplied to it.
+
+---
+
+## 5. Recommended cache architecture
+
+The previous installments identified several layers independently managing resource validity, membership and lifetime.
+
+I would eventually consolidate them into the following structure.
+
+```text
+                    Scene resource owner
+                             │
+          ┌──────────────────┼──────────────────┐
+          ▼                  ▼                  ▼
+    Source assets      Raster appearances    Box descriptions
+          │                  │                  │
+     Source revision    Painting inputs      Layout inputs
+     Orientation        Raster policy        Style revision
+     Decode policy      Source identities    Surface instances
+          │                  │                  │
+          └──────────────────┴──────────────────┘
+                             │
+                   Resource membership
+                             │
+                ┌────────────┴────────────┐
+                ▼                         ▼
+        Native pixel storage         GPU atlas storage
+```
+
+The distinction between the following questions is essential.
+
+| Question | Responsible subsystem |
+|---|---|
+| Have the original asset pixels changed? | Source asset owner |
+| Would repainting produce different pixels? | Raster appearance owner |
+| Has the placement of these pixels changed? | Scene hierarchy |
+| Which resources must remain available? | Publication membership |
+| Which resources are already uploaded? | GPU resource owner |
+
+This would eliminate several redundant scans and prevent cache invalidation from unnecessarily propagating across unrelated layers.
+
+## 6. Recommended implementation order
+
+| Priority | Finding | Expected benefit | Regression risk |
+|---:|---|---|---|
+| 1 | HCSR-108 | Prevents possible painting exceptions | Very low |
+| 2 | HCSR-107 | Correct perspective clipping | Low |
+| 3 | HCSR-106 | Correct background raster reuse | Low |
+| 4 | HCSR-113 | Potentially substantial decoded image memory savings | Medium |
+| 5 | HCSR-109 | Reliable failed-resource recovery | Medium |
+| 6 | HCSR-119 | Avoids repeated geometry generation | Low–medium |
+| 7 | HCSR-111 | Improved shadow detail at similar memory cost | Medium |
+| 8 | HCSR-110 | Improved high-DPI shadow quality | Medium |
+| 9 | HCSR-116 | Reduces unnecessary resource retention | Medium |
+| 10 | HCSR-117 | Faster localized appearance changes | Medium |
+| 11 | HCSR-118 | Incremental resource membership | Medium |
+| 12 | HCSR-112 | Better image minification | Medium |
+| 13 | HCSR-114 | Predictable memory pressure handling | Medium-high |
+| 14 | HCSR-115 | Large scrollable document memory reduction | High |
+
+HCSR-115 deserves careful implementation because visible tile selection changes the amount of work required during scrolling. A naive implementation could introduce precisely the latency problem you want to avoid.
+
+## 7. Review progress
+
+The following files have been reviewed in their entirety during this installment.
+
+| File | Lines |
+|---|---:|
+| [SceneRasterResources.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterResources.cs) | 218 |
+| [SceneRasterImage.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterImage.cs) | 77 |
+| [SceneResourceLiveness.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneResourceLiveness.cs) | 70 |
+| [SceneBoxAppearance.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxAppearance.cs) | 150 |
+| [SceneBoxSurfacePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxSurfacePaint.cs) | 154 |
+| [SceneBoxPaintGeometry.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxPaintGeometry.cs) | 278 |
+| [SceneLocalRasterizer.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLocalRasterizer.cs) | 69 |
+| [SceneRasterTilePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRasterTilePaint.cs) | 36 |
+| [SceneShadowPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneShadowPaint.cs) | 155 |
+| [SceneAttachedBackground.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneAttachedBackground.cs) | 92 |
+| [SceneImageSourceMetadata.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSourceMetadata.cs) | 38 |
+| [SceneBackgroundImagePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackgroundImagePaint.cs) | 285 |
+| [SceneImageTileSampler.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageTileSampler.cs) | 67 |
+| [ScenePaintWorkspace.cs](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintWorkspace.cs) | 29 |
+| [SceneImageSampling.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSampling.cs) | 65 |
+| **Total** | **1,783** |
+
+### Cumulative coverage
+
+| Metric | Progress |
+|---|---:|
+| First-party lines in scope | 215,650 |
+| Reviewed through Part 8 | 22,149 |
+| Newly reviewed lines | 1,783 |
+| **Total reviewed** | **23,932** |
+| Remaining | 191,718 |
+| Fully reviewed files | 92 |
+| **Coverage** | **11.10%** |
+| New findings | 14 |
+| **Cumulative findings** | **119** |
+
+```text
+██████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  11.10%
+```
+
+The reviewed snapshot remains unchanged.
+
+- Godot — `605edc7359`
+- HCSR — `cb8b96f8`
+
+All performance and memory figures in this installment are calculated estimates. I have not executed runtime benchmarks or pixel comparisons.
+
+**No files modified, no builds performed, no editor interaction, and no vendored library code included.**
+
+## 8. Next installment
+
+I recommend continuing with the remaining appearance-generation systems in this order.
+
+1. `SceneGradientPaint.cs` — Gradient interpolation, color spaces, sampling and caching.
+2. `SceneMaskPaint.cs` — Mask layers, compositing operators and clipping.
+3. `SceneNineSlicePaint.cs` — Border images and source-region calculations.
+4. `SceneBorderImagePaint.cs` — Dashed, dotted and complex borders.
+5. `SceneClipPathPaint.cs` — Complete clipping semantics and unsupported shapes.
+6. `SceneColorBlend.cs` — Alpha compositing and blend accuracy.
+7. Native control and text decoration painting.
+
+**The strongest optimization opportunity emerging across the last three installments is making localized appearance updates genuinely localized.** Several individually reasonable cache implementations currently combine into repeated whole-document work. Addressing that should be a major priority before considering more disruptive changes to the renderer's execution model.
+
+---
+
+<a id="part-10"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+# HCSR review — Part 10
+
+**Verdict — Gradient rendering and masking need the most attention in this group.** The renderer accepts several CSS declarations that its painting implementation cannot faithfully reproduce. I also found important performance problems in text decoration generation and large mask rasterization.
+
+The color blending implementation is comparatively solid. I would preserve most of it.
+
+I reviewed **nine complete files containing 1,410 lines**, including the gradient grammar, and checked relevant behavior against the W3C specifications.
+
+This installment adds **15 findings**, bringing the cumulative total to **134**.
+
+## 1. Gradient rendering defects
+
+<a id="hcsr-120"></a>
+
+### HCSR-120 — Explicit radial gradient dimensions are accepted and ignored
+
+**Severity — High | Verified**
+
+[SceneGradientGrammar.cs, lines 54–64](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientGrammar.cs#L54)<br>
+[SceneGradientPaint.cs, lines 228–243](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L228)
+
+The gradient validator explicitly accepts radial gradients with authored dimensions.
+
+```css
+background: radial-gradient(
+    circle 20px at center,
+    red,
+    transparent
+);
+```
+
+The painter subsequently calculates the radii using only keywords such as `closest-side`, `farthest-side` and `closest-corner`.
+
+```csharp
+if (Has(CssKeyword.Circle))
+    layer.Radii = new(
+        side
+            ? (closest ? Math.Min(x,y) : Math.Max(x,y))
+            : MathF.Sqrt(x*x+y*y));
+```
+
+There is no calculation using the explicit `20px` radius.
+
+Consider a 400 × 300 element.
+
+| Declaration | Expected radius | Calculated radius |
+|---|---:|---:|
+| `circle 20px` | 20 px | 250 px |
+| `circle 50px` | 50 px | 250 px |
+| `circle 100px` | 100 px | 250 px |
+| `circle farthest-corner` | 250 px | 250 px |
+
+The same issue affects explicitly sized ellipses.
+
+```css
+background: radial-gradient(
+    ellipse 80px 30px,
+    white,
+    transparent
+);
+```
+
+The CSS specification permits explicit dimensions alongside keyword-based sizing. [CSS Images Level 3 — Radial gradients](https://www.w3.org/TR/css-images-3/#radial-gradients)
+
+**Recommendation**
+
+Introduce a shared gradient geometry representation containing:
+
+- Shape.
+- Explicit horizontal and vertical radii.
+- Size keyword.
+- Center position.
+- Repetition.
+- Interpolation method.
+
+The verifier and painter should consume the same parsed representation.
+
+This would prevent valid syntax from silently losing information between validation and painting.
+
+---
+
+<a id="hcsr-121"></a>
+
+### HCSR-121 — Unitless zero produces an inverted linear gradient
+
+**Severity — High | Verified**
+
+[SceneGradientGrammar.cs, lines 41–46 and 65–67](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientGrammar.cs#L41)<br>
+[SceneGradientPaint.cs, lines 246–257](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L246)
+
+The grammar permits unitless zero as an angle.
+
+The painter only recognizes a `CssDimensionValue`. Other numeric types fall back to 180 degrees.
+
+```csharp
+float degrees = hint is CssDimensionValue dimension
+    ? dimension.Unit switch { /* ... */ }
+    : 180;
+```
+
+These declarations can consequently produce opposite results.
+
+```css
+background: linear-gradient(0, red, blue);
+```
+
+```css
+background: linear-gradient(0deg, red, blue);
+```
+
+| Input | Parsed painting angle |
+|---|---:|
+| `0` | 180° |
+| `0deg` | 0° |
+| `0turn` | 0° |
+| `180deg` | 180° |
+
+The first two should be equivalent.
+
+The painter also lacks evaluation of several mathematical angle expressions accepted by the grammar.
+
+**Recommendation**
+
+Use one angle resolver for linear gradients, conic gradients, CSS transforms and other angular properties.
+
+Unitless zero is a particularly inexpensive regression test and fix.
+
+---
+
+<a id="hcsr-122"></a>
+
+### HCSR-122 — Gradient positions and stops lose relative lengths and mathematical expressions
+
+**Severity — High | Verified**
+
+[SceneGradientPaint.cs, lines 214–242](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L214)<br>
+[SceneGradientPaint.cs, lines 260–286](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L260)<br>
+[SceneGradientPaint.cs, lines 318–324](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L318)
+
+The gradient painter has its own abbreviated length evaluator.
+
+```csharp
+private static float Position(CssValue value, float basis)
+    => value switch
+{
+    CssPercentageValue p => ...,
+    CssDimensionValue { Unit: CssUnit.Px } p => ...,
+    _ => value.Keyword() switch
+    {
+        // ...
+        _ => value.Number(float.NaN)
+    }
+};
+```
+
+This does not resolve several ordinary CSS length expressions.
+
+```css
+background: linear-gradient(
+    to right,
+    red 2em,
+    blue 8em
+);
+```
+
+```css
+background: linear-gradient(
+    to bottom,
+    black calc(100% - 20px),
+    transparent
+);
+```
+
+```css
+background: radial-gradient(
+    circle at 2rem 30%,
+    white,
+    transparent
+);
+```
+
+For unsupported stop lengths, the resulting `NaN` is subsequently treated as an unspecified color-stop position.
+
+A deliberately positioned stop can therefore be redistributed automatically.
+
+The renderer already has `SceneLengthResolver`, and the gradient input record already carries a length context.
+
+**Recommendation**
+
+Remove this independent interpretation of CSS lengths and use the shared length resolver.
+
+Resolve percentages against the appropriate gradient-line length or positioning dimension. Preserve mathematical expressions until their correct basis is available.
+
+---
+
+<a id="hcsr-123"></a>
+
+### HCSR-123 — Multiple gradient layers share a single background origin and clipping rectangle
+
+**Severity — High | Verified**
+
+[SceneGradientPaint.cs, lines 90–106](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L90)<br>
+[SceneGradientPaint.cs, lines 157–198](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L157)
+
+The gradient painter supports multiple layers and resolves individual sizes, repetitions, positions and blend modes.
+
+However, its `Inputs` record contains only one origin and one clip rectangle.
+
+```csharp
+SceneRect Origin,
+SceneRect Clip
+```
+
+Every gradient layer is then initialized with those same rectangles.
+
+Consider a common CSS gradient-border technique.
+
+```css
+.card {
+    border: 5px solid transparent;
+    border-radius: 12px;
+
+    background-image:
+        linear-gradient(white, white),
+        linear-gradient(90deg, red, blue);
+
+    background-origin:
+        padding-box,
+        border-box;
+
+    background-clip:
+        padding-box,
+        border-box;
+}
+```
+
+The intended result is a white interior surrounded by a gradient border.
+
+HCSR's gradient-only painting path cannot represent the two independent clipping rectangles.
+
+The CSS background model assigns corresponding property values to each image layer. [CSS Backgrounds Level 3 — Layering multiple background images](https://www.w3.org/TR/css-backgrounds-3/#layering)
+
+**Recommendation**
+
+Unify the geometry description used by gradient layers and image layers.
+
+`SceneBackgroundImagePaint.Placement` already contains most of the required information.
+
+Each layer should have its own:
+
+- Origin.
+- Clip.
+- Size.
+- Position.
+- Repeat mode.
+- Blend mode.
+
+The background color must retain the clipping behavior of the bottommost background layer.
+
+---
+
+<a id="hcsr-124"></a>
+
+### HCSR-124 — Independently evaluated gradient layers can use the first layer's axis positions
+
+**Severity — Medium-high | Verified**
+
+[SceneGradientPaint.cs, lines 79–106](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L79)<br>
+[SceneGradientPaint.cs, lines 186–190](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L186)
+
+The `Value()` helper correctly selects a particular CSS layer when `layerIndex` is supplied.
+
+```csharp
+return list[layerIndex.Value % list.Count];
+```
+
+The explicit X and Y positioning properties bypass that helper.
+
+```csharp
+values.GetValueOrDefault(propertyPrefix + "-position-x")
+```
+
+Later, the gradient sampler selects an axis value using its local loop index.
+
+For an independently evaluated gradient, that index starts at zero.
+
+```css
+background-image:
+    url(texture.png),
+    linear-gradient(red, blue);
+
+background-size: 20px 20px, 40px 40px;
+background-repeat: no-repeat;
+background-position-x: 0%, 100%;
+```
+
+The second gradient can use the first layer's horizontal position.
+
+This affects the mixed image/gradient path, independently attached layers and potentially layered masks.
+
+**Recommendation**
+
+Resolve axis-specific positions using the same layer selection helper as the combined position property.
+
+This is another example where separate implementations of nearly identical CSS resolution rules have diverged.
+
+---
+
+<a id="hcsr-125"></a>
+
+### HCSR-125 — Radial gradient position keywords can be assigned to the wrong axis
+
+**Severity — Medium | Verified**
+
+[SceneGradientPaint.cs, lines 228–236](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L228)
+
+The radial gradient position parser assumes the first token is horizontal whenever two tokens are present.
+
+```csharp
+layer.Center.X = Position(pos[0], layer.Size.X);
+
+if (pos.Length > 1)
+    layer.Center.Y = Position(pos[1], layer.Size.Y);
+```
+
+The following declarations therefore produce different results.
+
+```css
+radial-gradient(circle at right top, red, blue)
+```
+
+```css
+radial-gradient(circle at top right, red, blue)
+```
+
+For a 400 × 300 gradient:
+
+| Position | Expected center | Calculated center |
+|---|---|---|
+| `right top` | (400, 0) | (400, 0) |
+| `top right` | (400, 0) | (0, 300) |
+
+The opposite corner is selected.
+
+The conic-gradient parser contains additional logic for this case. The radial-gradient parser does not.
+
+**Recommendation**
+
+Use the existing `SceneImagePosition` implementation for gradient centers wherever compatible.
+
+Maintaining separate position parsers for radial gradients, conic gradients, CSS images and clip paths is unnecessarily risky.
+
+---
+
+<a id="hcsr-126"></a>
+
+### HCSR-126 — Degenerate repeating gradients produce the last color instead of the average color
+
+**Severity — Medium | Verified**
+
+[SceneGradientPaint.cs, lines 54–59](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L54)
+
+The repeating gradient implementation contains:
+
+```csharp
+float period = Stops[^1].Offset - Stops[0].Offset;
+
+if (period <= 0)
+    return Stops[^1].Color;
+```
+
+Consider:
+
+```css
+background: repeating-linear-gradient(
+    red 0px,
+    blue 0px
+);
+```
+
+HCSR returns solid blue.
+
+CSS requires a degenerate repeating gradient to use its average color. Very small repeating periods that cannot be represented adequately at the output resolution also require special treatment. [CSS Images Level 3 — Repeating gradients](https://www.w3.org/TR/css-images-3/#repeating-gradients)
+
+Currently, a very narrow nonzero period is still sampled individually at each raster point. That creates an additional aliasing risk.
+
+**Recommendation**
+
+Calculate an average color for degenerate and insufficiently resolved repetition periods.
+
+Account for the interpolation space, transparency and relative stop lengths.
+
+---
+
+## 2. Mask and clipping defects
+
+<a id="hcsr-127"></a>
+
+### HCSR-127 — Oversized inset clips can reveal a rectangle that should be empty
+
+**Severity — High | Verified**
+
+[SceneClipPathPaint.cs, lines 35–40](thirdparty/hcsr_newest/src/Renderer.Scene/SceneClipPathPaint.cs#L35)
+
+The inset implementation calculates its four corners directly.
+
+```csharp
+new(box.X + left, box.Y + top)
+new(box.Right - right, box.Y + top)
+```
+
+It does not normalize opposing inset distances when they exceed the available size.
+
+Consider:
+
+```css
+.element {
+    width: 200px;
+    height: 100px;
+    clip-path: inset(0 75%);
+}
+```
+
+The horizontal calculation becomes:
+
+```text
+Left edge  = 150 px
+Right edge = 50 px
+```
+
+The resulting polygon is a valid reversed rectangle covering the region between 50 and 150 pixels.
+
+The expected clipping area has zero width because opposing insets exceeding the available width must be proportionally reduced. [CSS Shapes Level 1 — Inset rectangles](https://www.w3.org/TR/css-shapes-1/#funcdef-basic-shape-inset)
+
+This can produce especially confusing reveal and hide animations.
+
+| Horizontal inset | Expected visible width | Generated geometric width |
+|---:|---:|---:|
+| 0% | 200 px | 200 px |
+| 25% | 100 px | 100 px |
+| 50% | 0 px | 0 px |
+| 75% | 0 px | 100 px |
+| 100% | 0 px | 200 px |
+
+The content can reappear as the element is supposed to disappear.
+
+**Recommendation**
+
+Normalize opposing inset distances before polygon generation and explicitly represent empty coverage.
+
+This should be addressed alongside HCSR-082 from Part 7.
+
+---
+
+<a id="hcsr-128"></a>
+
+### HCSR-128 — Mask-border outsets bypass the intended raster size limit
+
+**Severity — High | Verified**
+
+[SceneMaskPaint.cs, lines 222–264](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs#L222)<br>
+[SceneMaskPaint.cs, lines 267–272](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs#L267)
+
+The mask painter calculates its density limit using the original element dimensions.
+
+```csharp
+float density = Math.Min(
+    SceneRasterDensity.ForSurface(outputDensity),
+    2048 / Math.Max(box.Width, box.Height));
+```
+
+It subsequently expands the painted bounds to include the mask border.
+
+```csharp
+bounds = new(
+    left,
+    top,
+    Math.Max(box.Right, outer.Right) - left,
+    Math.Max(box.Bottom, outer.Bottom) - top);
+```
+
+The original density is retained.
+
+The final allocation uses the expanded dimensions.
+
+#### Example
+
+An element is 1,000 × 1,000 CSS pixels with an applicable mask border and a 1,000-pixel outset on all sides at 2× output density.
+
+| Parameter | Value |
+|---|---:|
+| Original box | 1,000 × 1,000 |
+| Expanded box | 3,000 × 3,000 |
+| Selected density | 2× |
+| Final raster | 6,000 × 6,000 |
+| Final BGRA allocation | 137.3 MiB |
+
+A 2,048 × 2,048 raster would occupy 16 MiB.
+
+The mask-border image itself may additionally allocate a separate large buffer.
+
+**Recommendation**
+
+Determine the final coverage bounds before choosing the density and allocation strategy.
+
+Large masks should use bounded tiles with correct support around their interiors. Preserve the requested resolution wherever possible through tiling.
+
+---
+
+<a id="hcsr-129"></a>
+
+### HCSR-129 — Filtered clip paths can allocate excessive stack space
+
+**Severity — Medium-high | Verified implementation risk**
+
+[SceneMaskPaint.cs, lines 337–358](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs#L337)
+
+The exact coverage calculation dynamically allocates two arrays on the stack.
+
+```csharp
+Span<Vector2> source =
+    stackalloc Vector2[planes.Length + 4];
+
+Span<Vector2> target =
+    stackalloc Vector2[planes.Length + 4];
+```
+
+The number of planes depends on the authored polygon.
+
+| Polygon vertices | Approximate stack storage per call |
+|---:|---:|
+| 96 | 1.56 KiB |
+| 1,000 | 15.7 KiB |
+| 10,000 | 156.3 KiB |
+| 50,000 | 781.3 KiB |
+
+Ordinary rounded shapes are unlikely to cause problems.
+
+Large generated convex polygons are a different matter. There is no local upper bound before `stackalloc`.
+
+The coverage routine is also called for individual partially covered pixels, multiplying the cost of obtaining and initializing the temporary storage.
+
+**Recommendation**
+
+Use a bounded stack fast path and reusable scratch storage for larger contours.
+
+Prefer allocating the two coverage buffers once per mask rasterization and passing their spans into the per-pixel routine.
+
+The exact area clipping calculation itself is worth retaining.
+
+---
+
+## 3. Border image defects and memory consumption
+
+<a id="hcsr-130"></a>
+
+### HCSR-130 — Border image widths can use unresolved CSS length magnitudes
+
+**Severity — High | Verified data-path inconsistency**
+
+[SceneNineSlicePaint.cs, lines 34–54](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNineSlicePaint.cs#L34)<br>
+[SceneDocumentCompiler.cs, lines 3765–3772](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3765)<br>
+[SceneBoxPaintGeometry.cs, lines 71–74](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBoxPaintGeometry.cs#L71)
+
+The ordinary solid border renderer deliberately uses resolved layout widths.
+
+The nine-slice border-image renderer instead obtains widths from `BorderPaintComponent`.
+
+```csharp
+var ordinary = new[]
+{
+    border.Top.Width,
+    border.Right.Width,
+    border.Bottom.Width,
+    border.Left.Width
+};
+```
+
+Those widths originate from:
+
+```csharp
+new BorderSidePaint(
+    Math.Max(0, (float)width.Value),
+    style,
+    color);
+```
+
+This preserves a numeric value without resolving every CSS unit into its final layout length.
+
+Consider:
+
+```css
+.panel {
+    font-size: 20px;
+    border: 1em solid transparent;
+
+    border-image-source: url(frame.png);
+    border-image-slice: 10;
+    border-image-width: 1;
+    border-image-outset: 1;
+}
+```
+
+Both numeric border-image width and outset multipliers should use the computed border widths. [CSS Backgrounds Level 3 — Border image width](https://www.w3.org/TR/css-backgrounds-3/#border-image-width)
+
+HCSR can instead use an unresolved magnitude or expression placeholder, depending on how the original length was represented.
+
+**Recommendation**
+
+Resolve the four border widths through the same layout-derived geometry used by ordinary border painting.
+
+The numeric multipliers should then operate on those resolved widths.
+
+---
+
+<a id="hcsr-131"></a>
+
+### HCSR-131 — Border images allocate an entire element-sized bitmap even when its center is empty
+
+**Severity — High | Verified**
+
+[SceneNineSlicePaint.cs, lines 106–124](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNineSlicePaint.cs#L106)
+
+The border-image painter calculates its final dimensions and allocates the complete raster.
+
+```csharp
+int width = ...;
+int height = ...;
+
+var pixels = new byte[checked(width * height * 4)];
+```
+
+The algorithm later skips painting the middle region when `fill` is absent.
+
+```csharp
+if (row == 1 && column == 1
+    && !input.Fill && !input.Mask)
+    continue;
+```
+
+The transparent center still occupies memory.
+
+Consider a 3,840 × 2,160 panel with a ten-pixel decorative border.
+
+| Representation | Approximate BGRA storage |
+|---|---:|
+| Full element-sized raster | 31.64 MiB |
+| Four ten-pixel border strips | 0.46 MiB |
+| Potential storage reduction | 98.6% |
+
+At 2× density, the full raster grows to approximately 126.6 MiB.
+
+Unlike several other appearance generators, this implementation does not have a practical raster dimension or area limit before allocation.
+
+**Recommendation**
+
+Extend the existing compact surface architecture to border images.
+
+```text
+Border image
+    ├── Four corner regions
+    ├── Four edge regions
+    └── Optional center region
+```
+
+Preserve repetition and spacing semantics through individually described source regions.
+
+Large repeated edges may need tiles, but there is no need to allocate a transparent center for a border-only appearance.
+
+This could be one of the largest memory savings in decorative interfaces.
+
+---
+
+## 4. Text decoration rendering and performance
+
+<a id="hcsr-132"></a>
+
+### HCSR-132 — Text decoration propagation crosses boundaries where it should stop
+
+**Severity — Medium-high | Verified**
+
+[SceneTextDecorationPaint.cs, lines 35–40](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextDecorationPaint.cs#L35)
+
+The decoration renderer walks all ancestors.
+
+```csharp
+for (var owner = decorationOwner;
+     owner is not null;
+     owner = owner.Parent)
+```
+
+It collects every applicable decoration without checking whether an intervening element prevents propagation.
+
+Consider:
+
+```html
+<div style="text-decoration: underline">
+    Normal text
+    <span style="display: inline-block">
+        Independent content
+    </span>
+</div>
+```
+
+The inline-block's contents can incorrectly inherit the ancestor's underline.
+
+The same applies to independently positioned descendants.
+
+CSS text decoration propagation excludes out-of-flow descendants and the contents of atomic inline-level descendants. [CSS Text Decoration Level 3 — Line decorations](https://www.w3.org/TR/css-text-decor-3/#line-decoration)
+
+**Recommendation**
+
+Resolve decoration propagation during construction of the inline formatting context, or stop the ancestor walk at the appropriate formatting boundaries.
+
+Keep explicit decorations belonging to the independent child itself.
+
+---
+
+<a id="hcsr-133"></a>
+
+### HCSR-133 — Text decoration generation has multiple quadratic operations
+
+**Severity — High for large text documents | Verified**
+
+[SceneTextDecorationPaint.cs, lines 64–89](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextDecorationPaint.cs#L64)
+
+This is the most significant CPU optimization opportunity in the text decoration code.
+
+For each text placement, HCSR traverses every glyph in every run.
+
+```csharp
+var glyphs = runs
+    .SelectMany(r => r.Glyphs)
+    .Where(g => g.Cluster >= placement.Start
+        && g.Cluster < placement.Start + placement.Length)
+    .ToArray();
+```
+
+For a long paragraph broken across many lines, the work becomes proportional to:
+
+```text
+Number of lines × total glyph count
+```
+
+| Glyphs | Placements | Glyph inspections |
+|---:|---:|---:|
+| 5,000 | 100 | 500,000 |
+| 20,000 | 400 | 8 million |
+| 100,000 | 2,000 | 200 million |
+
+The ordinary glyph painter already has `GlyphClusterIndex`, which supports ordered range retrieval.
+
+The decoration painter does not use it.
+
+There is another expensive operation for underline ink skipping.
+
+```csharp
+spans = spans
+    .SelectMany(/* split existing spans */)
+    .ToList();
+```
+
+Every intersecting glyph can recreate the complete collection of underline spans.
+
+A long underlined line containing many descending letters can therefore generate quadratic splitting work and numerous temporary arrays.
+
+**Recommendation**
+
+Share the glyph range indexing used by ordinary text rendering.
+
+Then collect ink exclusion intervals, sort and merge them once, and generate the remaining underline spans in a forward traversal.
+
+```text
+Current
+    For every glyph
+        Split all existing underline spans
+
+Recommended
+    Collect exclusion intervals
+    Merge overlapping intervals
+    Emit remaining visible spans
+```
+
+This preserves the existing skip-ink geometry while significantly improving algorithmic complexity.
+
+---
+
+<a id="hcsr-134"></a>
+
+### HCSR-134 — Text decorations ignore physical output density
+
+**Severity — Medium | Verified**
+
+[SceneTextDecorationPaint.cs, lines 92–99](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextDecorationPaint.cs#L92)<br>
+[ScenePaintPacket.cs, lines 1194–1208](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1194)
+
+The decoration painter independently implements a raster scale calculation.
+
+```csharp
+float required = Math.Max(
+    new Vector2(transform.M11, transform.M12).Length(),
+    new Vector2(transform.M21, transform.M22).Length());
+
+float scale = MathF.Pow(
+    2,
+    MathF.Ceiling(
+        MathF.Log(Math.Max(2, required * 1.15f), 2)));
+```
+
+This resembles the existing box rasterization policy, but it does not receive physical output density.
+
+For an identity transform:
+
+| Output density | Decoration raster tier | Existing box raster tier |
+|---:|---:|---:|
+| 1× | 2× | 2× |
+| 2× | 2× | 4× |
+| 3× | 2× | 4× |
+| 4× | 2× | 8× |
+
+The difference is especially relevant to small wavy underlines, dotted decorations and fractional thicknesses.
+
+**Recommendation**
+
+Pass the current raster density through `Describe()` and `DescribeAnnotation()`.
+
+Use the shared `SceneRasterDensity` policy, with any decoration-specific limit explicitly documented.
+
+This also ensures that future corrections to shear and transformed sampling, discussed in HCSR-074, apply consistently.
+
+---
+
+## 5. Additional performance observations
+
+### Gradient preparation is repeated for each raster tile
+
+[SceneGradientPaint.cs, lines 111–154](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs#L111)
+
+There is another instance of the repeated preparation problem previously identified in HCSR-119.
+
+Each uncached gradient tile invokes `Paint()`, which calls `CreateSampler()`.
+
+That reconstructs:
+
+- Gradient layers.
+- Stop positions.
+- Color interpolation configuration.
+- Placement.
+- Repeat periods.
+- Color conversion ramps.
+
+For gradients using modern color spaces, each segment may generate 257 interpolated colors.
+
+A ten-stop gradient spanning 100 uncached tiles could therefore perform approximately 231,300 ramp sample calculations.
+
+Preparing the sampler once would require 2,313 samples.
+
+I consider this an extension of HCSR-119 and have not assigned it another finding number.
+
+The shared sampler should be temporary and lazily initialized on the first uncached tile.
+
+### Mask clipping performs substantial per-pixel work
+
+[SceneMaskPaint.cs, lines 317–329](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs#L317)
+
+Every mask pixel potentially evaluates every clipping plane.
+
+For a 2,048 × 2,048 mask with a 96-segment circular contour, the theoretical maximum is approximately 403 million plane evaluations.
+
+Early termination reduces the actual number.
+
+A useful optimization would classify rectangular blocks as:
+
+- Completely outside.
+- Completely inside.
+- Intersecting the contour.
+
+Only intersecting blocks would need detailed edge evaluation.
+
+This could preserve the existing exact coverage calculation while avoiding substantial interior work.
+
+I have kept this as an optimization candidate pending profiling.
+
+---
+
+## 6. What is already well implemented
+
+### Color blending
+
+[SceneColorBlend.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorBlend.cs)
+
+This implementation is good.
+
+The common blend modes operate directly on premultiplied color vectors, avoiding unnecessary divisions and repeated scalar dispatch.
+
+The nonseparable modes use luminosity and saturation transformations.
+
+I did not find a concrete mathematical defect in the reviewed implementation that warrants a separate finding.
+
+I would keep its existing structure and eventually verify CPU/GPU agreement with randomized color and alpha combinations.
+
+### Mask composition ordering
+
+[SceneMaskPaint.cs, lines 286–310](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs#L286)
+
+The mask compositing order and alpha calculations for add, subtract, intersect and exclude are internally consistent with the managed mask-plane sampling implementation.
+
+The separate plane representation for unclipped masks is also a sensible architectural choice.
+
+### Native control raster caching
+
+[SceneNativeControlPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNativeControlPaint.cs)
+
+The native control painter reuses the compact box representation for ordinary fields and buttons.
+
+Checkboxes and radios retain distinct appearance inputs because their marks depend on the complete control dimensions.
+
+That is a reasonable division of responsibilities.
+
+There are some potential limitations for unusually small controls, but I have not established enough evidence to classify those as additional defects.
+
+### Border slice sampling
+
+[SceneNineSlicePaint.cs, lines 135–157](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNineSlicePaint.cs#L135)
+
+The painter explicitly attempts to avoid interpolation bleeding across adjacent source slices.
+
+That is worth preserving if border image rendering moves to compact surface instances.
+
+---
+
+## 7. Architectural recommendation — Unify CSS geometry resolution
+
+The recurring issue in this installment is duplicated interpretation of CSS geometry.
+
+| Operation | Existing implementations |
+|---|---|
+| Image positioning | `SceneImagePosition` |
+| Gradient positioning | Independent gradient logic |
+| Radial center positioning | Independent radial logic |
+| Conic center positioning | Independent conic logic |
+| Clip-path positioning | Independent clip-path logic |
+| Length evaluation | `SceneLengthResolver` and painter-specific alternatives |
+| Raster density selection | Shared policy and painter-specific alternatives |
+| Border width resolution | Layout geometry and unresolved paint magnitudes |
+
+The existing architecture allows the declaration validator to support more values than the painter understands.
+
+I would introduce a shared resolution layer between computed CSS values and the appearance generators.
+
+```text
+             Computed CSS values
+                     │
+                     ▼
+        Shared geometry resolution
+        ┌────────────────────────┐
+        │ Length expressions     │
+        │ Angles                 │
+        │ Logical positions      │
+        │ Layer selection        │
+        │ Box reference geometry │
+        │ Raster density         │
+        └────────────────────────┘
+                     │
+         ┌───────────┼───────────┐
+         ▼           ▼           ▼
+     Gradients     Images       Masks
+         │           │           │
+         └───────────┼───────────┘
+                     ▼
+           Detached paint inputs
+                     │
+                     ▼
+             Raster resources
+```
+
+This fits the existing synchronous architecture.
+
+The resolved values should remain detached from mutable scene objects so equivalent appearances can continue sharing cached pixels.
+
+It would address a significant portion of the correctness problems identified in Parts 7, 9 and 10.
+
+## 8. Recommended implementation order
+
+| Priority | Finding | Benefit | Regression risk |
+|---:|---|---|---|
+| 1 | HCSR-121 | Correct inverted gradients | Very low |
+| 2 | HCSR-127 | Prevents incorrect clip reappearance | Low |
+| 3 | HCSR-125 | Correct radial positioning | Low |
+| 4 | HCSR-120 | Correct radial dimensions | Low–medium |
+| 5 | HCSR-122 | Relative lengths and CSS mathematics | Medium |
+| 6 | HCSR-124 | Correct layer positioning | Low |
+| 7 | HCSR-130 | Consistent border image dimensions | Low–medium |
+| 8 | HCSR-129 | Bounded coverage scratch storage | Low |
+| 9 | HCSR-133 | Significant text decoration CPU savings | Medium |
+| 10 | HCSR-134 | Consistent high-DPI decoration quality | Low |
+| 11 | HCSR-132 | Correct decoration propagation | Medium |
+| 12 | HCSR-126 | Correct degenerate repeating gradients | Medium |
+| 13 | HCSR-123 | Accurate multilayer gradients | Medium |
+| 14 | HCSR-128 | Bounded mask memory consumption | Medium |
+| 15 | HCSR-131 | Substantial border image memory savings | Medium–high |
+
+## 9. Review progress
+
+The following files have been reviewed in their entirety.
+
+| File | Lines |
+|---|---:|
+| [SceneGradientPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientPaint.cs) | 325 |
+| [SceneGradientGrammar.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGradientGrammar.cs) | 71 |
+| [SceneMaskPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMaskPaint.cs) | 360 |
+| [SceneNineSlicePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNineSlicePaint.cs) | 162 |
+| [SceneBorderImagePaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBorderImagePaint.cs) | 91 |
+| [SceneClipPathPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneClipPathPaint.cs) | 52 |
+| [SceneColorBlend.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneColorBlend.cs) | 93 |
+| [SceneNativeControlPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNativeControlPaint.cs) | 112 |
+| [SceneTextDecorationPaint.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextDecorationPaint.cs) | 144 |
+| **Total** | **1,410** |
+
+### Cumulative coverage
+
+| Metric | Progress |
+|---|---:|
+| First-party lines in scope | 215,650 |
+| Reviewed through Part 9 | 23,932 |
+| Newly reviewed lines | 1,410 |
+| **Total reviewed** | **25,342** |
+| Remaining | 190,308 |
+| Fully reviewed files | 101 |
+| **Coverage** | **11.75%** |
+| New findings | 15 |
+| **Cumulative findings** | **134** |
+
+```text
+██████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  11.75%
+```
+
+The repository snapshot remains unchanged.
+
+- Godot — `605edc7359`
+- HCSR — `cb8b96f8`
+
+The findings are based on source inspection and CSS specification comparisons. The memory and operation estimates are calculated examples. Runtime pixel comparisons and benchmarks remain unperformed.
+
+**No files modified, no builds performed, no editor interaction, and no vendored libraries included.**
+
+## 10. Next installment
+
+I recommend moving into the text shaping and typography pipeline next.
+
+| Priority | Area | Main concerns |
+|---:|---|---|
+| 1 | `SceneTextShapingSystem.cs` | Shaping reuse, invalidation and repeated work |
+| 2 | `HostTextShaper.cs` | Native boundary costs and font metrics |
+| 3 | `SceneEditableVisualLine.cs` | Selection, cursor positioning and RTL |
+| 4 | `SceneGraphemeCarets.cs` | Ligatures and grapheme boundaries |
+| 5 | `SceneTextOverflow.cs` | Ellipsis placement and scrolling |
+| 6 | `SceneTextControlGeometry.cs` | Form-control text consistency |
+| 7 | `SceneTextAnnotation.cs` | Ruby, emphasis and annotation placement |
+
+Text rendering is especially important for HCSR's desktop application use cases. Small discrepancies in shaping, line breaking or font metrics can propagate into incorrect element dimensions, additional layout passes, unnecessary rasterization and visible movement across frames.
+
+---
+
+<a id="part-11"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## HCSR review — Part 11 — Text shaping and typography
+
+**Verdict:** The text pipeline has a good foundation, but there are significant correctness issues with multilingual text, wrapping, ellipses and editable controls. I also found three independent quadratic algorithms that could cause substantial frame-time spikes.
+
+I would prioritize fixing these before introducing further text caching.
+
+### Progress
+
+| | Completed |
+|---|---:|
+| First-party lines reviewed | 26,817 / 215,650 |
+| Coverage | **12.44%** |
+| Files completely reviewed | 108 |
+| New findings | 15 |
+| Total findings | 149 |
+| Remaining lines | 188,833 |
+
+Vendored libraries remain excluded.
+
+---
+
+## Rendering defects
+
+<a id="hcsr-135"></a>
+
+### HCSR-135 — High — A single shaping failure disables rendering for an entire text node
+
+[SceneTextShapingSystem.cs:247–255](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L247) · [ScenePaintPacket.cs:849–861](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L849)
+
+```csharp
+usesFontEngine &= shapedByEngine;
+```
+
+The renderer independently shapes directional spans but stores their collective success in one boolean.
+
+Consider a paragraph containing English, Arabic and Japanese. If the Arabic shaping request fails, the successfully shaped English and Japanese glyphs remain in memory, but the normal glyph emission path is disabled for the entire node.
+
+**Recommendation:** Track fallback status per run. Preserve successful glyphs and substitute missing glyphs only within failed spans. Ensure resource changes can invalidate failed results.
+
+**Verified in code.** The frequency of native shaping failures remains unknown.
+
+<a id="hcsr-136"></a>
+
+### HCSR-136 — High — Incorrect bidirectional classification
+
+[SceneTextShapingSystem.cs:619–647](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L619)
+
+The direction resolver classifies entire Unicode ranges as RTL.
+
+```csharp
+if (codepoint is >= 0x0590 and <= 0x08FF ...)
+    return TextDirection.RightToLeft;
+```
+
+This includes Arabic-Indic digits such as `١٢٣`. It also assigns neutral characters the previous direction without examining the surrounding context.
+
+Examples requiring more sophisticated resolution include:
+
+- Arabic prices containing numbers and currency symbols.
+- Hebrew text containing parentheses and English identifiers.
+- Mixed-language filenames and URLs.
+
+The native Godot bridge receives the resulting direction in [hcsr_newest_text.cpp:342](modules/html_css/backend/hcsr_newest_text.cpp#L342).
+
+Unicode requires numeric sequences to resolve to even embedding levels under ordinary circumstances. [Unicode Bidirectional Algorithm](https://www.unicode.org/reports/tr9/)
+
+**Recommendation:** Resolve bidirectional levels at paragraph scope using a standards-compliant implementation, then reuse the results for shaping, line ordering, selection and hit testing.
+
+The classification defect is verified. Godot's internal shaping may compensate for some visible cases.
+
+<a id="hcsr-137"></a>
+
+### HCSR-137 — High — Line breaking can split grapheme clusters
+
+[SceneTextShapingSystem.cs:338–378](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L338)
+
+```csharp
+breakAnywhere && !char.IsHighSurrogate(text[index])
+```
+
+This protects UTF-16 surrogate pairs but permits breaks inside larger character sequences.
+
+Examples include:
+
+- `é` represented by a base character and combining accent.
+- Family emoji joined with zero-width joiners.
+- Emoji with skin-tone modifiers.
+- Indic character combinations.
+
+The renderer can generate segments that divide a single displayed character. CSS explicitly requires grapheme clusters to remain together under `overflow-wrap: anywhere`. [CSS Text Level 3](https://www.w3.org/TR/css-text-3/#overflow-wrap-property)
+
+**Recommendation:** Compute valid character boundaries once during shaping and share them with wrapping, intrinsic measurement, caret movement and selection.
+
+<a id="hcsr-138"></a>
+
+### HCSR-138 — High — Non-breaking spaces become wrapping and trimming opportunities
+
+[SceneTextShapingSystem.cs:357–364](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L357)
+
+`char.IsWhiteSpace()` includes non-breaking spaces.
+
+```html
+<span>1&nbsp;000&nbsp;€</span>
+```
+
+The renderer can consider these spaces valid breaking opportunities and include them in trailing whitespace removal.
+
+This is particularly relevant to French typography, prices, measurements and formatted numbers.
+
+**Recommendation:** Separate CSS collapsible whitespace, breakable whitespace, non-breaking characters and mandatory breaks. Reuse that classification throughout layout.
+
+<a id="hcsr-139"></a>
+
+### HCSR-139 — High — Letter spacing is applied per glyph
+
+[SceneTextShapingSystem.cs:259–280](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L259) · [SceneEditableVisualLine.cs:45–49](thirdparty/hcsr_newest/src/Renderer.Scene/SceneEditableVisualLine.cs#L45)
+
+A character represented by a base glyph and a separate combining mark receives spacing twice.
+
+For example, with `letter-spacing: 3px`, a two-glyph character can acquire 6 pixels of additional advance. Even a zero-advance mark receives spacing.
+
+This can produce inconsistent widths depending on the selected fallback font and whether the font provides composed glyphs.
+
+**Recommendation:** Apply spacing at eligible typographic character boundaries, with script-specific handling where required. Keep glyph offsets inside each character intact.
+
+<a id="hcsr-140"></a>
+
+### HCSR-140 — High — Excessive negative letter spacing reverses its effect
+
+[SceneTextShapingSystem.cs:265–300](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L265) · [ScenePaintPacket.cs:1071](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1071)
+
+The renderer adds signed spacing before taking the absolute advance.
+
+| Glyph advance | Letter spacing | Resulting measured advance |
+|---:|---:|---:|
+| 8 px | 0 px | 8 px |
+| 8 px | −6 px | 2 px |
+| 8 px | −8 px | 0 px |
+| 8 px | −10 px | 2 px |
+| 8 px | −14 px | 6 px |
+
+Increasing negative spacing eventually makes the text wider again.
+
+Editable text uses a different calculation, creating additional inconsistencies between ordinary text and inputs.
+
+**Recommendation:** Normalize writing direction before applying spacing and preserve signed positioning consistently throughout layout and paint.
+
+<a id="hcsr-141"></a>
+
+### HCSR-141 — Medium — Intrinsic text width disagrees with wrapping rules
+
+[SceneTextShapingSystem.cs:388–425](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L388)
+
+The segment builder respects `word-break: keep-all`, but minimum-width calculation independently splits ideographs and hyphenated words.
+
+```css
+.label {
+    word-break: keep-all;
+    width: min-content;
+}
+```
+
+The intrinsic sizing algorithm can therefore advertise a width at which the actual text cannot wrap according to its policy.
+
+For `breakAnywhere`, the minimum width also uses the widest individual glyph instead of the widest indivisible character.
+
+**Recommendation:** Derive intrinsic widths from the same legal break opportunities used by line layout, accounting for the specific intrinsic-sizing semantics of each wrapping policy.
+
+<a id="hcsr-142"></a>
+
+### HCSR-142 — Medium — Ellipsis can completely replace the first character
+
+[SceneTextOverflow.cs:39–55](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextOverflow.cs#L39)
+
+When no complete character fits alongside the ellipsis, the crop calculation can reduce the visible text region to zero while retaining the ellipsis.
+
+```css
+.label {
+    width: 7px;
+    font-size: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+```
+
+CSS requires the first character or atomic inline element to be clipped when necessary. [CSS Overflow Level 3](https://www.w3.org/TR/css-overflow-3/#text-overflow)
+
+**Recommendation:** Preserve the first visual character or atomic inline and clip the marker appropriately when insufficient space remains.
+
+<a id="hcsr-143"></a>
+
+### HCSR-143 — Medium — Ellipsis placement leaves unnecessary gaps
+
+[SceneTextOverflow.cs:45–64](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextOverflow.cs#L45)
+
+The crop calculation finds the last fitting character boundary, but the marker is positioned against the container edge independently.
+
+For a 100 px container with a 10 px ellipsis and a final fitting character ending at 78 px, the marker starts at 90 px, leaving a 12 px gap.
+
+CSS specifies placement adjacent to the retained inline content. [CSS Overflow Level 3](https://www.w3.org/TR/css-overflow-3/#text-overflow)
+
+**Recommendation:** Position the ellipsis using the resolved crop boundary, including the corresponding RTL and vertical transformations.
+
+<a id="hcsr-144"></a>
+
+### HCSR-144 — Medium — Password clicks can select the wrong character
+
+[SceneTextControlGeometry.cs:112–121](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextControlGeometry.cs#L112) · [ScenePaintPacket.cs:1420–1424](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1420)
+
+Painting converts the password's selection offset into a visible bullet index. Hit testing passes the original UTF-16 offset into `Origin()`.
+
+For a password containing emoji or combining characters, these offsets diverge.
+
+In a narrow, horizontally scrolled password field, the hit tester can calculate a different text origin from the one used for painting.
+
+**Recommendation:** Centralize the conversion between source offsets and masked visual offsets. Both painting and hit testing must consume the same mapping.
+
+---
+
+## Performance and optimization
+
+<a id="hcsr-145"></a>
+
+### HCSR-145 — High — Quadratic native shaping result conversion
+
+[HostTextShaper.cs:154–181](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostTextShaper.cs#L154)
+
+Every time a font run is flushed, the implementation scans the complete native glyph array to determine the next cluster boundary.
+
+```csharp
+for (nuint next = 0; next < glyphCount; next++)
+    if (glyphData[next].Cluster > last)
+        end = Math.Min(end, (int)glyphData[next].Cluster);
+```
+
+| Glyphs | Font runs | Cluster comparisons |
+|---:|---:|---:|
+| 1,000 | 10 | 10,000 |
+| 10,000 | 100 | 1 million |
+| 10,000 | 10,000 | 100 million |
+
+These are calculated operation counts for the specified inputs, not benchmark results.
+
+Alternating fallback fonts are particularly unfavorable.
+
+**Recommendation:** Construct a cluster successor lookup once per shaping result. Preserve logical cluster ordering independently of glyph presentation order so RTL text remains correct.
+
+<a id="hcsr-146"></a>
+
+### HCSR-146 — High — Quadratic segment metrics calculation
+
+[SceneTextShapingSystem.cs:345–384](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L345) · [MetricsForRange:574–587](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextShapingSystem.cs#L574)
+
+The renderer already optimizes width queries using prefix sums. However, each segment's metrics query traverses all shaped runs.
+
+For a paragraph with many break opportunities and fallback fonts, the cost becomes proportional to:
+
+`segment count × shaped run count`
+
+**Recommendation:** Process logically sorted run intervals alongside segment boundaries. Aggregate the maximum ascent, descent and line gap of overlapping runs.
+
+This optimization can preserve the existing metrics exactly.
+
+<a id="hcsr-147"></a>
+
+### HCSR-147 — High — Overflow publication repeatedly scans all glyphs and lines
+
+[SceneTextOverflow.cs:122–151](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextOverflow.cs#L122)
+
+For every text placement, the overflow system:
+
+1. Searches all line boxes for the closest baseline.
+2. Traverses every shaped run.
+3. Traverses every glyph.
+4. Discards glyphs outside the placement range.
+
+The worst-case complexity is approximately `placements × (lines + glyphs)`.
+
+A long document using overflow markers can pay considerable additional layout cost despite its glyphs already being shaped.
+
+**Recommendation:** Pass the resolved line index directly from layout and publish glyph ranges alongside text placements. Build overflow boundaries as part of placement generation.
+
+This also eliminates the approximation involved in choosing a line by its nearest baseline.
+
+<a id="hcsr-148"></a>
+
+### HCSR-148 — Medium — Editable text hit testing generates unnecessary allocations
+
+[SceneEditableVisualLine.cs:61–87](thirdparty/hcsr_newest/src/Renderer.Scene/SceneEditableVisualLine.cs#L61)
+
+`Hit()` parses grapheme boundaries for every cluster. It then calls `InCluster()` for each candidate offset, which parses the same boundaries again.
+
+This repeatedly allocates substrings and arrays during pointer interaction.
+
+A failed shaping span is represented by one large cluster, making this path potentially quadratic in the number of characters within that span.
+
+**Recommendation:** Store resolved caret positions when constructing the visual line. Use a sorted visual position lookup for pointer hits while preserving logical offsets and bidirectional boundary behavior.
+
+<a id="hcsr-149"></a>
+
+### HCSR-149 — Medium — Text shaping cache has a complete eviction cliff
+
+[HostTextShaper.cs:183–184](thirdparty/hcsr_newest/src/Hcsr.Scene.Native/HostTextShaper.cs#L183)
+
+```csharp
+if (cache.Count >= 8192) cache.Clear();
+```
+
+This produces two problems:
+
+- A workload cycling through just over 8,192 distinct requests can repeatedly discard useful results.
+- The limit counts entries without accounting for text length, glyph arrays or run storage.
+
+A short button caption and a 100,000-character document consume one entry each.
+
+**Recommendation:** Use a bounded cache with incremental eviction and a memory budget based on retained text, glyph and run storage. Reuse the common cache infrastructure where its ownership and invalidation semantics match.
+
+The eviction behavior is verified. Its practical frame-time impact needs measurement.
+
+---
+
+## Architectural recommendation
+
+This installment reinforces an opportunity for harmonization beyond caches.
+
+HCSR currently derives several related representations of the same text independently.
+
+| Information | Current duplication |
+|---|---|
+| Character boundaries | Shaping, editable text, caret measurement |
+| Glyph advance | Ordinary text, controls, annotations |
+| Letter spacing | Shaping, editable text, control measurement |
+| Visual offsets | Painting, password masking, hit testing |
+| Line membership | Layout, overflow publication |
+| Cluster boundaries | Native bridge, editable lines, grapheme carets |
+
+I would introduce a shared immutable **shaped text representation** containing:
+
+- Logical character and grapheme boundaries.
+- Resolved bidirectional levels.
+- Glyph and font-run ranges.
+- Normalized advances and spacing.
+- Legal line-break opportunities.
+- Caret positions when required.
+- Indexed run metrics.
+
+Layout would add line-specific placement information. Painting, selection, hit testing and overflow would consume those products directly.
+
+**This fits your same-frame architecture.** Everything can still execute synchronously, with fewer redundant calculations and fewer opportunities for different subsystems to disagree.
+
+## What is already good
+
+Several implementation decisions are worth preserving:
+
+- Double-precision prefix sums for range advances.
+- Native ligature caret support with proportional fallback.
+- Separation of overflow layout products from GPU resource ownership.
+- Scroll-dependent ellipsis adjustment without necessarily reshaping text.
+- Shared visual-line logic for editable glyphs, selection and caret positioning.
+
+## Files completely reviewed in this installment
+
+| File | Lines |
+|---|---:|
+| SceneTextShapingSystem.cs | 701 |
+| HostTextShaper.cs | 189 |
+| SceneEditableVisualLine.cs | 114 |
+| SceneGraphemeCarets.cs | 81 |
+| SceneTextOverflow.cs | 179 |
+| SceneTextControlGeometry.cs | 144 |
+| SceneTextAnnotation.cs | 67 |
+| **Total** | **1,475** |
+
+This was a static, read-only review of the pinned HCSR revision `cb8b96f8`. No files changed, builds ran or editor processes were disturbed.
+
+**Next priority — `SceneLayoutSystem.cs`.** I would start with inline formatting, line wrapping, intrinsic sizing, baseline resolution and bidirectional reordering. These directly consume the results examined here and are likely to expose additional accuracy issues.
