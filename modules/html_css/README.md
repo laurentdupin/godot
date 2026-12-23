@@ -318,7 +318,7 @@ into its own subtree or moving the document element is rejected.
 
 ### Malformed mutation fragments
 
-`set_element_inner_html` and `apply_element_mutations` (`set_inner_html` and
+`set_element_inner_html`, `set_body_inner_html` and `apply_element_mutations` (`set_inner_html` and
 `insert_html`) validate fragment syntax before accepting work, including before
 the first frame creates the scene. A malformed fragment rejects the whole
 submitted batch without queuing any of its commands. Previously accepted batches
