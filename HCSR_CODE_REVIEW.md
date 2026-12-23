@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 394 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 443 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -27,6 +27,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [15](#part-15) | Motion, diagnostic geometry and document compilation | 257–300 |
 | [16](#part-16) | Computed styles, selectors and CSS values | 301–345 |
 | [17](#part-17) | CSS parsing, animation, images and text editing | 346–394 |
+| [18](#part-18) | HTML, controls, scene state, transforms and counters | 395–443 |
 
 ## Finding index
 
@@ -426,6 +427,55 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-392](#hcsr-392) | Performance | Shared shape images can rebuild identical alpha contours per float |
 | [HCSR-393](#hcsr-393) | Performance | Nested imports have a depth cap but no aggregate expansion bound |
 | [HCSR-394](#hcsr-394) | Performance | Comment-free stylesheets are copied during rule parsing |
+| [HCSR-395](#hcsr-395) | High | A valid CSS clamp can throw during transform evaluation |
+| [HCSR-396](#hcsr-396) | High | Disabled popup rows can pass input to controls behind them |
+| [HCSR-397](#hcsr-397) | High | Direct popup painting gives no feedback for keyboard highlighting |
+| [HCSR-398](#hcsr-398) | High | A short viewport leaves popup rows unreachable |
+| [HCSR-399](#hcsr-399) | High | Adjacent wheel events can move the wrong scroller |
+| [HCSR-400](#hcsr-400) | High | Queue overflow can discard releases or committed text |
+| [HCSR-401](#hcsr-401) | High | Unquoted resource paths can prevent the entire document from compiling |
+| [HCSR-402](#hcsr-402) | High | Textarea and title text can become real scene elements |
+| [HCSR-403](#hcsr-403) | High | Valid attribute names can abort scene construction |
+| [HCSR-404](#hcsr-404) | High | Container and font metric units silently become zero in transforms |
+| [HCSR-405](#hcsr-405) | High | Cross-scene attachment can break the canonical object index |
+| [HCSR-406](#hcsr-406) | Medium | Escape leaves a cancelled selection as the next keyboard starting point |
+| [HCSR-407](#hcsr-407) | Medium | Removing the last option leaves stale popup geometry |
+| [HCSR-408](#hcsr-408) | Medium | Popup hit rectangles include clipped option pixels |
+| [HCSR-409](#hcsr-409) | Medium | Disabled option groups do not disable their rows |
+| [HCSR-410](#hcsr-410) | Medium | Multiple-select reset and activation collapse all selections to one |
+| [HCSR-411](#hcsr-411) | Medium | Validation can disagree with styling and block optional fields |
+| [HCSR-412](#hcsr-412) | Medium | Unnamed radios share validity despite independent checkedness |
+| [HCSR-413](#hcsr-413) | Medium | Labels can focus disabled controls |
+| [HCSR-414](#hcsr-414) | Medium | A secondary summary can toggle its ancestor details |
+| [HCSR-415](#hcsr-415) | Medium | Reset can leave the document selection out of sync |
+| [HCSR-416](#hcsr-416) | Medium | Range resets can show a different value from the live control |
+| [HCSR-417](#hcsr-417) | Medium | Vertical sliders still paint and respond horizontally |
+| [HCSR-418](#hcsr-418) | Medium | Slider percentage heights resolve against width |
+| [HCSR-419](#hcsr-419) | Medium | Image submit inputs bypass image loading and activation |
+| [HCSR-420](#hcsr-420) | Medium | Enter can submit a form through the wrong default action |
+| [HCSR-421](#hcsr-421) | Medium | A form intent can lose the activated submitter and selected values |
+| [HCSR-422](#hcsr-422) | Medium | Leading line feeds alter preformatted text and textarea values |
+| [HCSR-423](#hcsr-423) | Medium | Raw text terminates on an end-tag prefix |
+| [HCSR-424](#hcsr-424) | Medium | HTML character reference decoding uses a smaller legacy vocabulary |
+| [HCSR-425](#hcsr-425) | Medium | Omitted-tag repair can change unrelated balanced subtrees |
+| [HCSR-426](#hcsr-426) | Medium | Subpixel perspective distances can produce excessive projection |
+| [HCSR-427](#hcsr-427) | Medium | Tiny nonzero rotation axes are discarded |
+| [HCSR-428](#hcsr-428) | Medium | Projected popup corners behind the viewer enter the screen bounds |
+| [HCSR-429](#hcsr-429) | Medium | One valid filter function can erase an entire effect chain |
+| [HCSR-430](#hcsr-430) | Medium | Column rules consume unresolved length magnitudes |
+| [HCSR-431](#hcsr-431) | High | Dashed column rules can fail to advance at float precision |
+| [HCSR-432](#hcsr-432) | Medium | Quoted list markers can be interpreted as counter style names |
+| [HCSR-433](#hcsr-433) | Medium | Extending an algorithmic counter style can discard the custom style |
+| [HCSR-434](#hcsr-434) | Performance | Every pointer hit checks the entire tree for open popups |
+| [HCSR-435](#hcsr-435) | Performance | An open popup rebuilds every option list for small input changes |
+| [HCSR-436](#hcsr-436) | Performance | Element ID references can turn semantic updates quadratic |
+| [HCSR-437](#hcsr-437) | Performance | Required radio checks rescan the document per group member |
+| [HCSR-438](#hcsr-438) | Performance | Text history is bounded by edit count alone |
+| [HCSR-439](#hcsr-439) | Performance | Counter style extension chains can take cubic compilation work |
+| [HCSR-440](#hcsr-440) | Performance | Mixed image and text counters repeatedly copy growing strings |
+| [HCSR-441](#hcsr-441) | Performance | Built-in counter symbols are reconstructed per marker |
+| [HCSR-442](#hcsr-442) | Performance | Fieldset legend clipping allocates for individual triangles and clip planes |
+| [HCSR-443](#hcsr-443) | Performance | Deep tree construction repeatedly walks the ancestor chain |
 
 ---
 
@@ -13659,3 +13709,505 @@ Two imports of the next sheet at each level produce a branching expansion withou
 StripCssComments always builds a full string. Sheets with imports pass through it during preparation and rule parsing. Nested body parsing can copy the same bytes at several levels.
 
 **Recommendation** — Return the original string when there is no comment opener. Longer term share token spans between preparation and rule parsing. Measure bytes allocated with and without nested rules.
+
+---
+
+<a id="part-18"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 18 — HTML, controls, scene state, transforms and counters
+
+**First checks** — Resize a translated element through crossed clamp bounds. Place a disabled popup row over a button, compare keyboard highlights with the option committed by Enter and send two wheel events to different panes in one frame. Check visible pixels, focus, hit targets and offsets at the first publication. These are source-level findings. Runtime impact and performance costs remain unmeasured. No builds or tests were run.
+
+**Coverage and prior evidence** — Completed 21 files. ApplyRenderingState confirms HCSR-065, SceneRasterDensity confirms HCSR-074 and HCSR-075, and the affine branch in ExtendedLayoutComponents confirms HCSR-301. The preload reader restores raw text mode on reused style and script tags. The scene model separates topology invalidation from drawing state, and the style prototype pool keeps canonicalization scratch local to the pass. Those choices look sound. Cross-file checks do not add coverage. In Part 17, the arithmetic cross-reference in HCSR-363 refers to HCSR-336.
+
+<a id="hcsr-395"></a>
+
+### HCSR-395 — A valid CSS clamp can throw during transform evaluation
+
+**High** · SceneModel.cs · [368–398](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L368) · SceneDocumentCompiler.cs · [5350–5356](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5350) · CssLengthExpressionParser.cs · [293–299](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L293) · SceneLengthResolver.cs · [85–87](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLengthResolver.cs#L85)
+
+For translateX(clamp(80px, 50%, 40px)), CSS gives the minimum precedence and resolves to 80px. The percentage keeps the expression dependent on the box. The transform evaluator calls Math.Clamp with min greater than max, which throws in .NET. Layout already uses the CSS ordering.
+
+**Recommendation** — Share the layout expression evaluator. Exercise crossed bounds before and after a resize, including transform origins and motion distance, and compare paint and hit coordinates.
+
+<a id="hcsr-396"></a>
+
+### HCSR-396 — Disabled popup rows can pass input to controls behind them
+
+**High** · SceneSelectPopupSystem.cs · [40–60](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L40) · [150–155](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L150) · SceneInputSystem.cs · [59–73](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L59) · [292–305](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L292) · [462–475](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L462) · ScenePaintPacket.cs · [627–647](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L627)
+
+The popup draws a disabled option, but HitTest skips it and falls through to ordinary scene hit testing. An underlying button can receive a press that closes the popup. The wheel path can also scroll the page through the disabled row.
+
+**Recommendation** — Separate popup coverage from option eligibility. Consume hits on disabled rows without selecting them and route wheel input to the popup owner. Test over a button and a scroller.
+
+<a id="hcsr-397"></a>
+
+### HCSR-397 — Direct popup painting gives no feedback for keyboard highlighting
+
+**High** · SceneSelectPopupSystem.cs · [100–122](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L100) · ScenePaintPacket.cs · [627–647](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L627) · SceneInputSystem.cs · [572–581](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L572)
+
+Down in an open popup changes HighlightedIndex without committing selection. The only paint read of that index is behind the diagnostic branch of a ternary. Direct painting always uses inset 5. Pressing Enter can commit an option whose highlight was never drawn.
+
+**Recommendation** — Pass highlight state into direct row painting and invalidate both affected rows in the input frame. Check keyboard navigation, disabled options, selected state and forced colors separately.
+
+<a id="hcsr-398"></a>
+
+### HCSR-398 — A short viewport leaves popup rows unreachable
+
+**High** · SceneSelectPopupSystem.cs · [21–37](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L21) · [115–120](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L115) · [155–162](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L155)
+
+Twelve 24px rows require 288px. On a 120px viewport top clamps to zero, height remains 288px and the scroll maximum for twelve options is zero. Lower rows cannot be reached by scrolling. Width has the same position-only clamp.
+
+**Recommendation** — Compute the visible row count and width from available screen space and use the same count for placement, navigation and scrolling. Keep the highlighted row visible when resizing.
+
+<a id="hcsr-399"></a>
+
+### HCSR-399 — Adjacent wheel events can move the wrong scroller
+
+**High** · BrowserStateComponents.cs · [344–359](thirdparty/hcsr_newest/src/Renderer.Scene/BrowserStateComponents.cs#L344) · SceneInputSystem.cs · [462–475](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L462) · [901–916](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L901) · SceneSelectPopupSystem.cs · [150–162](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L150)
+
+Two consecutive wheel inputs at different positions are combined at the last position. Opposite deltas over separate panes can cancel. Even at one position two popup ticks collapse to one because ScrollAt takes only the sign.
+
+**Recommendation** — Preserve ordered wheel events unless target and behavior make combination equivalent. Compare a single drain with individual dispatch for two panes, a popup and a snap container.
+
+<a id="hcsr-400"></a>
+
+### HCSR-400 — Queue overflow can discard releases or committed text
+
+**High** · BrowserStateComponents.cs · [335–375](thirdparty/hcsr_newest/src/Renderer.Scene/BrowserStateComponents.cs#L335) · SceneInputSystem.cs · [897–927](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L897)
+
+At capacity with no movement or wheel event left, Enqueue removes the oldest event unconditionally. A release pending from an earlier press can disappear during a burst of key events, leaving capture active. Text and composition boundaries are equally vulnerable.
+
+**Recommendation** — Reserve space for gesture completion and use explicit backpressure or ordered same-frame draining for nonreplaceable events. Verify capture, focus and final input text across the 256-event boundary.
+
+<a id="hcsr-401"></a>
+
+### HCSR-401 — Unquoted resource paths can prevent the entire document from compiling
+
+**High** · HtmlTokenizer.cs · [197–215](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L197) · [221–239](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L221) · SceneDocumentCompiler.cs · [49–57](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L49) · [75–79](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L75)
+
+In `<img src=icons/play.png>` the slash ends the value. The next attribute read fails at the slash and tokenization aborts before BuildHierarchy, including for unrelated earlier markup. A slash is legal in an unquoted HTML attribute value.
+
+**Recommendation** — Consume slashes inside unquoted values. Recognize self-closing syntax only in the proper tag state. Compare relative, absolute and res:// paths with quoted equivalents.
+
+<a id="hcsr-402"></a>
+
+### HCSR-402 — Textarea and title text can become real scene elements
+
+**High** · HtmlTokenizer.cs · [44–47](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L44) · [74–83](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L74) · [216–218](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L216) · SceneDocumentCompiler.cs · [283–307](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L283) · [388–399](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L388)
+
+In `<textarea><b>A</b></textarea>` the literal tags become nodes and the value becomes A. An ordinary less-than sign followed by a space can instead stop tokenization. Only style and script switch readers.
+
+**Recommendation** — Add an escapable text mode for textarea and title that decodes character references and consumes only the matching end tag. Apply identical state transitions to preloaded tags.
+
+<a id="hcsr-403"></a>
+
+### HCSR-403 — Valid attribute names can abort scene construction
+
+**High** · HtmlTokenizer.cs · [109–120](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L109) · [192–215](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L192) · SceneDocumentCompiler.cs · [51–56](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L51) · [75–79](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L75)
+
+A valid data attribute such as data-item.id reaches the period, which ReadName refuses. The following iteration throws an attribute-name error and the document can be blank. Non-ASCII whitespace can also split an unquoted attribute unexpectedly.
+
+**Recommendation** — Use separate HTML tag-name and attribute-name states with HTML ASCII whitespace. Compare dotted data names and nonbreaking spaces in cold and preloaded markup.
+
+<a id="hcsr-404"></a>
+
+### HCSR-404 — Container and font metric units silently become zero in transforms
+
+**High** · SceneModel.cs · [368–383](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L368) · ExtendedLayoutComponents.cs · [341–354](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L341) · [409–421](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L409) · SceneDocumentCompiler.cs · [5145–5160](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5145) · CssLengthExpressionParser.cs · [165–181](thirdparty/hcsr_newest/src/Renderer.Scene/CssLengthExpressionParser.cs#L165) · SceneLengthResolver.cs · [57–69](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLengthResolver.cs#L57)
+
+A child translated by 10cqw in a 500px query container should move 50px. Normalization preserves that unit but the transform switch defaults to zero. A 2ch translation and terms inside calc have the same issue. Both transform paths share this resolver.
+
+**Recommendation** — Pass the node’s used length context to transforms and motion. Recompute on container or font changes and compare against pixel equivalents in the same frame.
+
+<a id="hcsr-405"></a>
+
+### HCSR-405 — Cross-scene attachment can break the canonical object index
+
+**High** · SceneModel.cs · [186–211](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L186) · [242–256](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L242) · [278–289](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L278) · [313–318](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L313)
+
+Two new scenes both allocate object ID 2 for their first child. Public AddChild permits moving one child beside the other. The next ObjectCount or FindObject rebuilds the index with ToDictionary and throws on duplicate keys. This concerns direct managed callers.
+
+**Recommendation** — Keep immutable creating-scene identity on nodes and reject foreign attachments before either tree changes, or provide an import that remaps all references. Preserve same-scene reparenting.
+
+<a id="hcsr-406"></a>
+
+### HCSR-406 — Escape leaves a cancelled selection as the next keyboard starting point
+
+**Medium** · SceneSelectPopupSystem.cs · [83–92](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L83) · [100–122](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L100) · SceneInputSystem.cs · [572–581](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L572)
+
+Open on A, highlight B and press Escape. Close leaves HighlightedIndex at B although A remains selected. Down with the popup closed can now commit C. Programmatic changes can also leave the index stale.
+
+**Recommendation** — Clear the tentative index on close and start closed navigation from live selectedness. Reconcile open highlights by option identity when options move.
+
+<a id="hcsr-407"></a>
+
+### HCSR-407 — Removing the last option leaves stale popup geometry
+
+**Medium** · SceneSelectPopupSystem.cs · [16–34](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L16) · [83–91](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L83) · ScenePaintPacket.cs · [609–627](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L609)
+
+When an open select loses all its options the empty branch clears Items alone. The paint pass still sees IsOpen and draws the shell using the previous ScreenBounds. Hidden owners also have no visibility check in this enumeration.
+
+**Recommendation** — Close and invalidate an empty or undisplayed owner during mutation. Reset bounds, highlight and visible range. Compare removal and display changes with a fresh scene.
+
+<a id="hcsr-408"></a>
+
+### HCSR-408 — Popup hit rectangles include clipped option pixels
+
+**Medium** · SceneSelectPopupSystem.cs · [34–37](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L34) · [51–57](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L51) · ScenePaintPacket.cs · [621–645](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L621)
+
+Direct painting intersects rows with the popup content box and applies the popup contour. Hit testing uses the full row. An option can be selected by pressing on thick select padding or a clipped rounded corner.
+
+**Recommendation** — Share content bounds and the clip test between input and drawing. Treat visible shell padding as popup chrome and test first and last rows.
+
+<a id="hcsr-409"></a>
+
+### HCSR-409 — Disabled option groups do not disable their rows
+
+**Medium** · SceneDocumentCompiler.cs · [413–436](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L413) · SceneSelectPopupSystem.cs · [35–37](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L35) · [108–114](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L108) · [125–140](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L125)
+
+An option inside a disabled optgroup inherits no disabled state in OptionState. The popup draws and navigates using only that flag, so the option can appear active and be selected.
+
+**Recommendation** — Derive effective disabled state from the option and its group and refresh on attribute or parent changes. Preserve independent selectedness.
+
+<a id="hcsr-410"></a>
+
+### HCSR-410 — Multiple-select reset and activation collapse all selections to one
+
+**Medium** · SceneHtmlElementBehaviorSystem.cs · [239–247](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L239) · [260–271](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L260) · SceneSelectPopupSystem.cs · [134–144](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L134) · SceneMutationSystem.cs · [170–198](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L170)
+
+A multiple select with two default-selected options resets to the first eligible default. The shared SelectOption loop writes a single selected index. Reset also skips disabled defaults even when authored as selected. This extends the initialization evidence in HCSR-267.
+
+**Recommendation** — Restore the full default-selected set on reset and support multi-selection gestures separately from scalar value assignment. Check :checked styles, visible labels and selected indices.
+
+<a id="hcsr-411"></a>
+
+### HCSR-411 — Validation can disagree with styling and block optional fields
+
+**Medium** · SceneHtmlElementBehaviorSystem.cs · [153–168](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L153) · [194–228](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L194) · SceneHtmlSelectorState.cs · [22–30](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlSelectorState.cs#L22) · SceneDocumentCompiler.cs · [3087–3090](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3087) · [3153–3165](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3153)
+
+An empty optional input with minlength 3 or pattern [A-Z]+ can match :valid and still block submission. Submission also checks readonly required controls that CSS excludes. A malformed email can fail submission while matching :valid.
+
+**Recommendation** — Use one eligibility and constraint evaluator for selectors and submission. Skip irrelevant empty-value constraints, honor dirty state and focus only an eligible unhandled invalid control.
+
+<a id="hcsr-412"></a>
+
+### HCSR-412 — Unnamed radios share validity despite independent checkedness
+
+**Medium** · SceneHtmlElementBehaviorSystem.cs · [199–208](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L199) · [295–311](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L295)
+
+The radio group helper requires a nonempty name, but required validation compares equal names including the empty string. Checking a second unnamed radio can satisfy an unrelated required one in the same form.
+
+**Recommendation** — Check the control’s own checked state first, then use the same nonempty group test for validation and activation. Cover separate owners and absent names.
+
+<a id="hcsr-413"></a>
+
+### HCSR-413 — Labels can focus disabled controls
+
+**Medium** · SceneHtmlElementBehaviorSystem.cs · [28–39](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L28) · SceneInputSystem.cs · [492–497](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L492) · [516–539](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L516)
+
+A label associated with a disabled input calls ChangeFocus and dispatches click before the recursive activation sees Disabled. The previous field can blur and the disabled one can receive focus styling.
+
+**Recommendation** — Check effective eligibility before forwarding focus and activation. Compare a direct click with a label click inside a disabled fieldset, including the first legend exemption.
+
+<a id="hcsr-414"></a>
+
+### HCSR-414 — A secondary summary can toggle its ancestor details
+
+**Medium** · SceneDocumentCompiler.cs · [564–566](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L564) · SceneHtmlElementBehaviorSystem.cs · [11–20](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L11) · [42–45](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L42) · [273–282](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L273) · UserAgentStyleProfile.cs · [19–25](thirdparty/hcsr_newest/src/Renderer.Scene/UserAgentStyleProfile.cs#L19) · [57](thirdparty/hcsr_newest/src/Renderer.Scene/UserAgentStyleProfile.cs#L57)
+
+Rendering preserves only the first direct summary when closed. Behavior assigns the nearest details owner to any summary. In an open details, a second or nested summary can therefore collapse the group.
+
+**Recommendation** — Derive disclosure behavior and default marker styling from the same first-direct-summary predicate. Re-evaluate after insertion and reordering.
+
+<a id="hcsr-415"></a>
+
+### HCSR-415 — Reset can leave the document selection out of sync
+
+**Medium** · SceneHtmlElementBehaviorSystem.cs · [248–256](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L248) · BrowserStateComponents.cs · [548–562](thirdparty/hcsr_newest/src/Renderer.Scene/BrowserStateComponents.cs#L548) · SceneTextEditingSystem.cs · [242–255](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L242) · [265–270](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L265)
+
+The reset handler directly changes the editor range without publishing the root range. If a focused editor is reset while its value already equals the default, SetFormValue may also report no change. The caret can move in state without invalidating the visible selection.
+
+**Recommendation** — Route reset through the shared selection update and publish the root range only for the focused editor. Test a selection-only reset and an active composition.
+
+<a id="hcsr-416"></a>
+
+### HCSR-416 — Range resets can show a different value from the live control
+
+**Medium** · SceneDocumentCompiler.cs · [869–881](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L869) · SceneHtmlElementBehaviorSystem.cs · [248–255](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L248) · SceneRangePaint.cs · [61–67](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRangePaint.cs#L61)
+
+An input range without a value starts at its midpoint but stores an empty default. After reset the live value is empty while paint independently substitutes the midpoint. The host can read or submit an empty value for a visible 50% slider.
+
+**Recommendation** — Use one range sanitization routine for initial state, mutation and reset, including step alignment. Paint the resulting value and compare with host readback.
+
+<a id="hcsr-417"></a>
+
+### HCSR-417 — Vertical sliders still paint and respond horizontally
+
+**Medium** · SceneRangePaint.cs · [12–18](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRangePaint.cs#L12) · [52–71](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRangePaint.cs#L52) · [79–82](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRangePaint.cs#L79) · SceneInputSystem.cs · [761–768](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L761)
+
+For a vertical writing mode the painter always changes thumb X and the pointer path reads local.X. Dragging along a tall slider’s Y axis leaves the value unchanged. RTL merely reverses the X ratio.
+
+**Recommendation** — Derive the physical axis, start edge and usable travel once. Use that geometry for track fill, thumb and pointer mapping in each writing mode.
+
+<a id="hcsr-418"></a>
+
+### HCSR-418 — Slider percentage heights resolve against width
+
+**Medium** · SceneRangePaint.cs · [24–31](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRangePaint.cs#L24) · [52–56](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRangePaint.cs#L52) · [79–82](thirdparty/hcsr_newest/src/Renderer.Scene/SceneRangePaint.cs#L79) · SceneDocumentCompiler.cs · [4930–4939](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4930)
+
+PartLength uses bounds.Width for every property. A 50% track height on a 200 by 20 control can resolve to 100px. The same issue affects thumb height, and only the first radius component is retained.
+
+**Recommendation** — Resolve against the appropriate part containing box and axis. Check asymmetric bounds and compare equivalent pixel and percentage styles.
+
+<a id="hcsr-419"></a>
+
+### HCSR-419 — Image submit inputs bypass image loading and activation
+
+**Medium** · SceneDocumentCompiler.cs · [680–712](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L680) · [920–930](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L920) · SceneHtmlElementBehaviorSystem.cs · [71–106](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L71) · SceneNativeControlPaint.cs · [45](thirdparty/hcsr_newest/src/Renderer.Scene/SceneNativeControlPaint.cs#L45)
+
+An input of type image is attached as FormControl with an Other reference and no ImageResourceState. The native control whitelist excludes it and activation has no Image branch. A graphical submit button can lose both its picture and normal action.
+
+**Recommendation** — Route its image through the existing replaced-image resource path while retaining form behavior. Test intrinsic sizing, alt fallback and activation coordinates.
+
+<a id="hcsr-420"></a>
+
+### HCSR-420 — Enter can submit a form through the wrong default action
+
+**Medium** · SceneInputSystem.cs · [587–592](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L587) · SceneHtmlElementBehaviorSystem.cs · [118–130](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L118) · [142–145](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L142) · SceneDocumentCompiler.cs · [863–866](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L863) · [920–923](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L920)
+
+ImplicitSubmit searches for the first enabled Submit, skipping a disabled first submitter and ordinary buttons with omitted type. If none matches it submits directly even with multiple blocking text fields. A default button’s click handler can be skipped.
+
+**Recommendation** — Determine the first default submitter in tree order using effective button type, then test disabledness. Apply the blocking-field rule only when none exists.
+
+<a id="hcsr-421"></a>
+
+### HCSR-421 — A form intent can lose the activated submitter and selected values
+
+**Medium** · SceneHtmlElementBehaviorSystem.cs · [171–177](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L171) · [322–335](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L322) · BrowserStateComponents.cs · [487–505](thirdparty/hcsr_newest/src/Renderer.Scene/BrowserStateComponents.cs#L487) · SceneDocumentCompiler.cs · [454–456](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L454)
+
+Two named submit buttons with different values produce the same serialized fields because all submitters are excluded. A multiple select emits only control.Value, and a select with no selected options can emit a spurious empty field. Submitter action and method overrides are ignored.
+
+**Recommendation** — Build an ordered successful-entry list using the actual submitter and selected enabled options. Check duplicate keys, disabled groups and per-button overrides in the host intent.
+
+<a id="hcsr-422"></a>
+
+### HCSR-422 — Leading line feeds alter preformatted text and textarea values
+
+**Medium** · HtmlTokenizer.cs · [49–54](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L49) · [242–250](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L242) · SceneDocumentCompiler.cs · [283–290](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L283) · [388–399](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L388) · UserAgentStyleProfile.cs · [72–73](thirdparty/hcsr_newest/src/Renderer.Scene/UserAgentStyleProfile.cs#L72) · [105](thirdparty/hcsr_newest/src/Renderer.Scene/UserAgentStyleProfile.cs#L105)
+
+A newline immediately after a pre or textarea start tag survives as text. It can add a blank first line, shift the caret and become part of the default control value. HTML ignores that first line feed.
+
+**Recommendation** — Drop exactly one immediately following line feed in the relevant HTML construction states. Test CRLF normalization, two leading newlines and a preceding space.
+
+<a id="hcsr-423"></a>
+
+### HCSR-423 — Raw text terminates on an end-tag prefix
+
+**Medium** · HtmlTokenizer.cs · [252–263](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L252) · SceneDocumentCompiler.cs · [313–318](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L313)
+
+A style string containing the literal text `</stylesheet>` stops the raw reader at `</style`. The resulting end tag mismatches the stack and can prevent the remaining document from being styled.
+
+**Recommendation** — Require a legal delimiter after the matching name and keep searching on a prefix mismatch. Test mixed case and near matches in both style and script bodies.
+
+<a id="hcsr-424"></a>
+
+### HCSR-424 — HTML character reference decoding uses a smaller legacy vocabulary
+
+**Medium** · HtmlTokenizer.cs · [239–249](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L239) · [269–275](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlTokenizer.cs#L269)
+
+The tokenizer delegates all references to WebUtility.HtmlDecode. Modern HTML names such as `&ThinSpace;` and `&NotEqualTilde;` can remain literal, changing glyph widths and wrapping. The same decoder is used inside attributes and ordinary text.
+
+**Recommendation** — Use a complete HTML named-reference table with context-specific rules and numeric replacement handling. Compare glyphs, attribute strings and line breaks for multi-code-point entities.
+
+<a id="hcsr-425"></a>
+
+### HCSR-425 — Omitted-tag repair can change unrelated balanced subtrees
+
+**Medium** · HtmlOmittedTags.cs · [28–49](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlOmittedTags.cs#L28) · [55–65](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlOmittedTags.cs#L55) · [91–112](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlOmittedTags.cs#L91) · [116–127](thirdparty/hcsr_newest/src/Renderer.Scene/HtmlOmittedTags.cs#L116) · SceneDocumentCompiler.cs · [313–318](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L313)
+
+The global balance shortcut leaves `<p><div>X</div></p>` nested. Append an unrelated list with an omitted li end tag and the repair path closes p before div. The original closing p can then abort hierarchy building. This is inconsistent recovery for nonconforming nesting.
+
+**Recommendation** — Use the same local repair rules regardless of unrelated omissions, or consistently diagnose unsupported nesting. Compare the prefix with and without the trailing list.
+
+<a id="hcsr-426"></a>
+
+### HCSR-426 — Subpixel perspective distances can produce excessive projection
+
+**Medium** · ExtendedLayoutComponents.cs · [376–384](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L376) · SceneDocumentCompiler.cs · [3357–3364](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3357) · [5327–5331](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5327) · SceneViewportSystem.cs · [438–448](thirdparty/hcsr_newest/src/Renderer.Scene/SceneViewportSystem.cs#L438)
+
+A 0.25px perspective uses an M34 of -4. CSS requires an effective minimum of 1px for rendering. A zero distance can instead disable perspective. Both the transform function and parent property have independent handling.
+
+**Recommendation** — Keep none distinct from zero and clamp valid distances at projection time. Compare 0px, 0.25px and 1px with a small Z translation.
+
+<a id="hcsr-427"></a>
+
+### HCSR-427 — Tiny nonzero rotation axes are discarded
+
+**Medium** · SceneDocumentCompiler.cs · [5305–5312](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5305) · ExtendedLayoutComponents.cs · [363–366](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L363)
+
+rotate3d(0,0,0.0001,90deg) has a normalizable Z axis. Its squared length is below the parser cutoff, so the rotation is dropped. Scaling a direction vector should preserve orientation.
+
+**Recommendation** — Normalize finite nonzero axes robustly by scaling with the largest absolute component. Handle a zero vector separately and compare against a unit Z axis.
+
+<a id="hcsr-428"></a>
+
+### HCSR-428 — Projected popup corners behind the viewer enter the screen bounds
+
+**Medium** · ExtendedLayoutComponents.cs · [450–455](thirdparty/hcsr_newest/src/Renderer.Scene/ExtendedLayoutComponents.cs#L450) · SceneSelectPopupSystem.cs · [175–189](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L175)
+
+Project divides by negative W and substitutes 1 near zero. The popup takes extrema of four such points. A transformed select crossing the perspective plane can acquire a mirrored or extreme popup anchor. Visual extent depends on the surrounding clipping path.
+
+**Recommendation** — Clip the owner polygon in homogeneous coordinates before projection and skip a fully clipped owner. Compare popup bounds and pointer targets while rotating through the near plane.
+
+<a id="hcsr-429"></a>
+
+### HCSR-429 — One valid filter function can erase an entire effect chain
+
+**Medium** · SceneBackdropEffect.cs · [52–75](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackdropEffect.cs#L52) · [79–92](thirdparty/hcsr_newest/src/Renderer.Scene/SceneBackdropEffect.cs#L79) · ScenePaintPacket.cs · [286](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L286) · [726](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L726) · [1469](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L1469)
+
+Backdrop drop-shadow is admitted only for foreground filters. In backdrop-filter: blur(4px) drop-shadow(1px 2px black), the second operation returns an empty list and removes the blur too. Foreground drop-shadow also rejects a length expressed as calc even though blur uses the length parser.
+
+**Recommendation** — Share typed filter validation and support across foreground and backdrop execution. Resolve calculated offsets before building operations. If a capability is unavailable, preserve the earlier supported declaration at cascade time.
+
+<a id="hcsr-430"></a>
+
+### HCSR-430 — Column rules consume unresolved length magnitudes
+
+**Medium** · SceneDocumentCompiler.cs · [3997–4004](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L3997) · [5192–5197](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L5192) · SceneModel.cs · [565–576](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L565) · SceneLayoutSystem.cs · [4855–4858](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4855) · SceneColumnRulePaint.cs · [11–20](thirdparty/hcsr_newest/src/Renderer.Scene/SceneColumnRulePaint.cs#L11)
+
+A column-rule-width of 1ch can become 1px. An expression retained as SceneLength.Expression has a numeric Value of zero, causing layout to omit the rule entirely. The rasterizer receives only the resulting physical box.
+
+**Recommendation** — Retain the typed rule width until font and container metrics are available. Compare 1ch and calc(1ch + 1px) to measured pixel equivalents after font changes.
+
+<a id="hcsr-431"></a>
+
+### HCSR-431 — Dashed column rules can fail to advance at float precision
+
+**High** · SceneColumnRulePaint.cs · [27–42](thirdparty/hcsr_newest/src/Renderer.Scene/SceneColumnRulePaint.cs#L27) · SceneLayoutSystem.cs · [4855–4858](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4855) · SceneModel.cs · [590–594](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L590)
+
+The mark loop uses repeated float addition. For a very thin positive rule the step can be smaller than half an ULP of the current offset before reaching the end. For example, a dotted thickness of 0.000001px advances by about 0.000003px and can stall by 64px. Geometry allocation can exhaust memory sooner. This is a numerical risk, not a measured hang.
+
+**Recommendation** — Use bounded index-based generation over visible tile extents and an analytic coverage path for subpixel periods. Check termination, memory and integrated opacity at low and high zoom.
+
+<a id="hcsr-432"></a>
+
+### HCSR-432 — Quoted list markers can be interpreted as counter style names
+
+**Medium** · SceneCounterStyles.cs · [17–22](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L17) · [123–146](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L123) · SceneGeneratedContentGrammar.cs · [5–10](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGeneratedContentGrammar.cs#L5) · SceneDocumentCompiler.cs · [2188–2199](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L2188) · CssValues.cs · [24–26](thirdparty/hcsr_newest/src/Renderer.Scene/CssValues.cs#L24)
+
+The formatter looks up CounterWord before checking for a string literal. A quoted list-style-type of "decimal" can resolve the built-in numeric format when the marker builder calls FormatCounter. The same collision is possible with a named author style.
+
+**Recommendation** — Dispatch literal strings before looking up identifiers. Compare quoted built-in names, quoted custom names and unquoted styles through the marker entry point.
+
+<a id="hcsr-433"></a>
+
+### HCSR-433 — Extending an algorithmic counter style can discard the custom style
+
+**Medium** · SceneCounterStyles.cs · [210–218](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L210) · [299–305](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L299) · [364–375](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L364)
+
+The built-in Ethiopic and Chinese formats use a special algorithm with empty numeric symbols. An author style extending ethiopic-numeric with a custom suffix inherits that format, then fails the ordinary two-symbol validation and disappears from the compiled dictionary.
+
+**Recommendation** — Validate symbol counts only for algorithms that consume those arrays. Test extensions of Ethiopic and Chinese styles with prefix, suffix and range overrides.
+
+<a id="hcsr-434"></a>
+
+### HCSR-434 — Every pointer hit checks the entire tree for open popups
+
+**Performance** · SceneSelectPopupSystem.cs · [40–60](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L40) · [69–80](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L69) · [94–98](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L94) · SceneInputSystem.cs · [59–63](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L59) · [292–297](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L292) · [462–475](thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs#L462)
+
+HitTest walks every scene object even when no select exists. Wheel dispatch performs this search in the initial hit test and again in ScrollAt. A pointer press also calls CloseAll across the full scene.
+
+**Recommendation** — Maintain the active popup owner in scene state, updated on open, close and detach. Preserve ordering if several owners are permitted. Measure pointer misses on pages without selects.
+
+<a id="hcsr-435"></a>
+
+### HCSR-435 — An open popup rebuilds every option list for small input changes
+
+**Performance** · SceneSelectPopupSystem.cs · [16–37](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L16) · [100–144](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L100) · [150–167](thirdparty/hcsr_newest/src/Renderer.Scene/SceneSelectPopupSystem.cs#L150) · SceneMutationSystem.cs · [170–186](thirdparty/hcsr_newest/src/Renderer.Scene/SceneMutationSystem.cs#L170) · ScenePaintPacket.cs · [609–613](thirdparty/hcsr_newest/src/Renderer.Scene/ScenePaintPacket.cs#L609)
+
+Only twelve rows can appear, yet geometry materializes every descendant option. A wheel step re-collects options for the maximum and for updated geometry. Closed movement through Select and SelectOption repeats collection again.
+
+**Recommendation** — Share one ordered option index per select topology. Read live flags and calculate only the visible rows. Reuse geometry until viewport, owner placement or visible range changes.
+
+<a id="hcsr-436"></a>
+
+### HCSR-436 — Element ID references can turn semantic updates quadratic
+
+**Performance** · SceneModel.cs · [258–265](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L258) · SceneTextSemanticsSystem.cs · [24–33](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextSemanticsSystem.cs#L24) · [176–188](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextSemanticsSystem.cs#L176) · SceneDocumentCompiler.cs · [556–562](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L556)
+
+FindElementById scans tree order on each call. A page with many labels pointing to controls near its end repeatedly traverses the same prefix. Accessibility setup resolves the same reference lists for dependency tracking, text and IDs.
+
+**Recommendation** — Build a first-in-tree-order ID map for the pass or topology revision and update it on ID changes. Share resolved references within the pass. Test duplicate IDs and same-frame moves.
+
+<a id="hcsr-437"></a>
+
+### HCSR-437 — Required radio checks rescan the document per group member
+
+**Performance** · SceneHtmlElementBehaviorSystem.cs · [155–156](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L155) · [199–206](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L199) · [295–301](thirdparty/hcsr_newest/src/Renderer.Scene/SceneHtmlElementBehaviorSystem.cs#L295)
+
+Submitting a form with many required radios and no checked member runs a whole-scene search for every required radio. Selecting one also visits every object, even across unrelated forms.
+
+**Recommendation** — Group by current form owner and nonempty name after ownership resolution. Compute checkedness once per group in the validation pass. Measure nodes visited before and after a group move.
+
+<a id="hcsr-438"></a>
+
+### HCSR-438 — Text history is bounded by edit count alone
+
+**Performance** · BrowserStateComponents.cs · [564–609](thirdparty/hcsr_newest/src/Renderer.Scene/BrowserStateComponents.cs#L564) · SceneTextEditingSystem.cs · [173–185](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L173) · [194–201](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L194) · [223–229](thirdparty/hcsr_newest/src/Renderer.Scene/SceneTextEditingSystem.cs#L223)
+
+Each remembered edit retains an entire previous string. A million UTF-16 code units across 100 distinct snapshots can retain roughly 200 MB of character data alone. Composition updates add further history entries. This estimate excludes explicit sharing and object overhead.
+
+**Recommendation** — Coalesce one composition into one edit, bound retained bytes and use range deltas or shared immutable text for large controls. Verify undo selection and composition cancellation.
+
+<a id="hcsr-439"></a>
+
+### HCSR-439 — Counter style extension chains can take cubic compilation work
+
+**Performance** · SceneCounterStyles.cs · [239–246](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L239) · [264–277](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L264) · [288–305](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L288)
+
+Each selected name starts a fresh recursive resolution. At every extends edge, CounterExtensionCycle walks the remaining chain with a fresh dictionary. For N names in one chain the summed suffix walks are cubic. Deep fallback resolution also consumes the call stack.
+
+**Recommendation** — Classify cycles once and memoize resolved formats in dependency order. Preserve the decimal fallback for cycle members. Count descriptor visits on long chains and shared bases.
+
+<a id="hcsr-440"></a>
+
+### HCSR-440 — Mixed image and text counters repeatedly copy growing strings
+
+**Performance** · SceneCounterStyles.cs · [99–121](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L99) · [165–180](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L165) · [337–343](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L337)
+
+One image symbol enables run construction for every symbol. Consecutive text symbols are then merged by string concatenation alongside the existing StringBuilder. Long padding followed by an image suffix repeatedly copies the entire text prefix.
+
+**Recommendation** — Accumulate contiguous text with a builder and flush once per image boundary. Avoid grapheme measurement when padding is zero. Compare mixed marker runs and allocated bytes.
+
+<a id="hcsr-441"></a>
+
+### HCSR-441 — Built-in counter symbols are reconstructed per marker
+
+**Performance** · SceneCounterStyles.cs · [85–100](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L85) · [138–140](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L138) · [187–205](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L187) · [226–236](thirdparty/hcsr_newest/src/Renderer.Scene/SceneCounterStyles.cs#L226)
+
+For non-fast-path styles such as lower-greek or hiragana, each marker can rebuild an immutable format and one symbol object per alphabet character. The static additive catalog already avoids this work for other styles.
+
+**Recommendation** — Reuse immutable built-in formats by canonical name after checking author definitions. Measure allocations on a long ordered list and retain per-document overrides.
+
+<a id="hcsr-442"></a>
+
+### HCSR-442 — Fieldset legend clipping allocates for individual triangles and clip planes
+
+**Performance** · SceneFieldsetGeometry.cs · [15–54](thirdparty/hcsr_newest/src/Renderer.Scene/SceneFieldsetGeometry.cs#L15)
+
+Each border triangle creates an array even on the outside fast path. Intersecting triangles also create four region copies and replacement lists for each clip plane. Rounded fieldsets make the cost sensitive to tessellation.
+
+**Recommendation** — Test coordinates directly before allocating and reuse two bounded polygon buffers for clipping. Compare interpolated border colors, corners and allocations on repeated legend changes.
+
+<a id="hcsr-443"></a>
+
+### HCSR-443 — Deep tree construction repeatedly walks the ancestor chain
+
+**Performance** · SceneModel.cs · [98–102](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L98) · [186–210](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L186) · [234–238](thirdparty/hcsr_newest/src/Renderer.Scene/SceneModel.cs#L234) · SceneDocumentCompiler.cs · [283–309](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L283)
+
+Inserting each fresh child walks its parent chain for cycle prevention and again to locate the scene owner. Building a chain of N nested elements performs quadratic ancestor work before style resolution. The cycle check remains important for general reparenting.
+
+**Recommendation** — Use a checked construction path for newly created detached leaves and invalidate topology once per construction batch. Keep cycle and ownership checks on general moves. Measure ancestor steps at increasing depth.
