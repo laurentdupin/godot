@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 574 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 577 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -43,6 +43,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [22](#part-22) | Godot surfaces, font lifetime, image codecs and Metal | 541–565 |
 | [23](#part-23) | What the regression and performance tools can miss | 566–573 |
 | [24](#part-24) | Scene ABI and shader generation | 574 |
+| [25](#part-25) | Native rendering fixtures and coverage validation | 575–577 |
 
 ## Finding index
 
@@ -622,6 +623,9 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-572](#hcsr-572) | Medium, benchmarks | An interrupted run can compare stale normalized screenshots |
 | [HCSR-573](#hcsr-573) | Medium, diagnostics | Unavailable counters are shown as zero work |
 | [HCSR-574](#hcsr-574) | Medium, shared GPU shaders | A shifted shadow cuts off at the viewport edge |
+| [HCSR-575](#hcsr-575) | Medium, validation | The translated mask test also passes without translation |
+| [HCSR-576](#hcsr-576) | Medium, validation | Unwritten coverage can look like a correct empty group |
+| [HCSR-577](#hcsr-577) | Medium, validation | A vertical shadow displacement can be ignored without failing the fixture |
 
 ---
 
@@ -15735,3 +15739,41 @@ The pinned generator was checked using read-only Git blobs in memory. All 14 sou
 The shadow pass subtracts its offset before the vertical blur. The blur returns transparent whenever its center is outside the viewport, before evaluating the taps. For an opaque box at y=0 with a downward 4px shadow offset and 4px sigma, the first output row samples around y=−3.5. Taps from y=0.5 onward should still contribute. The guard removes them all. Use a horizontal offset too so the shadow is observable beside the box. This is separate from fractional sampling in [HCSR-525](#hcsr-525).
 
 **Recommendation** — For positive sigma, reject only if the entire kernel misses the valid source. Keep per-tap bounds checks, transparent padding and the full normalization weight. For zero sigma retain the center check. Compare the first eight rows against a padded reference cropped to the viewport.
+
+---
+
+<a id="part-25"></a>
+
+## Part 25 — Native rendering fixtures and coverage validation
+
+The asymmetric GPU fixture checks every pixel. The hierarchy fixture deliberately poisons the CPU reference to expose accidental fallback. Both are useful patterns. The coverage generator includes deep trees, mixed transforms and backdrop commands. The following gaps concern what the test results establish.
+
+<a id="hcsr-575"></a>
+
+### HCSR-575 — The translated mask test also passes without translation
+
+**Medium, validation** · group_fixture.h · [116–134](thirdparty/hcsr_newest/native/renderers/tests/group_fixture.h#L116)
+
+The mask spans x=0 to 32 and is translated eight pixels. Samples at 20 and 50 fall inside and outside respectively with either transform. The group starts at x=8 so even checking its left edge cannot distinguish them.
+
+**Recommendation** — Also sample x=36 and both sides of the translated x=40 boundary. Change the transform without changing mask identity.
+
+<a id="hcsr-576"></a>
+
+### HCSR-576 — Unwritten coverage can look like a correct empty group
+
+**Medium, validation** · verify-gpu-coverage.gd · [33–45](thirdparty/hcsr_newest/tools/verify-gpu-coverage.gd#L33) · [59–63](thirdparty/hcsr_newest/tools/verify-gpu-coverage.gd#L59) · [82–98](thirdparty/hcsr_newest/tools/verify-gpu-coverage.gd#L82) · coverage_contract_test.cpp · [149–156](thirdparty/hcsr_newest/native/renderers/tests/coverage_contract_test.cpp#L149)
+
+The output starts with repeated 0xcd bytes. As a float that is a large negative finite number. Clamping all four values yields an empty origin rectangle, so a skipped store can pass for that expected result. The same buffer survives 24 repeated dispatches. An empty manifest also passes.
+
+**Recommendation** — Require the expected case set. Check writes and finiteness before clamping. Poison outputs for an independent first-dispatch correctness run before measuring steady-state timings.
+
+<a id="hcsr-577"></a>
+
+### HCSR-577 — A vertical shadow displacement can be ignored without failing the fixture
+
+**Medium, validation** · group_fixture.h · [156–173](thirdparty/hcsr_newest/native/renderers/tests/group_fixture.h#L156)
+
+Both samples are at y=32 well inside the tall filled region. Removing the four-pixel vertical offset leaves the right-hand shadow sample in the same uniform vertical band. Neither probe covers the top-edge clipping in HCSR-574.
+
+**Recommendation** — Add asymmetric samples above and below the box and an edge-touching case with a padded reference.

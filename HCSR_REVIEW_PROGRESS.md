@@ -1,8 +1,8 @@
 # HCSR review progress
 
-[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–24 recorded · Next ID **HCSR-575**
+[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–25 recorded · Next ID **HCSR-578**
 
-**79,745 of 215,650 lines in 359 files received full source review (36.98%).** The other 135,905 lines in 866 files received automated static checks with targeted inspection. All 1,225 non-vendored text files are inventoried. The manual line-by-line review remains incomplete.
+**80,819 of 215,650 lines in 370 files received full source review (37.48%).** The other 134,831 lines in 855 files received automated static checks with targeted inspection. All 1,225 non-vendored text files are inventoried. The manual line-by-line review remains incomplete.
 
 ## Coverage method
 
@@ -22,7 +22,7 @@ Verified all 26 Vulkan manifest digests after newline normalization. Walked inst
 
 - Tracked text includes tests, examples, tools and documentation. Binary files are outside the line count. The original 474,719 lines included 259,069 vendored lines.
 
-- Parts 1–11 were reconstructed from their installment ledgers. All 359 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
+- Parts 1–11 were reconstructed from their installment ledgers. All 370 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
 
 ## Installments
 
@@ -51,6 +51,7 @@ Verified all 26 Vulkan manifest digests after newline normalization. Walked inst
 | [21](HCSR_CODE_REVIEW.md#part-21) | 41 completed | 4,806 | 70,221 | 513–540 |
 | [22](HCSR_CODE_REVIEW.md#part-22) and [23](HCSR_CODE_REVIEW.md#part-23) | 50 completed | 8,033 | 78,254 | 541–573 |
 | [24](HCSR_CODE_REVIEW.md#part-24) | 2 completed | 1,491 | 79,745 | 574 |
+| [25](HCSR_CODE_REVIEW.md#part-25) | 11 completed | 1,074 | 80,819 | 575–577 |
 
 Part 12 covered SceneLayoutSystem.cs lines 1–3,355. Part 13 covered lines 3,356–7,231 and six complete helpers. The completed-file ledger counts the layout file once.
 
@@ -419,6 +420,17 @@ Parts 15 and 16 covered SceneDocumentCompiler.cs lines 1–3,700 and 3,701–5,8
 | 23 | [thirdparty/hcsr_newest/tools/verify-godot-transformed-blur.gd](thirdparty/hcsr_newest/tools/verify-godot-transformed-blur.gd) | 1–63 |
 | 24 | [thirdparty/hcsr_newest/native/include/hcsr_scene.h](thirdparty/hcsr_newest/native/include/hcsr_scene.h) | 1–1,021 |
 | 24 | [thirdparty/hcsr_newest/tools/generate-paint-shaders.py](thirdparty/hcsr_newest/tools/generate-paint-shaders.py) | 1–470 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/atlas_updates_test.cpp](thirdparty/hcsr_newest/native/renderers/tests/atlas_updates_test.cpp) | 1–49 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/backdrop_fixture.h](thirdparty/hcsr_newest/native/renderers/tests/backdrop_fixture.h) | 1–53 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/coverage_contract_test.cpp](thirdparty/hcsr_newest/native/renderers/tests/coverage_contract_test.cpp) | 1–167 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/gpu_fixture.h](thirdparty/hcsr_newest/native/renderers/tests/gpu_fixture.h) | 1–43 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/group_fixture.h](thirdparty/hcsr_newest/native/renderers/tests/group_fixture.h) | 1–174 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/hierarchy_contract_test.cpp](thirdparty/hcsr_newest/native/renderers/tests/hierarchy_contract_test.cpp) | 1–130 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/hierarchy_fixture.h](thirdparty/hcsr_newest/native/renderers/tests/hierarchy_fixture.h) | 1–44 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/submission_headers_test.cpp](thirdparty/hcsr_newest/native/renderers/tests/submission_headers_test.cpp) | 1–64 |
+| 25 | [thirdparty/hcsr_newest/native/renderers/tests/vulkan_failure_test.cpp](thirdparty/hcsr_newest/native/renderers/tests/vulkan_failure_test.cpp) | 1–78 |
+| 25 | [thirdparty/hcsr_newest/tools/gpu-region-validation.gd](thirdparty/hcsr_newest/tools/gpu-region-validation.gd) | 1–162 |
+| 25 | [thirdparty/hcsr_newest/tools/verify-gpu-coverage.gd](thirdparty/hcsr_newest/tools/verify-gpu-coverage.gd) | 1–110 |
 
 ## Automated checks and targeted inspection only
 
@@ -1091,19 +1103,10 @@ Counts are lines matching a category, including comments and negative assertions
 | `thirdparty/hcsr_newest/native/hcsr_linux_exports.map` | 5 | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h` | 3,863 | Generator match | 4 | 0 | 0 | 0 | 0 | 5 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/CMakeLists.txt` | 242 | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/atlas_updates_test.cpp` | 49 | — | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/backdrop_fixture.h` | 53 | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/coverage_contract_test.cpp` | 167 | — | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/tests/d3d12_engine_smoke.cpp` | 425 | — | 20 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/gpu_fixture.h` | 43 | — | 0 | 0 | 0 | 2 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/group_fixture.h` | 174 | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/hierarchy_contract_test.cpp` | 130 | — | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/hierarchy_fixture.h` | 44 | — | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/tests/metal_engine_smoke.mm` | 410 | — | 27 | 0 | 0 | 0 | 5 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/tests/prepared_drawing_test.cpp` | 470 | — | 0 | 0 | 2 | 1 | 11 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/submission_headers_test.cpp` | 64 | — | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/tests/vulkan_engine_smoke.cpp` | 416 | — | 34 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/native/renderers/tests/vulkan_failure_test.cpp` | 78 | — | 0 | 0 | 2 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/artifacts.sha256` | 26 | hashes | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/coverage_comp.inc` | 391 | SPIR-V | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_frag.inc` | 2,526 | SPIR-V | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -1254,7 +1257,6 @@ Counts are lines matching a category, including comments and negative assertions
 | `thirdparty/hcsr_newest/tools/chromium-scene-reference.mjs` | 590 | — | 2 | 13 | 0 | 0 | 3 | 2 | 4 |
 | `thirdparty/hcsr_newest/tools/generate-css-property-ids.py` | 31 | AST | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/generate-vertical-orientation.py` | 41 | AST | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `thirdparty/hcsr_newest/tools/gpu-region-validation.gd` | 162 | — | 4 | 0 | 8 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/hcsr-atlas-sharing-experiment.py` | 110 | AST | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/hcsr-gc-configuration.py` | 49 | AST | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/hcsr-source-identity.py` | 27 | AST | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
@@ -1291,4 +1293,3 @@ Counts are lines matching a category, including comments and negative assertions
 | `thirdparty/hcsr_newest/tools/verify-godot-scroll-surfaces.gd` | 61 | — | 1 | 8 | 5 | 0 | 1 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/verify-godot-surface-minification.gd` | 49 | — | 1 | 3 | 1 | 0 | 0 | 0 | 0 |
 | `thirdparty/hcsr_newest/tools/verify-godot-surface-tiles.gd` | 56 | — | 2 | 7 | 4 | 0 | 1 | 2 | 0 |
-| `thirdparty/hcsr_newest/tools/verify-gpu-coverage.gd` | 110 | — | 5 | 1 | 3 | 0 | 0 | 0 | 0 |
