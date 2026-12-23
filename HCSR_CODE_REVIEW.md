@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 149 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 176 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -21,6 +21,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [9](#part-9) | Raster resources and box painting | 106–119 |
 | [10](#part-10) | Gradients, masks, borders and decorations | 120–134 |
 | [11](#part-11) | Text shaping and typography | 135–149 |
+| [12](#part-12) | Flow, inline formatting and flex layout | 150–176 |
 
 ## Finding index
 
@@ -175,6 +176,33 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-147](#hcsr-147) | High | Overflow publication repeatedly scans all glyphs and lines |
 | [HCSR-148](#hcsr-148) | Medium | Editable text hit testing generates unnecessary allocations |
 | [HCSR-149](#hcsr-149) | Medium | Text shaping cache has a complete eviction cliff |
+| [HCSR-150](#hcsr-150) | Critical | Zero-width float placement can exhaust the stack |
+| [HCSR-151](#hcsr-151) | High | A full-width float can overlap text and subsequent floats |
+| [HCSR-152](#hcsr-152) | High | Nested floats can multiply layout work exponentially |
+| [HCSR-153](#hcsr-153) | High | Automatic scrollbars can miss overflow on the second axis |
+| [HCSR-154](#hcsr-154) | High | Forced vertical scrolling receives no gutter when content fits |
+| [HCSR-155](#hcsr-155) | High | Relative inline top and bottom percentages use width |
+| [HCSR-156](#hcsr-156) | High | Subtree and positioned layouts disagree on query container axes |
+| [HCSR-157](#hcsr-157) | High | Reversed flex direction changes which items share a row |
+| [HCSR-158](#hcsr-158) | High | Indefinite column flex layout advances by unclamped sizes |
+| [HCSR-159](#hcsr-159) | High | Percentage flex bases collapse in auto-height columns |
+| [HCSR-160](#hcsr-160) | High | Cross-axis auto margins are lost in flex alignment |
+| [HCSR-161](#hcsr-161) | Medium | Flex shrink weights include borders and padding |
+| [HCSR-162](#hcsr-162) | Medium | Wrap-reverse leaves the cross-axis origin unchanged |
+| [HCSR-163](#hcsr-163) | High | Balanced line trials accumulate ruby offsets |
+| [HCSR-164](#hcsr-164) | High | Multiple ruby annotations share one horizontal origin |
+| [HCSR-165](#hcsr-165) | High | Empty decorated inline boxes disappear |
+| [HCSR-166](#hcsr-166) | Medium | Zero advance is treated as collapsible whitespace |
+| [HCSR-167](#hcsr-167) | Medium | Fragment membership is quadratic and ambiguous |
+| [HCSR-168](#hcsr-168) | Medium | Mixed inline and block runs overwrite previous line data |
+| [HCSR-169](#hcsr-169) | Medium | RTL whitespace resolution repeatedly scans the same neighbors |
+| [HCSR-170](#hcsr-170) | Medium | The direct text path skips visual ordering and disagrees on tabs |
+| [HCSR-171](#hcsr-171) | Medium | Nested vertical alignment drops outer shifts |
+| [HCSR-172](#hcsr-172) | Medium | Shape geometry silently discards authored parameters |
+| [HCSR-173](#hcsr-173) | Medium | Collapsed child margins use the wrong percentage basis |
+| [HCSR-174](#hcsr-174) | Medium | Localized layout repeatedly compares every boundary |
+| [HCSR-175](#hcsr-175) | Medium | Scroller sorting walks entire subtrees just to determine order |
+| [HCSR-176](#hcsr-176) | Medium | Nested inline ownership allocates increasingly long arrays |
 
 ---
 
@@ -10878,3 +10906,289 @@ Several implementation decisions are worth preserving:
 This was a static, read-only review of the pinned HCSR revision `cb8b96f8`. No files changed, builds ran or editor processes were disturbed.
 
 **Next priority — `SceneLayoutSystem.cs`.** I would start with inline formatting, line wrapping, intrinsic sizing, baseline resolution and bidirectional reordering. These directly consume the results examined here and are likely to expose additional accuracy issues.
+
+---
+
+<a id="part-12"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 12 — Flow, inline formatting and flex layout
+
+**Fix the float search first.** A zero-width container can leave the search without a stopping condition. When a lower band exists, its vertical position is lost. Both problems share one helper.
+
+Reviewed [SceneLayoutSystem.cs, lines 1–3,355](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1) sequentially. Later helper references are spot checks. All findings are static traces. Examples are proposed regression tests. No runtime failures, screenshots or timings were collected.
+
+Preserve same-frame layout and compare incremental results with a full layout of the identical final document. Keep the existing measurement-only eligibility checks and allocation-free LTR ordering path.
+
+The relevant CSS rules cover [float placement](https://www.w3.org/TR/CSS22/visuren.html#floats), [overflow](https://www.w3.org/TR/css-overflow-3/#overflow-properties), [flex line collection](https://www.w3.org/TR/css-flexbox-1/#main-sizing), [automatic margins](https://www.w3.org/TR/css-flexbox-1/#auto-margins) and [flex shrink factors](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths).
+
+<a id="hcsr-150"></a>
+
+### HCSR-150 — Zero-width float placement can exhaust the stack
+
+**Critical** · SceneLayoutSystem.cs · [696](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L696) · [1608–1614](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1608) · [2436–2472](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2436)
+
+For a zero-width block containing a 20 × 10 px left float, FindFloatPlacement passes width 0 and height 10 to ResolveFloatBand. Even with no prior floats, the width test fails. DefaultIfEmpty supplies y + 10 and the same search recurses without removing an obstacle. The outer attempt limit cannot interrupt the inner recursion. Stack exhaustion is a prediction from the trace.
+
+**Recommendation** — Return the available band immediately when no actual obstacle remains, including an empty band. Use an iterative search bounded by distinct obstacle bottoms. Test widths 0, 0.005 and 1 px in an isolated test process.
+
+<a id="hcsr-151"></a>
+
+### HCSR-151 — A full-width float can overlap text and subsequent floats
+
+**High** · SceneLayoutSystem.cs · [2268](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2268) · [2315–2322](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2315) · [2442–2445](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2442) · [2467–2472](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2467) · [2847–2850](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2847)
+
+A 100 × 40 px float fills a 100 px column. The recursive search finds free space at y = 40 but FloatBand returns only left and right. Both line placement and the next float can use that space at y = 0.
+
+**Recommendation** — Return the resolved block coordinate with the band. Advance the line and float cursors before placement and include the skipped space in measured height. Check text and a second float separately.
+
+<a id="hcsr-152"></a>
+
+### HCSR-152 — Nested floats can multiply layout work exponentially
+
+**High** · SceneLayoutSystem.cs · [1608–1614](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1608)
+
+Each float receives two complete LayoutNode calls under the same size constraints. [LayoutNode](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutReplay.cs#L28) unconditionally enters LayoutNodeCore. For a simple chain of ten nested floats this branch alone can reach the innermost box 1,024 times per outer flow pass.
+
+**Recommendation** — Lay out once and translate the local result where only the origin changes. Keep a second pass for genuinely position-dependent descendants. Compare invocation counts and final fragments on nested floats.
+
+<a id="hcsr-153"></a>
+
+### HCSR-153 — Automatic scrollbars can miss overflow on the second axis
+
+**High** · SceneLayoutSystem.cs · [892–924](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L892) · [936–937](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L936) · [6720–6741](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6720)
+
+In a 100 × 100 px auto scroller with a 110 × 98 px fixed child, only horizontal overflow is detected initially. Reserving its track reduces height below 98. The second layout never revisits the vertical decision. UpdateScrollGeometry updates extents, while [track creation](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollbarSystem.cs#L62) requires a reservation. An auto-height box capped by max-height also tests against infinity before clamping.
+
+**Recommendation** — Resolve both axes against the constrained scrollport and descendant extents until reservations settle within the frame. Test both directions of interaction and max-height alone.
+
+<a id="hcsr-154"></a>
+
+### HCSR-154 — Forced vertical scrolling receives no gutter when content fits
+
+**High** · SceneLayoutSystem.cs · [803–810](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L803) · [892–911](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L892)
+
+With ordinary gutters, overflow-y: scroll and short content, no width is reserved. The forced horizontal case is explicit at 805–806. [SceneScrollbarSystem](thirdparty/hcsr_newest/src/Renderer.Scene/SceneScrollbarSystem.cs#L65) rejects zero-width tracks. The page can shift when content grows.
+
+**Recommendation** — Reserve enabled classic forced tracks on both axes before laying out children. Exercise thin and hidden tracks and stable both-edges.
+
+<a id="hcsr-155"></a>
+
+### HCSR-155 — Relative inline top and bottom percentages use width
+
+**High** · SceneLayoutSystem.cs · [1667–1669](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1667) · [1841](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1841) · [2610–2612](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2610) · [3929–3941](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3929)
+
+A relative span with top: 10% in a definite 400 × 100 px block gets a 40 px offset instead of 10 px. Publication passes contentWidth as both percentage bases despite receiving a height basis during layout.
+
+**Recommendation** — Thread the containing height through fragment publication. Check positive and negative insets and an indefinite height.
+
+<a id="hcsr-156"></a>
+
+### HCSR-156 — Subtree and positioned layouts disagree on query container axes
+
+**High** · SceneLayoutSystem.cs · [255–256](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L255) · [459–477](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L459) · [771–788](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L771) · [1019–1037](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1019)
+
+Full flow preserves the outer block axis under a horizontal inline-size container. ContextAt replaces all axes with the nearest box. RelayoutPositionedObject starts them at viewport dimensions. An element using 10cqh under a 100 px inline-size container within a 500 px size container can receive 10 or 50 px depending on the path. Which path a given edit reaches needs a runtime trace.
+
+**Recommendation** — Use one axis-aware context builder for initial, incremental and positioned layout. Compare identical final DOMs after an edit and a full layout.
+
+<a id="hcsr-157"></a>
+
+### HCSR-157 — Reversed flex direction changes which items share a row
+
+**High** · SceneLayoutSystem.cs · [2862–2878](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2862) · [2902–2917](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2902)
+
+Three 50 px items A, B and C in a 100 px wrapping row-reverse container become C B on the first row and A on the next. Reversing before line collection changes membership. A and B should share the first row. RTL can trigger the same path.
+
+**Recommendation** — Collect lines in order-modified document order. Map each completed line to the physical direction during placement. Cover RTL combined with row-reverse and unequal widths.
+
+<a id="hcsr-158"></a>
+
+### HCSR-158 — Indefinite column flex layout advances by unclamped sizes
+
+**High** · SceneLayoutSystem.cs · [3118–3129](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3118) · [3227–3235](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3227) · [3242–3243](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3242)
+
+An auto-height column with a 20 px basis and 60 px minimum on its first child returns the 20 px base directly. LayoutNodeCore clamps the box to 60 px, but the next sibling starts at 20 px and the returned column height also uses the raw target.
+
+**Recommendation** — Resolve indefinite targets from constrained hypothetical sizes and reconcile advances with used boxes. Test max-height as well as min-height.
+
+<a id="hcsr-159"></a>
+
+### HCSR-159 — Percentage flex bases collapse in auto-height columns
+
+**High** · SceneLayoutSystem.cs · [3172–3198](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3172) · [3242–3243](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3242) · [6934–6948](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6934)
+
+An indefinite vertical main size becomes an available basis of zero. With flex-basis: 50%, min-height: 0 and wrapping text, a numeric zero bypasses the content measurement branch. The item can receive a forced zero height.
+
+**Recommendation** — Preserve indefiniteness for percentage resolution and use content measurement when required. Compare 0%, 0px and 50% in definite and auto-height containers.
+
+<a id="hcsr-160"></a>
+
+### HCSR-160 — Cross-axis auto margins are lost in flex alignment
+
+**High** · SceneLayoutSystem.cs · [2942–2955](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2942) · [3061–3109](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3061) · [3229–3236](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3229)
+
+In a 100 px tall row, a 20 px tall item with margin-top: auto receives zero margin and can remain at the top. Only main-axis auto flags survive measurement. Auto cross sizes can also stretch before margins are distributed.
+
+**Recommendation** — Preserve both cross-axis auto flags, distribute available space before self alignment and suppress stretch when appropriate. Check one and two auto margins.
+
+<a id="hcsr-161"></a>
+
+### HCSR-161 — Flex shrink weights include borders and padding
+
+**Medium** · SceneLayoutSystem.cs · [3170–3176](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3170) · [3280–3294](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3280) · [6948](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6948)
+
+Two equal 100 px content bases with equal shrink factors and 40 px total horizontal padding on only the first item shrink in a 140 to 100 ratio. In 200 px of space they should each surrender 20 px when minima permit.
+
+**Recommendation** — Carry inner flex base sizes for shrink weights separately from outer contributions. Compare content-box and border-box cases.
+
+<a id="hcsr-162"></a>
+
+### HCSR-162 — Wrap-reverse leaves the cross-axis origin unchanged
+
+**Medium** · SceneLayoutSystem.cs · [2874–2875](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2874) · [2917](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2917) · [3012–3025](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3012) · [3105–3109](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3105)
+
+Reversing the list of lines does nothing for a single occupied line. With wrap-reverse, align-content: flex-start and spare vertical space in a horizontal row, that line still starts at the top.
+
+**Recommendation** — Apply wrap reversal to the logical cross axis, including alignment and baseline margins. Check one occupied line and two lines with spare space.
+
+<a id="hcsr-163"></a>
+
+### HCSR-163 — Balanced line trials accumulate ruby offsets
+
+**High** · SceneLayoutSystem.cs · [2192–2207](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2192) · [2325–2334](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2325) · [2561–2566](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2561)
+
+Every greedy trial can add a nonzero delta directly to a ruby box on a later line. Balance runs the original layout and up to 14 candidates. Rejected trials leave their offsets on the scene object even if the chosen break differs.
+
+**Recommendation** — Keep ruby adjustments in candidate data. Commit only the chosen offset once and compare with a single pass using identical breaks.
+
+<a id="hcsr-164"></a>
+
+### HCSR-164 — Multiple ruby annotations share one horizontal origin
+
+**High** · SceneLayoutSystem.cs · [1309–1324](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1309) · [2054–2065](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2054)
+
+In `<ruby>東<rt>とう</rt>京<rt>きょう</rt></ruby>` the bases are collected together. Every annotation starts at originX with at least the whole base width. Later alignment only updates Y. Equal-height readings can overprint each other.
+
+**Recommendation** — Associate each reading with its base range and compute column advances before publishing. Retain support for a single reading spanning several bases.
+
+<a id="hcsr-165"></a>
+
+### HCSR-165 — Empty decorated inline boxes disappear
+
+**High** · SceneLayoutSystem.cs · [2080–2117](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2080) · [2284–2285](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2284)
+
+An empty span with 8 px padding and a border between two words emits no atom. The decoration branch requires an existing descendant atom, so the box contributes neither spacing nor fragments.
+
+**Recommendation** — Create a decoration-bearing atom for empty generated inline boxes. Check the gap, background and hit geometry while preserving collapse for plain whitespace.
+
+<a id="hcsr-166"></a>
+
+### HCSR-166 — Zero advance is treated as collapsible whitespace
+
+**Medium** · SceneLayoutSystem.cs · [2243–2245](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2243) · [2284–2285](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2284) · [2323](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2323) · [2655–2659](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2655)
+
+A zero-width inline-block with a 40 px height at line start can be discarded solely because its advance is zero. The same predicate can drop a non-spacing glyph with visible ink. This is separate from empty inline collection.
+
+**Recommendation** — Record whether an atom is actually collapsible whitespace. Preserve height, ink and positioned descendants even at zero advance.
+
+<a id="hcsr-167"></a>
+
+### HCSR-167 — Fragment membership is quadratic and ambiguous
+
+**Medium** · SceneLayoutSystem.cs · [1819–1820](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1819) · [2624](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2624) · [2634–2639](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2634)
+
+Every line scans every published fragment, then allocates a distinct-ID collection. For 5,000 lines and 5,000 fragments this performs 25 million intersection tests. Tall inline padding can also associate one fragment with adjacent lines. HCSR-147 covers a separate overflow scan.
+
+**Recommendation** — Carry the producing line index into owner pieces and bucket fragment IDs during publication. Record ink overlap separately when needed.
+
+<a id="hcsr-168"></a>
+
+### HCSR-168 — Mixed inline and block runs overwrite previous line data
+
+**Medium** · SceneLayoutSystem.cs · [1569–1575](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1569) · [1624–1627](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1624) · [1843–1849](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1843) · [2634–2639](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2634)
+
+Text followed by a block and more text triggers two inline flushes. The last replaces the container line list and first baseline. Its baseline is measured relative to that flush origin. The first run can disappear from metadata even while child fragments remain.
+
+**Recommendation** — Accumulate all runs using container-relative offsets. Verify first and last baselines for a mixed inline-block next to ordinary text.
+
+<a id="hcsr-169"></a>
+
+### HCSR-169 — RTL whitespace resolution repeatedly scans the same neighbors
+
+**Medium** · SceneLayoutSystem.cs · [1873–1906](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1873)
+
+Each neutral atom searches outward in both directions. The level pass and reversal pass repeat the searches. A long run of separate preserved space atoms between RTL words can cost quadratic work.
+
+**Recommendation** — Resolve contiguous neutral spans once and store levels in reusable scratch space. Preserve the allocation-free all-LTR path.
+
+<a id="hcsr-170"></a>
+
+### HCSR-170 — The direct text path skips visual ordering and disagrees on tabs
+
+**Medium** · SceneLayoutSystem.cs · [1060–1069](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1060) · [1216–1250](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1216) · [1489–1518](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1489) · [1779](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1779)
+
+LayoutText emits segments in increasing logical order even for two RTL words. WrapSegments measures tabs without indent while placement includes indent. A 40 px tab interval and 10 px indent can move the next word by 10 px relative to measurement. This applies only to text routed through LayoutText.
+
+**Recommendation** — Share visual ordering and tab positioning with the inline path. Compare a directly laid out text item with equivalent wrapped inline content.
+
+<a id="hcsr-171"></a>
+
+### HCSR-171 — Nested vertical alignment drops outer shifts
+
+**Medium** · SceneLayoutSystem.cs · [1972](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1972) · [2725–2737](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2725) · [2742–2751](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2742)
+
+Two nested spans with vertical-align: 5px and vertical-align: 3px retain only the nearest non-baseline value. Text in the nested span loses the outer shift relative to an unshifted sibling.
+
+**Recommendation** — Compose parent-relative baseline shifts and resolve top and bottom against the line as groups. Verify both line bounds and glyph positions.
+
+<a id="hcsr-172"></a>
+
+### HCSR-172 — Shape geometry silently discards authored parameters
+
+**Medium** · SceneLayoutSystem.cs · [2485–2506](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2485) · [2507–2530](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2507)
+
+[Shape compilation](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L4491) keeps no circle radius or center, and non-percentage polygon coordinates become zero. The layout path treats non-pixel inset edges as zero. A 10 px circle at 20% 30% in a 200 px square becomes a centered 100 px circle.
+
+**Recommendation** — Keep typed shape coordinates through compilation. Resolve each against its reference box and check the resulting line edges for percentages and mixed units.
+
+<a id="hcsr-173"></a>
+
+### HCSR-173 — Collapsed child margins use the wrong percentage basis
+
+**Medium** · SceneLayoutSystem.cs · [593–615](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L593) · [696](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L696) · [1628–1644](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1628) · [6807–6820](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6807)
+
+A 200 px block in a 600 px parent with a first child margin-top: 10% can propagate 60 px outward. The child later resolves against 200 px and contributes 20 px. Recursive collapse also forwards the same outer width through nested blocks.
+
+**Recommendation** — Resolve each child margin using its actual containing inline size and share the result with placement. Test nested widths and negative margins.
+
+<a id="hcsr-174"></a>
+
+### HCSR-174 — Localized layout repeatedly compares every boundary
+
+**Medium** · SceneLayoutSystem.cs · [230–253](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L230) · [494–502](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L494) · [535–540](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L535)
+
+For many disjoint edited cards, pending.RemoveWhere compares each root with the entire set and walks ancestor chains. Completed roots get another pair of scans. The replay limit bounds individual subtrees, leaving aggregate work unbounded by that threshold.
+
+**Recommendation** — Deduplicate boundaries using parent walks against a hash set or tree intervals. Estimate total replay work before choosing local or full layout.
+
+<a id="hcsr-175"></a>
+
+### HCSR-175 — Scroller sorting walks entire subtrees just to determine order
+
+**Medium** · SceneLayoutSystem.cs · [363–377](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L363)
+
+A leaf edit under nested scrollers counts every descendant of every scroller to sort ancestors. Large overlapping subtrees are traversed repeatedly before extent calculation even begins.
+
+**Recommendation** — Record depth during ancestor collection and order by depth, preserving the existing ancestor-first relationship. Check offsets against a full layout.
+
+<a id="hcsr-176"></a>
+
+### HCSR-176 — Nested inline ownership allocates increasingly long arrays
+
+**Medium** · SceneLayoutSystem.cs · [1937](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1937) · [2084–2088](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2084) · [2130–2135](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2130)
+
+Every nested inline owner copies the entire ancestor array. A chain of 500 wrappers copies about 125,000 references before final text publication. Decoration trimming can additionally walk those same ancestor chains at 1808.
+
+**Recommendation** — Use a stack during collection and snapshot ownership only for emitted atoms. Reuse shared ancestry and avoid scanning parents for each edge.

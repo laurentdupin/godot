@@ -1,12 +1,12 @@
 # HCSR review progress
 
-[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–11 complete · Next ID **HCSR-150**
+[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–12 recorded · Next ID **HCSR-177**
 
-**26,817 of 215,650 lines reviewed (12.44%).** 108 of 1,225 text files complete. 188,833 lines in 1,117 files remain.
+**30,172 of 215,650 lines reviewed (13.99%).** Of 1,225 text files, 108 are complete, one is in progress and 1,116 are untouched by the sequential pass. 185,478 lines remain.
 
 ## Resume here
 
-Continue sequentially with [SceneLayoutSystem.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs), starting at line 1. Trace wrapping, intrinsic sizing, baseline resolution and bidirectional ordering into paint. Earlier spot checks of callers do not count as complete coverage.
+Continue sequentially with [SceneLayoutSystem.cs, line 3,356](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3356) at the grid helpers. Review through line 7,231 in order. Later helper spot checks in Part 12 do not count toward coverage.
 
 Preserve same-frame latency and rendering accuracy. Keep source review read-only. For each installment, append findings with stable IDs, evidence, examples and recommended fixes. Separate measured results from predictions. Record any partial ranges explicitly and count each line once.
 
@@ -18,7 +18,7 @@ Preserve same-frame latency and rendering accuracy. Keep source review read-only
 
 - Tracked text includes tests, examples, tools and documentation. Binary files are outside the line count. The original 474,719 lines included 259,069 vendored lines.
 
-- Reconstructed from the 11 installment ledgers. All 108 paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
+- Parts 1–11 were reconstructed from their installment ledgers. All 108 paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
 
 ## Installments
 
@@ -35,6 +35,13 @@ Preserve same-frame latency and rendering accuracy. Keep source review read-only
 | [9](HCSR_CODE_REVIEW.md#part-9) | 15 | 1,783 | 23,932 | 106–119 |
 | [10](HCSR_CODE_REVIEW.md#part-10) | 9 | 1,410 | 25,342 | 120–134 |
 | [11](HCSR_CODE_REVIEW.md#part-11) | 7 | 1,475 | 26,817 | 135–149 |
+| [12](HCSR_CODE_REVIEW.md#part-12) | 0 complete, 1 partial | 3,355 | 30,172 | 150–176 |
+
+## In progress
+
+| Part | Path | Lines reviewed | Remaining |
+|---:|---|---:|---:|
+| 12 | [thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs) | 1–3,355 | 3,356–7,231 (3,876 lines) |
 
 ## Completed files
 
@@ -1111,7 +1118,6 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneImageSelection.cs` | 59 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneInputSystem.cs` | 953 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutReplay.cs` | 147 |
-| `thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs` | 7,231 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneLengthResolver.cs` | 123 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMemoryCensus.cs` | 160 |
 | `thirdparty/hcsr_newest/src/Renderer.Scene/SceneMemoryDiagnostics.cs` | 20 |
