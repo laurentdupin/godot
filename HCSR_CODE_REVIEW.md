@@ -4,9 +4,18 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 540 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 573 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
+
+## Recommended order
+
+1. **Protect the first visible frame.** Trace one mutation through input, packet, render target and canvas. Exercise [early publication](#hcsr-030), [first backdrop](#hcsr-031), [secondary output failure](#hcsr-032), [resize](#hcsr-033) and [3D scheduling](#hcsr-545). Require coherent pixels and generation on the first eligible draw, including retries. Keep the synchronous path.
+2. **Prevent persistent damage.** Start with [raw frame arithmetic](#hcsr-541), [font table validation](#hcsr-542), [atlas exhaustion](#hcsr-016), [geometry retries](#hcsr-017) and [variation identity](#hcsr-543). Inject one failure at a time and verify the last valid output survives.
+3. **Compare pixels before optimizing.** Cover [odd image dimensions](#hcsr-003), [moving clips](#hcsr-019), [perspective](#hcsr-513) and [font order](#hcsr-547). Use fixed fonts and animation time, translucent backgrounds and more than one device scale.
+4. **Measure costs separately.** Correct [monitor attribution](#hcsr-548) first. Then profile [quadratic compositing](#hcsr-020), [texture uploads](#hcsr-021), [font retention](#hcsr-549) and [Metal group churn](#hcsr-558). Compare cold and warm runs with identical inputs. Report tail frame times, uploaded bytes and peak live resources alongside the first-frame checks.
+
+**Coverage limit** — The [ledger](HCSR_REVIEW_PROGRESS.md) separates full source reads from automated scans and targeted inspection. The latter cannot establish the absence of other defects. The report concerns the two revisions above. Recheck each item against current work before making changes.
 
 | Part | Subject | New IDs |
 |---:|---|---|
@@ -31,6 +40,8 @@ The archive preserves the original assessments, examples, recommendations and te
 | [19](#part-19) | Scene state, native submission, profiling and managed rendering | 444–477 |
 | [20](#part-20) | Native presentation, Windows input, fonts and validation | 478–512 |
 | [21](#part-21) | Native presenters, coverage and shared GPU shaders | 513–540 |
+| [22](#part-22) | Godot surfaces, font lifetime, image codecs and Metal | 541–565 |
+| [23](#part-23) | What the regression and performance tools can miss | 566–573 |
 
 ## Finding index
 
@@ -576,6 +587,39 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-538](#hcsr-538) | Performance, Godot OpenGL | Every coverage level copies the whole group table |
 | [HCSR-539](#hcsr-539) | Performance, shared shaders | Axis-aligned area sampling can fetch zero-weight neighbors |
 | [HCSR-540](#hcsr-540) | Diagnostics, native presenters | Frame upload totals exclude atlas traffic |
+| [HCSR-541](#hcsr-541) | High, CPU frame receiver | Frame byte counts overflow before allocation |
+| [HCSR-542](#hcsr-542) | High, native font codec | Invalid table spans can reach decoration metrics |
+| [HCSR-543](#hcsr-543) | High, font lifetime | Reopening the same font can lose a live variation |
+| [HCSR-544](#hcsr-544) | High, font accuracy | Resetting the last axis can keep the old variation |
+| [HCSR-545](#hcsr-545) | High, Godot 3D | A 3D surface has no driver for follow-up frames |
+| [HCSR-546](#hcsr-546) | High, Godot validation | Ordinary text can suppress the whole document |
+| [HCSR-547](#hcsr-547) | High, Godot text | Authored fonts jump ahead of earlier system families |
+| [HCSR-548](#hcsr-548) | High, diagnostics | Input to visible stops at recording and sums unrelated views |
+| [HCSR-549](#hcsr-549) | Medium-high, Godot text | Document reload retains old font configurations |
+| [HCSR-550](#hcsr-550) | Medium-high, Godot text | Font resolution serializes file access and rebuilds long keys on hits |
+| [HCSR-551](#hcsr-551) | Medium-high, font cost | New metric RIDs repeatedly process the entire font |
+| [HCSR-552](#hcsr-552) | Medium, Godot text | A filename can decide whether a face is italic |
+| [HCSR-553](#hcsr-553) | Medium, native text | Raster failures look like successful blank glyphs |
+| [HCSR-554](#hcsr-554) | Medium, native text | Cold monochrome glyphs pay for color lookup every time |
+| [HCSR-555](#hcsr-555) | Medium, native text | Shaping exceptions leak native resources |
+| [HCSR-556](#hcsr-556) | Medium, SVG | Raster buckets miss both very small and very large assets |
+| [HCSR-557](#hcsr-557) | Medium, SVG | Mask wrapper changes the source selector context |
+| [HCSR-558](#hcsr-558) | Medium, Metal | Changing effect depth repeatedly reallocates full-view storage |
+| [HCSR-559](#hcsr-559) | Medium, Metal | A clear still asks for the previous target contents |
+| [HCSR-560](#hcsr-560) | Medium, Metal | Each presenter compiles the same shader library |
+| [HCSR-561](#hcsr-561) | Medium, CPU | Raw frames copy and allocate even when already tightly packed |
+| [HCSR-562](#hcsr-562) | Medium, Godot properties | A partial background alpha can be lost when properties are replayed |
+| [HCSR-563](#hcsr-563) | Low, Godot properties | Metal is absent from two backend pickers |
+| [HCSR-564](#hcsr-564) | Low, raw fallback | Placeholder color is stored but ignored |
+| [HCSR-565](#hcsr-565) | Low, editor only | Nested-rule lookahead can miscolor CSS and repeatedly scan long lines |
+| [HCSR-566](#hcsr-566) | High, regression coverage | A failed interaction capture can reuse an old trace |
+| [HCSR-567](#hcsr-567) | Medium-high, regression coverage | Hidden elements and case-only text changes can escape enforcement |
+| [HCSR-568](#hcsr-568) | Medium-high, regression coverage | Resize checks miss transient stale frames |
+| [HCSR-569](#hcsr-569) | Medium-high, regression coverage | A frozen transformed blur can satisfy reuse checks |
+| [HCSR-570](#hcsr-570) | Medium, regression coverage | The seam test passes a blank image |
+| [HCSR-571](#hcsr-571) | Medium, benchmarks | The cursor summary accepts malformed click sequences |
+| [HCSR-572](#hcsr-572) | Medium, benchmarks | An interrupted run can compare stale normalized screenshots |
+| [HCSR-573](#hcsr-573) | Medium, diagnostics | Unavailable counters are shown as zero work |
 
 ---
 
@@ -15317,3 +15361,353 @@ For a footprint spanning exactly [0,2] in one direction, floor of the upper edge
 Atlas upload returns copied bytes, but both callers discard them. A full multi-page upload can coincide with a tiny reported upload_bytes value. Validation time is also hardcoded to zero with validation inside preparation.
 
 **Recommendation** — Report atlas bytes separately and include them in total traffic. Split the timing boundaries or explicitly label validation as included.
+
+---
+
+<a id="part-22"></a>
+
+## Part 22 — Godot surfaces, font lifetime, image codecs and Metal
+
+[Finding index](#finding-index) · [Coverage by file](HCSR_REVIEW_PROGRESS.md)
+
+Static inspection at the pinned revisions. The raw CPU receiver, Godot host and standalone Metal presenter have distinct callers. Cost estimates describe work requested by the code. No timing, runtime reproduction or build was performed. The strided BGRA conversion test usefully exercises both vector and scalar tails. Metal explicitly rejects unsupported compositing modes and includes atlas upload bytes in its profile.
+
+<a id="hcsr-541"></a>
+
+### HCSR-541 — Frame byte counts overflow before allocation
+
+**High, CPU frame receiver** · html_frame_types.h · [52–64](modules/html_css/bridge/html_frame_types.h#L52) · html_surface_cpu_backend.cpp · [109–135](modules/html_css/backend/html_surface_cpu_backend.cpp#L109)
+
+The stride check computes width times four in int. The output allocation multiplies row bytes by height in int even though the input length check uses 64 bits. A 32768 square RGBA frame needs 4 GiB. Allocation can wrap or fail and the row loop still writes. This concerns the raw receiver, subject to caller size limits.
+
+**Recommendation** — Use one checked layout calculation for both paths, cap dimensions before narrowing and check resize success before obtaining the pointer. Test boundary arithmetic without allocating the image.
+
+<a id="hcsr-542"></a>
+
+### HCSR-542 — Invalid table spans can reach decoration metrics
+
+**High, native font codec** · hcsr_font_engine.cpp · [176–191](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L176) · [577–584](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L577)
+
+The table finder assigns offset and length before verifying their range. The decoration path ignores its return and trusts length alone. A damaged OS/2 entry in an otherwise accepted font can therefore direct metric reads outside the registered bytes.
+
+**Recommendation** — Read the validated HarfBuzz table blob or require successful lookup and a checked span before constructing any pointer. Exercise truncated assets with a safe fallback.
+
+<a id="hcsr-543"></a>
+
+### HCSR-543 — Reopening the same font can lose a live variation
+
+**High, font lifetime** · hcsr_font_engine.cpp · [329–350](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L329) · [442–448](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L442) · [473–501](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L473) · hcsr_newest_text.cpp · [298–315](modules/html_css/backend/hcsr_newest_text.cpp#L298) · [515–531](modules/html_css/backend/hcsr_newest_text.cpp#L515)
+
+Create a variation, release its base registration and keep the variation for carets. Register identical bytes again and request the same axes. The base ID is reproducible but its new HarfBuzz face has a different address. The live variation lookup rejects that address, so the second metrics or caret request can fail.
+
+**Recommendation** — Keep a canonical root alive and discoverable through its last variation. Compare stable root identity and canonical axes. Test two overlapping views in both release orders.
+
+<a id="hcsr-544"></a>
+
+### HCSR-544 — Resetting the last axis can keep the old variation
+
+**High, font accuracy** · hcsr_font_engine.cpp · [451–490](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L451)
+
+Create a width variation at 80 then derive one at the default 100. Removing the last non-weight override leaves an empty vector. The ID remains the supplied parent ID and comparison is bypassed. The old 80 instance is returned. Identical nonempty settings reached through different parents also fragment the cache.
+
+**Recommendation** — Derive every key from the original base and the final normalized overrides. Check equivalent direct and nested requests, reset to default and explicit weight precedence.
+
+<a id="hcsr-545"></a>
+
+### HCSR-545 — A 3D surface has no driver for follow-up frames
+
+**High, Godot 3D** · html_surface_3d.cpp · [76–95](modules/html_css/html_surface_3d.cpp#L76) · [127–138](modules/html_css/html_surface_3d.cpp#L127) · html_surface_3d.h · [39–72](modules/html_css/html_surface_3d.h#L39) · html_render_target.cpp · [146–175](modules/html_css/html_render_target.cpp#L146) · html_surface_hcsr_newest_backend.cpp · [538–565](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L538) · [938](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L938) · [1131–1140](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1131)
+
+The 3D wrapper forwards setters and a changed signal but has no process callback to poll publication or drive requested steps. A CSS animation, pending glyph upgrade or retry can stall after the initial render even when the underlying backend requests another step.
+
+**Recommendation** — Share the render target scheduler with the 3D wrapper. Wake on pending work, poll on the current frame and sleep once idle. Check animation, first glyph and injected recovery on a mesh.
+
+<a id="hcsr-546"></a>
+
+### HCSR-546 — Ordinary text can suppress the whole document
+
+**High, Godot validation** · html_source_validator.cpp · [37–69](modules/html_css/bridge/html_source_validator.cpp#L37) · [87–127](modules/html_css/bridge/html_source_validator.cpp#L87) · html_document.cpp · [75–81](modules/html_css/html_document.cpp#L75) · html_surface_hcsr_newest_backend.cpp · [574](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L574) · [1113](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1113)
+
+The event check searches all text. The paragraph <p>one=1</p> matches an event name. A CSS comment mentioning .wasm also adds an error. The backend gates rendering on source validity.
+
+**Recommendation** — Validate actual tag attributes and resource tokens with the parser. Keep unsupported script and URL restrictions and test harmless examples beside real disallowed constructs.
+
+<a id="hcsr-547"></a>
+
+### HCSR-547 — Authored fonts jump ahead of earlier system families
+
+**High, Godot text** · hcsr_newest_text.cpp · [128–150](modules/html_css/backend/hcsr_newest_text.cpp#L128) · [169–177](modules/html_css/backend/hcsr_newest_text.cpp#L169) · [226–240](modules/html_css/backend/hcsr_newest_text.cpp#L226)
+
+For Arial, Brand with Arial installed and Brand supplied by the page, the authored list is emitted first and the system stack is appended last. Brand can replace Arial for the entire Latin run. The split also repeats the quoted-comma problem in HCSR-455.
+
+**Recommendation** — Build a single ordered family sequence with matched author and system candidates in place. Test distinctive advances and missing glyphs.
+
+<a id="hcsr-548"></a>
+
+### HCSR-548 — Input to visible stops at recording and sums unrelated views
+
+**High, diagnostics** · hcsr_newest_performance_monitor.cpp · [77–112](modules/html_css/backend/hcsr_newest_performance_monitor.cpp#L77) · html_surface_hcsr_newest_backend.cpp · [529–569](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L529) · [1695](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L1695)
+
+The timestamp is consumed at recording success. There is no display completion in that interval. Monitor reads sum the last values from every surviving view. A dormant view with a previous 6 ms result can add 6 ms to a new 2 ms sample. Scene and recording values can also describe different frames.
+
+**Recommendation** — Label this input to recording. Associate samples with view, input sequence and host frame. Track activation and actual presentation separately where available without inserting a blocking wait.
+
+<a id="hcsr-549"></a>
+
+### HCSR-549 — Document reload retains old font configurations
+
+**Medium-high, Godot text** · hcsr_newest_text.cpp · [60–65](modules/html_css/backend/hcsr_newest_text.cpp#L60) · [111–127](modules/html_css/backend/hcsr_newest_text.cpp#L111) · [171–197](modules/html_css/backend/hcsr_newest_text.cpp#L171) · [254–256](modules/html_css/backend/hcsr_newest_text.cpp#L254) · [459–472](modules/html_css/backend/hcsr_newest_text.cpp#L459) · hcsr_newest_text.h · [18–37](modules/html_css/backend/hcsr_newest_text.h#L18) · html_surface_hcsr_newest_backend.cpp · [590](modules/html_css/backend/html_surface_hcsr_newest_backend.cpp#L590)
+
+Configure increments a generation and clears only authors. Font stacks, optical support and face-file entries keyed by previous generations cannot hit again. Metrics, shared ownership and lazily registered caret faces can stay until destruction. Repeated theme reloads grow a long-lived view.
+
+**Recommendation** — Retire superseded entries when no pending packet or atlas user needs their RIDs. Reuse unchanged stacks by immutable font configuration. Track live bytes after 100 reloads.
+
+<a id="hcsr-550"></a>
+
+### HCSR-550 — Font resolution serializes file access and rebuilds long keys on hits
+
+**Medium-high, Godot text** · hcsr_newest_text.cpp · [20–35](modules/html_css/backend/hcsr_newest_text.cpp#L20) · [101–125](modules/html_css/backend/hcsr_newest_text.cpp#L101) · [156–165](modules/html_css/backend/hcsr_newest_text.cpp#L156) · [180–193](modules/html_css/backend/hcsr_newest_text.cpp#L180) · [475–499](modules/html_css/backend/hcsr_newest_text.cpp#L475)
+
+Every shape request builds axis data and serializes every author face before lookup. A miss runs the factory including asset loading under a process-wide mutex. One large first-use font can delay another view resolving an unrelated face.
+
+**Recommendation** — Compute the configuration identity once per stylesheet change, probe a typed key before creating dictionaries and publish per-key results under a short lock. Preserve immediate resolution.
+
+<a id="hcsr-551"></a>
+
+### HCSR-551 — New metric RIDs repeatedly process the entire font
+
+**Medium-high, font cost** · hcsr_newest_text.cpp · [290–315](modules/html_css/backend/hcsr_newest_text.cpp#L290) · [515–529](modules/html_css/backend/hcsr_newest_text.cpp#L515) · hcsr_font_engine.cpp · [279–296](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L279) · [329–360](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L329) · [495–501](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L495)
+
+A new optical size or variation RID registers all source bytes to obtain metrics, then drops the base. Registration hashes every byte and on a hit compares the bytes under the global mutex. Caret initialization does the work again.
+
+**Recommendation** — Own one base registration per immutable file and face, derive variants from it and release with resource retirement. Measure bytes hashed and copied during a size animation.
+
+<a id="hcsr-552"></a>
+
+### HCSR-552 — A filename can decide whether a face is italic
+
+**Medium, Godot text** · hcsr_newest_text.cpp · [67–94](modules/html_css/backend/hcsr_newest_text.cpp#L67) · [142–148](modules/html_css/backend/hcsr_newest_text.cpp#L142) · [219–225](modules/html_css/backend/hcsr_newest_text.cpp#L219) · [415–419](modules/html_css/backend/hcsr_newest_text.cpp#L415)
+
+The whole declaration body is searched for italic. An upright face in a folder named italic can be marked italic and suppress skew. Only the first URL is captured, repeating the fallback gap in HCSR-493. Equal-ranked Unicode subsets also collapse to one candidate as in HCSR-495.
+
+**Recommendation** — Consume parsed active font descriptors, ordered source candidates and Unicode ranges. Test a misleading filename and an unavailable first URL.
+
+<a id="hcsr-553"></a>
+
+### HCSR-553 — Raster failures look like successful blank glyphs
+
+**Medium, native text** · hcsr_font_engine.cpp · [948–955](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L948) · [1032–1059](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L1032) · [1109–1113](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L1109)
+
+Missing outline support and draw failure both return success with an empty bitmap. The static path tests dimensions but never checks the bitmap pointer before indexing it for positive dimensions. The latter is a conditional allocation-failure risk.
+
+**Recommendation** — Separate intentional empty glyphs from unsupported formats and failed drawing. Check the pointer, try the other outline path where valid and avoid caching failed pixels as blank.
+
+<a id="hcsr-554"></a>
+
+### HCSR-554 — Cold monochrome glyphs pay for color lookup every time
+
+**Medium, native text** · hcsr_font_engine.cpp · [176–199](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L176) · [872–919](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L872) · [1037–1053](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L1037)
+
+Even an ordinary static monochrome font incurs a table-directory search and a temporary HarfBuzz font, variation setup and PNG probe before the ordinary outline raster. Codepoint support also creates a font per query at lines 619–634.
+
+**Recommendation** — Cache immutable color capabilities and table spans at registration. Reuse immutable nominal lookup state and benchmark unique glyphs, retaining color fallback.
+
+<a id="hcsr-555"></a>
+
+### HCSR-555 — Shaping exceptions leak native resources
+
+**Medium, native text** · hcsr_font_engine.cpp · [666–708](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L666) · [715–720](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L715) · [740–744](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L740) · [1168–1172](thirdparty/hcsr_newest/native/codecs/hcsr_font_engine.cpp#L1168)
+
+The feature vector can throw after raw font and buffer handles are acquired. The catch clears the count but releases neither. This matters when transient memory pressure causes repeated retries.
+
+**Recommendation** — Use scoped handles as the caret path does. Validate finite, bounded sizes before conversion in shaping, metrics and raster paths.
+
+<a id="hcsr-556"></a>
+
+### HCSR-556 — Raster buckets miss both very small and very large assets
+
+**Medium, SVG** · hcsr_svg_codec.cpp · [176–197](thirdparty/hcsr_newest/native/codecs/hcsr_svg_codec.cpp#L176) · hcsr_image_codec.h · [78–82](thirdparty/hcsr_newest/native/include/hcsr_image_codec.h#L78)
+
+A 16px icon displayed at 1024px stops at 256px due to the 16× cap. An ordinary 8192px SVG displayed at 32px stays at 8192 because only non-scaling strokes enter the reduction loop. These are selector outputs before downstream limits.
+
+**Recommendation** — Bound both paths using actual demand and storage limits. Retain buckets for reuse with an explicit quality policy for oversized content.
+
+<a id="hcsr-557"></a>
+
+### HCSR-557 — Mask wrapper changes the source selector context
+
+**Medium, SVG** · hcsr_svg_codec.cpp · [88–110](thirdparty/hcsr_newest/native/codecs/hcsr_svg_codec.cpp#L88)
+
+The source is nested in a new root and a synthetic rectangle is added. A source rule such as rect { display:none } can affect the carrier, and :root now addresses a different element. This is a risk dependent on codec selector handling.
+
+**Recommendation** — Isolate the carrier from author rules or evaluate the mask against a separate reference box. Compare a mask made from paths with and without that unrelated rect rule.
+
+<a id="hcsr-558"></a>
+
+### HCSR-558 — Changing effect depth repeatedly reallocates full-view storage
+
+**Medium, Metal** · hcsr_render_metal.mm · [195–212](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L195) · [235–241](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L235) · [274–303](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L274)
+
+Each depth owns a full-size texture and padded pixel buffer per slot. At 3840×2160 that pair takes about 63 MiB before overhead. Shrinking destroys surplus entries and dropping blend frees its buffer, so intermittent effects can recreate them on the next visit to that slot.
+
+**Recommendation** — Use bounded reuse with a byte budget and short retention. Where possible allocate region-sized storage with explicit origin and filter padding. Preserve clears and draw order.
+
+<a id="hcsr-559"></a>
+
+### HCSR-559 — A clear still asks for the previous target contents
+
+**Medium, Metal** · hcsr_render_metal.mm · [235–241](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L235) · [258–267](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L258)
+
+Even with CLEAR_TARGET the owned encoder opens with Load then overwrites the target with a triangle. This requests unnecessary preservation, especially costly on tiled GPUs. An existing host encoder does need the draw.
+
+**Recommendation** — Use a clear load action with the correct color on newly created encoders and retain the draw for borrowed encoders. Compare translucent clears across formats.
+
+<a id="hcsr-560"></a>
+
+### HCSR-560 — Each presenter compiles the same shader library
+
+**Medium, Metal** · hcsr_render_metal.mm · [79–119](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L79) · [351–357](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L351) · [382–385](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L382) · [419–422](thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm#L419)
+
+Creating multiple presenters on one device recompiles the same source and recreates three pipelines synchronously. Driver caching may mitigate the actual delay.
+
+**Recommendation** — Share immutable libraries per device and pipelines per format and sample count. Measure creation separately from steady-state frames.
+
+<a id="hcsr-561"></a>
+
+### HCSR-561 — Raw frames copy and allocate even when already tightly packed
+
+**Medium, CPU** · html_surface_cpu_backend.cpp · [100–150](modules/html_css/backend/html_surface_cpu_backend.cpp#L100) · [170–177](modules/html_css/backend/html_surface_cpu_backend.cpp#L170) · html_frame_types.h · [45–65](modules/html_css/bridge/html_frame_types.h#L45)
+
+The owning vector is reduced to a raw pointer and copied row by row to a fresh vector even for tight RGBA8. A 4K frame copies about 31.6 MiB before upload. Destruction also requests a global rendering sync off the render thread.
+
+**Recommendation** — Pass through an exact-sized copy-on-write vector where ownership permits. Preserve strided and BGRA conversion. Trace outstanding GPU references before narrowing teardown synchronization.
+
+<a id="hcsr-562"></a>
+
+### HCSR-562 — A partial background alpha can be lost when properties are replayed
+
+**Medium, Godot properties** · html_document.cpp · [70–72](modules/html_css/html_document.cpp#L70) · [239–263](modules/html_css/html_document.cpp#L239)
+
+Both background color and the derived transparency toggle are stored properties. Setting alpha to 0.4, reading the toggle and writing that true value back resets alpha to zero. A serializer that emits both in registration order can reproduce it.
+
+**Recommendation** — Serialize one canonical color. Make the convenience toggle non-stored and idempotent for a matching state. Test an actual resource round trip.
+
+<a id="hcsr-563"></a>
+
+### HCSR-563 — Metal is absent from two backend pickers
+
+**Low, Godot properties** · html_render_target.cpp · [37–52](modules/html_css/html_render_target.cpp#L37) · [109](modules/html_css/html_render_target.cpp#L109) · [200–205](modules/html_css/html_render_target.cpp#L200) · html_surface_3d.cpp · [36–51](modules/html_css/html_surface_3d.cpp#L36) · [71](modules/html_css/html_surface_3d.cpp#L71) · [117–121](modules/html_css/html_surface_3d.cpp#L117)
+
+The conversion and range checks accept six choices while both property hints list only five. A user configuring a target or 3D surface cannot select Metal through those pickers.
+
+**Recommendation** — Use one shared enum hint and verify all six entries in the Inspector.
+
+<a id="hcsr-564"></a>
+
+### HCSR-564 — Placeholder color is stored but ignored
+
+**Low, raw fallback** · html_surface_cpu_backend.cpp · [40–44](modules/html_css/backend/html_surface_cpu_backend.cpp#L40) · [61–68](modules/html_css/backend/html_surface_cpu_backend.cpp#L61) · html_surface_unsupported_backend.cpp · [33–40](modules/html_css/backend/html_surface_unsupported_backend.cpp#L33) · html_surface_3d.cpp · [131–137](modules/html_css/html_surface_3d.cpp#L131)
+
+Changing placeholder_background on the raw or unsupported backend still fills with background_color. The explicit 3D placeholder color has no effect on that path.
+
+**Recommendation** — Define separate placeholder and document clear behavior and test with visibly distinct colors.
+
+<a id="hcsr-565"></a>
+
+### HCSR-565 — Nested-rule lookahead can miscolor CSS and repeatedly scan long lines
+
+**Low, editor only** · html_css_syntax_highlighters.cpp · [117–130](modules/html_css/editor/html_css_syntax_highlighters.cpp#L117) · [222–239](modules/html_css/editor/html_css_syntax_highlighters.cpp#L222) · [556–584](modules/html_css/editor/html_css_syntax_highlighters.cpp#L556) · [600–625](modules/html_css/editor/html_css_syntax_highlighters.cpp#L600)
+
+A brace inside a quoted content value can make the property look like a nested selector. A long incomplete line of separate identifiers rescans the suffix for every token. Jumping ahead also builds discarded color maps for intervening lines.
+
+**Recommendation** — Use lexical lookahead that skips strings and comments, cache the next delimiter and support state-only traversal for skipped lines.
+
+---
+
+<a id="part-23"></a>
+
+## Part 23 — What the regression and performance tools can miss
+
+[Finding index](#finding-index) · [Coverage by file](HCSR_REVIEW_PROGRESS.md)
+
+Keep the steady-state tests and benchmark summaries. They answer different questions from first-draw correctness. Run pixel checks separately from timing and correlate both by input sequence, host frame and generation.
+
+<a id="hcsr-566"></a>
+
+### HCSR-566 — A failed interaction capture can reuse an old trace
+
+**High, regression coverage** · compare-chromium-scene.ps1 · [38–51](thirdparty/hcsr_newest/tools/compare-chromium-scene.ps1#L38) · [102–113](thirdparty/hcsr_newest/tools/compare-chromium-scene.ps1#L102)
+
+The PowerShell driver checks the geometry commands but launches Node immediately after the HCSR interaction command. A failed HCSR run followed by successful Node execution replaces the exit code. An earlier hcsr-interaction.json in the output directory can still match.
+
+**Recommendation** — Check each exit code immediately. Require a fresh run identifier and both new trace files before comparison.
+
+<a id="hcsr-567"></a>
+
+### HCSR-567 — Hidden elements and case-only text changes can escape enforcement
+
+**Medium-high, regression coverage** · compare-chromium-scene.ps1 · [19–36](thirdparty/hcsr_newest/tools/compare-chromium-scene.ps1#L19) · [59–79](thirdparty/hcsr_newest/tools/compare-chromium-scene.ps1#L59) · [105–118](thirdparty/hcsr_newest/tools/compare-chromium-scene.ps1#L105)
+
+Reference comparison excludes display:none but the extra-element test uses all reference paths. If a hidden element exists there and acquires a visible actual box, neither test rejects it. PowerShell -eq also considers Foo and foo equal for edited text and selected values.
+
+**Recommendation** — Check rendered state in both directions separately from semantic presence. Use case-sensitive value comparisons. Include a hidden-to-visible mutation and a case-only text edit.
+
+<a id="hcsr-568"></a>
+
+### HCSR-568 — Resize checks miss transient stale frames
+
+**Medium-high, regression coverage** · verify-godot-region-resize.gd · [10–18](thirdparty/hcsr_newest/tools/verify-godot-region-resize.gd#L10) · [36–52](thirdparty/hcsr_newest/tools/verify-godot-region-resize.gd#L36) · hcsr_static_idle_smoke.gd · [33–52](modules/html_css/tests/hcsr_static_idle_smoke.gd#L33)
+
+The region test waits eight frames after each change. Correct pixels on frame eight would pass even with seven stale frames. The idle test correctly checks 180 idle frames but deliberately starts after settling.
+
+**Recommendation** — Keep steady-state assertions. Add a first eligible draw check of old and new regions and generation on both outputs, with a frame-indexed capture that does not change scheduling.
+
+<a id="hcsr-569"></a>
+
+### HCSR-569 — A frozen transformed blur can satisfy reuse checks
+
+**Medium-high, regression coverage** · verify-godot-transformed-blur.gd · [39–61](thirdparty/hcsr_newest/tools/verify-godot-transformed-blur.gd#L39)
+
+The test alternates rotations and demands unchanged geometry, instance and atlas upload counters. A renderer that ignores rotation can satisfy all three. It saves endpoint images but never checks a changed pixel or an expected transform on each frame.
+
+**Recommendation** — Assert a changed transform and a discriminating sample for each angle in a correctness run, then measure reuse separately without readback.
+
+<a id="hcsr-570"></a>
+
+### HCSR-570 — The seam test passes a blank image
+
+**Medium, regression coverage** · verify-godot-surface-seams.gd · [25–45](thirdparty/hcsr_newest/tools/verify-godot-surface-seams.gd#L25)
+
+The expected interior color is the image’s own center pixel. Uniform background everywhere yields zero broken boxes at both output sizes.
+
+**Recommendation** — Assert publication and a known foreground/background contrast before comparing the full interior. Include a vertical scan.
+
+<a id="hcsr-571"></a>
+
+### HCSR-571 — The cursor summary accepts malformed click sequences
+
+**Medium, benchmarks** · cursor-benchmark-pass.gd · [55–82](thirdparty/hcsr_newest/tools/cursor-benchmark-pass.gd#L55) · summarize-cursor-benchmarks.py · [20–45](thirdparty/hcsr_newest/tools/summarize-cursor-benchmarks.py#L20) · [69–73](thirdparty/hcsr_newest/tools/summarize-cursor-benchmarks.py#L69)
+
+Twelve frames containing ten hover and two press frames pass the count check. Repeated indices also pass. The reported update metric takes a maximum with combined press and release dispatch time, so it cannot locate the frame when a click was displayed.
+
+**Recommendation** — Require the exact phase sequence, unique ordered indices and expected coordinates. Keep the documented cost proxy and separately pair each input with its first affected output.
+
+<a id="hcsr-572"></a>
+
+### HCSR-572 — An interrupted run can compare stale normalized screenshots
+
+**Medium, benchmarks** · compare-paint-catalog.py · [6–25](thirdparty/hcsr_newest/tools/compare-paint-catalog.py#L6) · [37–38](thirdparty/hcsr_newest/tools/compare-paint-catalog.py#L37)
+
+The Godot index is checked, then only existing PNGs are normalized into a reusable directory. If one indexed raw PNG is missing, an old normalized image can still satisfy the later file check. Array arithmetic can also broadcast a one-pixel dimension.
+
+**Recommendation** — Validate both raw captures, exact image sizes and run identity for every entry. Composite in memory or use a clean per-run destination.
+
+<a id="hcsr-573"></a>
+
+### HCSR-573 — Unavailable counters are shown as zero work
+
+**Medium, diagnostics** · hcsr_newest_performance_monitor.cpp · [22–50](modules/html_css/backend/hcsr_newest_performance_monitor.cpp#L22) · [95–116](modules/html_css/backend/hcsr_newest_performance_monitor.cpp#L95) · register_types.cpp · [101–103](modules/html_css/register_types.cpp#L101) · cursor-benchmark-pass.gd · [21–27](thirdparty/hcsr_newest/tools/cursor-benchmark-pass.gd#L21)
+
+GPU submit, hit test and several stage-allocation counters are registered without switch cases. Their zeros are indistinguishable from measured idle values. Registration itself is conditional on a debug-enabled build.
+
+**Recommendation** — Expose support metadata or omit unavailable counters. Have the capture harness verify monitor availability and store missing measurements explicitly.
