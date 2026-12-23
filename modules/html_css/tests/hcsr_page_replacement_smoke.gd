@@ -24,8 +24,16 @@ func _run() -> void:
 		return _fail("The body could not be replaced before the first frame.")
 	if not await _color_becomes(Color.RED):
 		return _fail("A page without closing tags was not drawn.")
-	if view.set_body_inner_html("<div>") == OK:
-		return _fail("An incomplete fragment was accepted.")
+	# Like in a browser, elements left open are closed at the end of the fragment.
+	if view.set_body_inner_html("<div id='a' style='background:#00f'><p>open") != OK:
+		return _fail("A fragment with open elements was refused.")
+	if not await _color_becomes(Color.BLUE):
+		return _fail("A fragment with open elements was not drawn.")
+	if view.set_body_inner_html("<div id='a'></div><input type='radio' name='g' id='r1' checked><input type='radio' name='g' id='r2'>") != OK:
+		return _fail("The body could not be put back.")
+	# Targets are looked up at once only when no replacement is waiting for its frame.
+	await process_frame
+	await RenderingServer.frame_post_draw
 	if view.set_element_text("missing", "x") != ERR_DOES_NOT_EXIST:
 		return _fail("A missing element was not reported.")
 	if view.apply_element_mutations([{"operation": "set_checked", "id": "r2", "value": true}]) != OK:

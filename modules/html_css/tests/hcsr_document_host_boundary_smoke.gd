@@ -37,6 +37,7 @@ func run():
     view.fixed_viewport_size = SIZE
     view.logical_size = SIZE
     view.backend_preference = HTMLView.BACKEND_GPU_AUTO
+    view.backdrop_filter_enabled = true
     var document := HTMLDocument.new()
     document.background_color = Color.TRANSPARENT
     document.html = "<style>html,body{margin:0;background:transparent}#a{width:80px;height:50px;background:red}#f{position:absolute;left:0;top:60px;width:60px;height:20px;border:0;background:rgb(0,0,255)}#f:focus{background:rgb(255,255,0);outline:0}</style><div id='a'></div><input id='f'><p id='plain'>x</p>"
