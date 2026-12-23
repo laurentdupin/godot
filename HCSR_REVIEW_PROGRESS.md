@@ -1,12 +1,12 @@
 # HCSR review progress
 
-[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–20 recorded · Next ID **HCSR-513**
+[Review and finding index](HCSR_CODE_REVIEW.md) · Parts 1–21 recorded · Next ID **HCSR-541**
 
-**65,415 of 215,650 lines reviewed (30.33%).** 266 of 1,225 text files complete. 150,235 lines in 959 files remain.
+**70,221 of 215,650 lines reviewed (32.56%).** 307 of 1,225 text files complete. 145,429 lines in 918 files remain.
 
 ## Resume here
 
-Continue sequentially with [hcsr_render_d3d12.cpp](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp) at line 1, then hcsr_render_vulkan.cpp and the remaining native renderer shaders. Check slot lifetime, upload and resize behavior, group targets and sampling.
+Continue sequentially with remaining integration code, codecs and Metal.
 
 Preserve same-frame latency and rendering accuracy. Keep source review read-only. For each installment, append findings with stable IDs, evidence, examples and recommended fixes. Separate measured results from predictions. Record any partial ranges explicitly and count each line once.
 
@@ -18,7 +18,7 @@ Preserve same-frame latency and rendering accuracy. Keep source review read-only
 
 - Tracked text includes tests, examples, tools and documentation. Binary files are outside the line count. The original 474,719 lines included 259,069 vendored lines.
 
-- Parts 1–11 were reconstructed from their installment ledgers. All 266 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
+- Parts 1–11 were reconstructed from their installment ledgers. All 307 completed paths and line counts match the pinned Git blobs. Counts include blank lines and any final unterminated line. A complete entry records the earlier review, not a second review or a fix.
 
 ## Installments
 
@@ -44,6 +44,7 @@ Preserve same-frame latency and rendering accuracy. Keep source review read-only
 | [18](HCSR_CODE_REVIEW.md#part-18) | 21 completed | 4,267 | 55,967 | 395–443 |
 | [19](HCSR_CODE_REVIEW.md#part-19) | 33 completed | 4,952 | 60,919 | 444–477 |
 | [20](HCSR_CODE_REVIEW.md#part-20) | 30 completed | 4,496 | 65,415 | 478–512 |
+| [21](HCSR_CODE_REVIEW.md#part-21) | 41 completed | 4,806 | 70,221 | 513–540 |
 
 Part 12 covered SceneLayoutSystem.cs lines 1–3,355. Part 13 covered lines 3,356–7,231 and six complete helpers. The completed-file ledger counts the layout file once.
 
@@ -319,6 +320,47 @@ Parts 15 and 16 covered SceneDocumentCompiler.cs lines 1–3,700 and 3,701–5,8
 | 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/ShadowAtlasParityTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/ShadowAtlasParityTests.cs) | 1–29 |
 | 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/SharedAtlasPackingTests.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/SharedAtlasPackingTests.cs) | 1–25 |
 | 20 | [thirdparty/hcsr_newest/src/Renderer.Interactive/WindowsFontFallback.cs](thirdparty/hcsr_newest/src/Renderer.Interactive/WindowsFontFallback.cs) | 1–116 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr.h](thirdparty/hcsr_newest/native/include/hcsr.h) | 1–5 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_document_input_shader.h](thirdparty/hcsr_newest/native/include/hcsr_document_input_shader.h) | 1–45 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_gpu_coverage.h](thirdparty/hcsr_newest/native/include/hcsr_gpu_coverage.h) | 1–111 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_group_effects_shader.inc](thirdparty/hcsr_newest/native/include/hcsr_group_effects_shader.inc) | 1–70 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_prepared_drawing.h](thirdparty/hcsr_newest/native/include/hcsr_prepared_drawing.h) | 1–39 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_render.h](thirdparty/hcsr_newest/native/include/hcsr_render.h) | 1–156 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_render_d3d12.h](thirdparty/hcsr_newest/native/include/hcsr_render_d3d12.h) | 1–92 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_render_vulkan.h](thirdparty/hcsr_newest/native/include/hcsr_render_vulkan.h) | 1–115 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_scene_coverage.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_coverage.inc) | 1–63 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_scene_region.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_region.inc) | 1–12 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_scene_region_pixels.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_region_pixels.inc) | 1–8 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_scene_region_vertex.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_region_vertex.inc) | 1–6 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_scene_snapshot.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_snapshot.inc) | 1–6 |
+| 21 | [thirdparty/hcsr_newest/native/include/hcsr_scene_vertex.inc](thirdparty/hcsr_newest/native/include/hcsr_scene_vertex.inc) | 1–51 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/backdrop_region.glsl](thirdparty/hcsr_newest/native/renderers/common/shaders/backdrop_region.glsl) | 1–36 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/d3d12.prefix](thirdparty/hcsr_newest/native/renderers/common/shaders/d3d12.prefix) | 1–58 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/document_region.comp](thirdparty/hcsr_newest/native/renderers/common/shaders/document_region.comp) | 1–52 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/metal.prefix](thirdparty/hcsr_newest/native/renderers/common/shaders/metal.prefix) | 1–32 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/metal.suffix](thirdparty/hcsr_newest/native/renderers/common/shaders/metal.suffix) | 1–9 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/native_scene.glsl](thirdparty/hcsr_newest/native/renderers/common/shaders/native_scene.glsl) | 1–17 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_clear.frag](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_clear.frag) | 1–2 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_coverage.frag](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_coverage.frag) | 1–42 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_data.glsl](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_data.glsl) | 1–8 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_document.frag](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_document.frag) | 1–22 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_hierarchy.frag](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_hierarchy.frag) | 1–27 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_region.glsl](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_region.glsl) | 1–15 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp) | 1–961 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp) | 1–1,494 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/coverage.comp](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/coverage.comp) | 1–98 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag) | 1–426 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.vert](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.vert) | 1–123 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_texture.frag](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_texture.frag) | 1–427 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/hierarchy.comp](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/hierarchy.comp) | 1–53 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region.comp](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region.comp) | 1–31 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_clear.comp](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_clear.comp) | 1–20 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_copy.comp](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_copy.comp) | 1–21 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad.frag](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad.frag) | 1–3 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad.vert](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad.vert) | 1–13 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve.frag](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve.frag) | 1–4 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve.vert](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve.vert) | 1–2 |
+| 21 | [thirdparty/hcsr_newest/native/renderers/vulkan/shaders/snapshot.comp](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/snapshot.comp) | 1–31 |
 
 ## Pending files
 
@@ -1022,39 +1064,12 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/native/codecs/tests/font_engine_tests.c` | 442 |
 | `thirdparty/hcsr_newest/native/codecs/tests/image_codec_tests.c` | 272 |
 | `thirdparty/hcsr_newest/native/hcsr_linux_exports.map` | 5 |
-| `thirdparty/hcsr_newest/native/include/hcsr.h` | 5 |
-| `thirdparty/hcsr_newest/native/include/hcsr_document_input_shader.h` | 45 |
 | `thirdparty/hcsr_newest/native/include/hcsr_font_engine.h` | 207 |
-| `thirdparty/hcsr_newest/native/include/hcsr_gpu_coverage.h` | 111 |
-| `thirdparty/hcsr_newest/native/include/hcsr_group_effects_shader.inc` | 70 |
 | `thirdparty/hcsr_newest/native/include/hcsr_image_codec.h` | 116 |
-| `thirdparty/hcsr_newest/native/include/hcsr_prepared_drawing.h` | 39 |
-| `thirdparty/hcsr_newest/native/include/hcsr_render.h` | 156 |
-| `thirdparty/hcsr_newest/native/include/hcsr_render_d3d12.h` | 92 |
 | `thirdparty/hcsr_newest/native/include/hcsr_render_metal.h` | 125 |
-| `thirdparty/hcsr_newest/native/include/hcsr_render_vulkan.h` | 115 |
 | `thirdparty/hcsr_newest/native/include/hcsr_scene.h` | 1,021 |
-| `thirdparty/hcsr_newest/native/include/hcsr_scene_coverage.inc` | 63 |
-| `thirdparty/hcsr_newest/native/include/hcsr_scene_region.inc` | 12 |
-| `thirdparty/hcsr_newest/native/include/hcsr_scene_region_pixels.inc` | 8 |
-| `thirdparty/hcsr_newest/native/include/hcsr_scene_region_vertex.inc` | 6 |
-| `thirdparty/hcsr_newest/native/include/hcsr_scene_snapshot.inc` | 6 |
-| `thirdparty/hcsr_newest/native/include/hcsr_scene_vertex.inc` | 51 |
 | `thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h` | 3,863 |
 | `thirdparty/hcsr_newest/native/renderers/CMakeLists.txt` | 242 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/backdrop_region.glsl` | 36 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/d3d12.prefix` | 58 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/document_region.comp` | 52 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/metal.prefix` | 32 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/metal.suffix` | 9 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/native_scene.glsl` | 17 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_clear.frag` | 2 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_coverage.frag` | 42 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_data.glsl` | 8 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_document.frag` | 22 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_hierarchy.frag` | 27 |
-| `thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_region.glsl` | 15 |
-| `thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp` | 961 |
 | `thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal.mm` | 549 |
 | `thirdparty/hcsr_newest/native/renderers/metal/hcsr_render_metal_stub.cpp` | 47 |
 | `thirdparty/hcsr_newest/native/renderers/tests/atlas_updates_test.cpp` | 49 |
@@ -1070,33 +1085,19 @@ Paths are relative to the Godot root. This inventory is sorted by path, independ
 | `thirdparty/hcsr_newest/native/renderers/tests/submission_headers_test.cpp` | 64 |
 | `thirdparty/hcsr_newest/native/renderers/tests/vulkan_engine_smoke.cpp` | 416 |
 | `thirdparty/hcsr_newest/native/renderers/tests/vulkan_failure_test.cpp` | 78 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp` | 1,494 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/artifacts.sha256` | 26 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/coverage.comp` | 98 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/coverage_comp.inc` | 391 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag` | 426 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.vert` | 123 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_frag.inc` | 2,526 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_texture.frag` | 427 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_texture_frag.inc` | 2,515 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_vert.inc` | 527 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/hierarchy.comp` | 53 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/hierarchy_comp.inc` | 341 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region.comp` | 31 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_clear.comp` | 20 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_clear_comp.inc` | 70 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_comp.inc` | 172 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_copy.comp` | 21 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_copy_comp.inc` | 76 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad.frag` | 3 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad.vert` | 13 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad_frag.inc` | 13 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/region_quad_vert.inc` | 96 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve.frag` | 4 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve.vert` | 2 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve_frag.inc` | 24 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/resolve_vert.inc` | 38 |
-| `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/snapshot.comp` | 31 |
 | `thirdparty/hcsr_newest/native/renderers/vulkan/shaders/snapshot_comp.inc` | 109 |
 | `thirdparty/hcsr_newest/native/scene/CMakeLists.txt` | 37 |
 | `thirdparty/hcsr_newest/native/scene/PRELOADING.md` | 75 |

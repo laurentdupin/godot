@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 512 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 540 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -30,6 +30,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [18](#part-18) | HTML, controls, scene state, transforms and counters | 395–443 |
 | [19](#part-19) | Scene state, native submission, profiling and managed rendering | 444–477 |
 | [20](#part-20) | Native presentation, Windows input, fonts and validation | 478–512 |
+| [21](#part-21) | Native presenters, coverage and shared GPU shaders | 513–540 |
 
 ## Finding index
 
@@ -547,6 +548,34 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-510](#hcsr-510) | Diagnostics | The compositing probe misses secondary mask images |
 | [HCSR-511](#hcsr-511) | Validation | GPU text recovery checks draw counts without checking displayed pixels |
 | [HCSR-512](#hcsr-512) | Validation | Scale tests can pass when raster demand remains too low |
+| [HCSR-513](#hcsr-513) | High, shared GPU shaders | Perspective projection flattens texture interpolation |
+| [HCSR-514](#hcsr-514) | High, shared GPU shaders | Geometry crossing the eye plane can flip into view |
+| [HCSR-515](#hcsr-515) | High, native presenters | Failed recording can make an unsubmitted hierarchy look current |
+| [HCSR-516](#hcsr-516) | High, D3D12 | Present failure bypasses the fence protecting submitted work |
+| [HCSR-517](#hcsr-517) | High, Vulkan | Resuming an attachment can miss its previous color writes |
+| [HCSR-518](#hcsr-518) | High, Vulkan | Presentation semaphore reuse follows the frame slot instead of the acquired image |
+| [HCSR-519](#hcsr-519) | High, both swapchain paths | Concurrent resize can invalidate an acquired target before recording |
+| [HCSR-520](#hcsr-520) | High, Vulkan | First use of an attached swapchain assumes every image was presented |
+| [HCSR-521](#hcsr-521) | High, Vulkan | Swapchain recreation can retain pipelines for the old format |
+| [HCSR-522](#hcsr-522) | High, Vulkan | Failed blend allocation can be reused as a valid target |
+| [HCSR-523](#hcsr-523) | Medium, native presenters | Resize failure can leave presentation unusable |
+| [HCSR-524](#hcsr-524) | Medium, Vulkan viewer | A normal out-of-date result can terminate painting |
+| [HCSR-525](#hcsr-525) | Medium, shared shaders | Fractional shadow offsets and angled blur taps snap to whole pixels |
+| [HCSR-526](#hcsr-526) | Medium, shared shaders | Clipping uses an absolute determinant threshold across scales |
+| [HCSR-527](#hcsr-527) | Medium, Vulkan | Large atlases can exceed the storage buffer descriptor range |
+| [HCSR-528](#hcsr-528) | Medium, native presenters | Coverage dispatch width can exceed device limits |
+| [HCSR-529](#hcsr-529) | Medium, Vulkan engine adapter | Preserving the current frame can require undeclared transfer-source usage |
+| [HCSR-530](#hcsr-530) | Medium, native presenters | Allocation exceptions can escape the renderer result API |
+| [HCSR-531](#hcsr-531) | Performance, native presenters | Group memory follows peak depth across all frame slots |
+| [HCSR-532](#hcsr-532) | Performance, Vulkan | GPU-only intermediate buffers use mapped host memory |
+| [HCSR-533](#hcsr-533) | Performance, Vulkan | Unchanged frame slots rewrite scene descriptors |
+| [HCSR-534](#hcsr-534) | Performance, native presenters | First use of group effects creates pipelines during recording |
+| [HCSR-535](#hcsr-535) | Performance, shared shaders | Blur recalculates the entire Gaussian kernel for every pixel |
+| [HCSR-536](#hcsr-536) | Performance, coverage | Appending derived regions repeatedly shifts the coverage order |
+| [HCSR-537](#hcsr-537) | Performance, Godot | Every snapshot candidate repeats the same overlap proof |
+| [HCSR-538](#hcsr-538) | Performance, Godot OpenGL | Every coverage level copies the whole group table |
+| [HCSR-539](#hcsr-539) | Performance, shared shaders | Axis-aligned area sampling can fetch zero-weight neighbors |
+| [HCSR-540](#hcsr-540) | Diagnostics, native presenters | Frame upload totals exclude atlas traffic |
 
 ---
 
@@ -14996,3 +15025,295 @@ The GPU loop verifies a minimum managed draw count after document replacement an
 The shear case correctly forces a geometry change, but checks only the generation. For the supplied symmetric matrix the largest stretch is 1.3 while both axis lengths are about 0.943. A rebuild alone does not establish that the chosen glyph or image level accounts for that stretch.
 
 **Recommendation** — Assert the resulting raster demand and representative first-frame samples against a suitably oversampled reference. Keep the existing reuse assertions for contractions.
+
+---
+
+<a id="part-21"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 21 — Native presenters, coverage and shared GPU shaders
+
+**First checks** — Compare a perspective-transformed checkerboard across Godot and native paths. Test nested groups, resize and allocation failure. Static review only.
+
+**Coverage** — Completed 41 files including grayscale_texture.frag by exact diff against grayscale.frag. Confirms HCSR-478 in both standalone paths and HCSR-041 hierarchy cost.
+
+<a id="hcsr-513"></a>
+
+### HCSR-513 — Perspective projection flattens texture interpolation
+
+**High, shared GPU shaders** · hcsr_scene_vertex.inc · [26–37](thirdparty/hcsr_newest/native/include/hcsr_scene_vertex.inc#L26) · hcsr_shader_sources.h · [1814](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L1814) · [1879](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L1879) · [2958](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L2958) · [3007](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L3007) · grayscale.vert · [71–81](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.vert#L71) · [109–111](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.vert#L109)
+
+The vertex shader divides position by w and exports clip w equal to one. For a tilted checkerboard the projected corners can be correct while the UVs between them interpolate affinely across each triangle. A diagonal distortion can appear. Both Godot shader strings contain the same division.
+
+**Recommendation** — Emit homogeneous clip coordinates with xy equal to twice projected xy divided by viewport minus w, and preserve w. Verify grid intersections, glyphs and gradients through a tilt. Keep compositor quads in screen space.
+
+<a id="hcsr-514"></a>
+
+### HCSR-514 — Geometry crossing the eye plane can flip into view
+
+**High, shared GPU shaders** · hcsr_scene_vertex.inc · [31–35](thirdparty/hcsr_newest/native/include/hcsr_scene_vertex.inc#L31) · hcsr_scene_coverage.inc · [37–44](thirdparty/hcsr_newest/native/include/hcsr_scene_coverage.inc#L37) · backdrop_region.glsl · [19–27](thirdparty/hcsr_newest/native/renderers/common/shaders/backdrop_region.glsl#L19)
+
+A negative w still gets divided and exported with positive clip w. Near zero, the code substitutes one. The coverage reduction uses the same shortcut. A rotating panel that crosses the eye plane can mirror into the viewport or have visible portions excluded by corner-only bounds.
+
+**Recommendation** — Clip in homogeneous space and conservatively cover mixed-sign groups until their clipped extent is known. Compare frames immediately before and after the crossing.
+
+<a id="hcsr-515"></a>
+
+### HCSR-515 — Failed recording can make an unsubmitted hierarchy look current
+
+**High, native presenters** · hcsr_render_d3d12.cpp · [640–674](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L640) · [710–720](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L710) · hcsr_render_vulkan.cpp · [1138–1160](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1138) · [1198–1218](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1198) · [1264–1268](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1264)
+
+Both recorders commit placement and coverage revisions when recording GPU commands. Later pipeline, buffer or framebuffer creation can fail. If the owner discards that command list, a retry of the same slot and revision can skip work the GPU never executed. D3D12 also advances its tracked resource states.
+
+**Recommendation** — Allocate fallible resources before issuing commands. Stage revision and layout changes until success, restore or invalidate them on abort and test a failed first submission followed by a same-slot retry.
+
+<a id="hcsr-516"></a>
+
+### HCSR-516 — Present failure bypasses the fence protecting submitted work
+
+**High, D3D12** · hcsr_render_d3d12.cpp · [568–572](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L568) · [590–596](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L590) · hcsr_render.h · [121–126](thirdparty/hcsr_newest/native/include/hcsr_render.h#L121)
+
+ExecuteCommandLists precedes Present. A failed Present returns before signaling and storing the new fence. A caller retrying the slot can reset its allocator while the submitted list is still using it.
+
+**Recommendation** — Fence submitted commands on every exit after execution. Mark the slot unusable if signaling fails. Test a recoverable present failure with outstanding work.
+
+<a id="hcsr-517"></a>
+
+### HCSR-517 — Resuming an attachment can miss its previous color writes
+
+**High, Vulkan** · hcsr_render_vulkan.cpp · [575–586](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L575) · [865–872](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L865) · [1315–1327](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1315) · [1378–1395](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1378)
+
+The texture path ends a pass, renders a child and resumes the parent with LOAD. There is no explicit render-pass dependency and same-layout barriers return immediately. Transitioning the sampled child does not establish visibility for the parent attachment. This can affect nested opacity groups or repeated writes to one snapshot.
+
+**Recommendation** — Order attachment stores before the next load and write of that attachment, including same-layout reuse. Run synchronization validation on overlapping siblings and compare pixels on tile-based hardware.
+
+<a id="hcsr-518"></a>
+
+### HCSR-518 — Presentation semaphore reuse follows the frame slot instead of the acquired image
+
+**High, Vulkan** · hcsr_render_vulkan.cpp · [473–485](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L473) · [1058–1064](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1058) · [1078–1090](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1078)
+
+The slot fence covers graphics submission. It does not by itself prove the presentation engine has consumed the render-finished semaphore. Reusing the slot while acquiring a different image can signal a semaphore still associated with a previous present.
+
+**Recommendation** — Use a render-finished semaphore per swapchain image and select it by acquired index, or track presentation completion explicitly. Keep acquire semaphores tied to fenced slots.
+
+<a id="hcsr-519"></a>
+
+### HCSR-519 — Concurrent resize can invalidate an acquired target before recording
+
+**High, both swapchain paths** · hcsr_render_d3d12.cpp · [535–549](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L535) · [566–588](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L566) · hcsr_render_vulkan.cpp · [1042–1046](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1042) · [1055–1076](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1055)
+
+Each presenter drops its lock between acquisition and recording. Resize can then release D3D12 back buffers while a raw pointer is in use, or replace Vulkan views and the swapchain before the acquired index is consumed. This requires concurrent entry, which the single-thread viewer normally avoids.
+
+**Recommendation** — Serialize acquisition through submission and resize per presenter with a private recording helper. Document any host serialization requirement.
+
+<a id="hcsr-520"></a>
+
+### HCSR-520 — First use of an attached swapchain assumes every image was presented
+
+**High, Vulkan** · hcsr_render_vulkan.cpp · [1004–1016](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1004) · [1070–1074](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1070) · hcsr_render_vulkan.h · [36–51](thirdparty/hcsr_newest/native/include/hcsr_render_vulkan.h#L36)
+
+The attached path initializes every image as PRESENT_SRC. An application can attach a freshly created swapchain whose images have never been presented. The first transition then assumes a layout the host has not established.
+
+**Recommendation** — Define the handoff contract and track first use per image. Accept initial states or discard previous contents on a full clear.
+
+<a id="hcsr-521"></a>
+
+### HCSR-521 — Swapchain recreation can retain pipelines for the old format
+
+**High, Vulkan** · hcsr_render_vulkan.cpp · [419–427](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L419) · [448–469](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L448) · [575–588](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L575) · [1042–1046](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1042)
+
+Recreation can choose a different surface format and update the presenter format. The existing render passes, pipelines and equal-size cached groups still describe the previous format. This can surface after output changes.
+
+**Recommendation** — Require format compatibility or rebuild all dependent objects before accepting a new frame. Handle unsupported group formats explicitly.
+
+<a id="hcsr-522"></a>
+
+### HCSR-522 — Failed blend allocation can be reused as a valid target
+
+**High, Vulkan** · hcsr_render_vulkan.cpp · [823–830](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L823) · [1232–1244](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1232)
+
+The blend dimensions are set before buffer creation, allocation and binding. A failed allocation followed by an identical-size retry skips creation and can bind a null or unbound buffer.
+
+**Recommendation** — Construct the complete replacement in temporary storage and publish dimensions after successful binding. Force failure at each allocation stage.
+
+<a id="hcsr-523"></a>
+
+### HCSR-523 — Resize failure can leave presentation unusable
+
+**Medium, native presenters** · hcsr_render_d3d12.cpp · [540–549](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L540) · [571–577](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L571) · hcsr_render_vulkan.cpp · [448–469](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L448) · [1042–1046](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1042)
+
+D3D12 drops the old views before resizing. A failed resize leaves an empty buffer list, and a subsequent render can return after opening the command list. Vulkan publishes the replacement before all image views exist. Failure can leave only part of the view table usable.
+
+**Recommendation** — Restore views on recoverable resize failures, finish or reset open recording state and block presentation until all replacement views are valid.
+
+<a id="hcsr-524"></a>
+
+### HCSR-524 — A normal out-of-date result can terminate painting
+
+**Medium, Vulkan viewer** · hcsr_render_vulkan.cpp · [1061–1064](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1061) · [1085–1091](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1085) · NativeGpuPresenters.cs · [174–178](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeGpuPresenters.cs#L174) · [215–218](thirdparty/hcsr_newest/src/Renderer.Interactive/NativeGpuPresenters.cs#L215) · InteractiveRenderView.cs · [241–247](thirdparty/hcsr_newest/src/Renderer.Interactive/InteractiveRenderView.cs#L241)
+
+The native presenter returns HCSR_BUSY for out-of-date acquisition or presentation. The managed adapter throws for every nonzero result. A resize race can therefore fail the paint callback without attempting swapchain recovery.
+
+**Recommendation** — Translate this result into a resize and bounded retry for the current packet. Skip zero-sized targets and distinguish device loss.
+
+<a id="hcsr-525"></a>
+
+### HCSR-525 — Fractional shadow offsets and angled blur taps snap to whole pixels
+
+**Medium, shared shaders** · grayscale_texture.frag · [32](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_texture.frag#L32) · [220–252](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale_texture.frag#L220) · hcsr_shader_sources.h · [1983](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L1983) · [2184](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L2184) · [2206](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L2206) · [3091](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L3091) · [3292](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L3292) · [3314](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L3314)
+
+The group reader converts UV times texture size to integer coordinates. A fractional shadow offset or rotated blur axis samples nearest pixels, causing steps as the offset animates and uneven weights on diagonals. The Godot group readers do the same.
+
+**Recommendation** — Interpolate premultiplied samples for fractional positions with transparent taps outside the valid region. Preserve exact integer fetches on aligned paths.
+
+<a id="hcsr-526"></a>
+
+### HCSR-526 — Clipping uses an absolute determinant threshold across scales
+
+**Medium, shared shaders** · grayscale.frag · [73–81](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag#L73) · [264–279](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag#L264)
+
+A scale of 0.0005 on both axes makes the determinant 0.00000025. A large source can still cover several output pixels yet the clip path discards it and the mask solver returns zero coverage.
+
+**Recommendation** — Use a scale-relative degeneracy check and test very large local geometry under small transforms against an equivalent small unscaled rectangle.
+
+<a id="hcsr-527"></a>
+
+### HCSR-527 — Large atlases can exceed the storage buffer descriptor range
+
+**Medium, Vulkan** · hcsr_render_vulkan.cpp · [751–779](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L751) · [1213–1234](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1213) · hcsr_render.h · [47–52](thirdparty/hcsr_newest/native/include/hcsr_render.h#L47)
+
+Eight logical pages can occupy over 512 MiB with the address header. The descriptor range uses the whole packed size without checking device limits. Even two full pages plus the header exceed a 128 MiB limit on a device with that bound.
+
+**Recommendation** — Check device limits at admission and split large bindings or provide a supported fallback before recording. Verify two full pages and sparse high indices.
+
+<a id="hcsr-528"></a>
+
+### HCSR-528 — Coverage dispatch width can exceed device limits
+
+**Medium, native presenters** · hcsr_render_d3d12.cpp · [695–698](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L695) · hcsr_render_vulkan.cpp · [1185–1189](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1185) · hcsr_gpu_coverage.h · [47–50](thirdparty/hcsr_newest/native/include/hcsr_gpu_coverage.h#L47)
+
+One workgroup is dispatched per group at a depth in a single X dimension. A very wide set of sibling groups can exceed the allowed dispatch width. The push constants already carry a starting offset.
+
+**Recommendation** — Split large levels into legal ranges and retain the dependency barrier between levels. Check the first item of the second range.
+
+<a id="hcsr-529"></a>
+
+### HCSR-529 — Preserving the current frame can require undeclared transfer-source usage
+
+**Medium, Vulkan engine adapter** · hcsr_render_vulkan.h · [63–85](thirdparty/hcsr_newest/native/include/hcsr_render_vulkan.h#L63) · hcsr_render_vulkan.cpp · [1113–1118](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1113) · [1280–1288](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1280) · [1371–1376](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1371)
+
+A borrowed color attachment without transfer-source usage can render ordinary content. Introducing a document backdrop or blend without clearing triggers a copy from that target. The public flags only describe optional transfer destination support.
+
+**Recommendation** — Declare and validate source capability or accept a sampled host snapshot. Reject unsupported paths before modifying recording state.
+
+<a id="hcsr-530"></a>
+
+### HCSR-530 — Allocation exceptions can escape the renderer result API
+
+**Medium, native presenters** · hcsr_render_d3d12.cpp · [115–127](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L115) · [674–679](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L674) · hcsr_render_vulkan.cpp · [694–717](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L694) · [831–860](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L831) · [1254–1267](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1254)
+
+Several vector growth operations sit outside the exception handling for frame preparation. A failed push after allocating a Vulkan group can also lose plain handles. Callers expecting an error code cannot safely recover from an exception crossing the native boundary.
+
+**Recommendation** — Reserve scratch containers before GPU allocation, wrap temporary resources in scoped owners and translate failures consistently at each ABI entry.
+
+<a id="hcsr-531"></a>
+
+### HCSR-531 — Group memory follows peak depth across all frame slots
+
+**Performance, native presenters** · hcsr_render_d3d12.cpp · [104–135](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L104) · [623–629](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L623) · hcsr_render_vulkan.cpp · [783–792](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L783) · [823–861](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L823) · [1113–1119](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1113) · hcsr_scene_frame.hpp · [123–128](thirdparty/hcsr_newest/native/renderers/common/hcsr_scene_frame.hpp#L123)
+
+With backdrops the common plan reserves twice the maximum group depth plus three targets before extra scratch and document storage. Both adapters allocate full output-sized textures per slot and keep them after demand drops to zero. At 4K one BGRA8 layer alone occupies about 31.6 MiB before alignment.
+
+**Recommendation** — Retain a bounded warm set and release excess targets after safe slot reuse. Allocate only required roles and measure steady navigation after one unusually deep document.
+
+<a id="hcsr-532"></a>
+
+### HCSR-532 — GPU-only intermediate buffers use mapped host memory
+
+**Performance, Vulkan** · hcsr_render_vulkan.cpp · [751–779](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L751) · [1162–1166](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1162) · [1191–1197](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1191)
+
+The same allocator chooses the first host-visible coherent memory type for coverage bounds, controls and indirect arguments, even though compute produces them and the GPU consumes them. On discrete hardware this can place repeated reads off device.
+
+**Recommendation** — Separate CPU upload and GPU scratch allocation. Prefer device-local memory for GPU-only buffers and compare on integrated and discrete adapters.
+
+<a id="hcsr-533"></a>
+
+### HCSR-533 — Unchanged frame slots rewrite scene descriptors
+
+**Performance, Vulkan** · hcsr_render_vulkan.cpp · [1201–1211](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1201) · [1228–1234](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1228) · [1235–1245](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1235)
+
+The region, geometry, state, mask and blend descriptors are updated every record even if all handles and ranges are unchanged. The atlas already has a slot-local revision guard.
+
+**Recommendation** — Track buffer lifetime and range per safe slot. Batch changed writes and invalidate bindings on allocation replacement.
+
+<a id="hcsr-534"></a>
+
+### HCSR-534 — First use of group effects creates pipelines during recording
+
+**Performance, native presenters** · hcsr_render_d3d12.cpp · [249–289](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L249) · [673–674](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L673) · [713](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L713) · hcsr_render_vulkan.cpp · [648–748](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L648) · [1103–1108](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1103) · [1158–1161](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1158) · [1235–1236](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1235)
+
+A first hover introducing groups or blending can compile D3D shaders or create Vulkan pipelines while the current frame waits. The D3D creation path also compiles common shaders separately per presenter.
+
+**Recommendation** — Prepare the required variants when the device or document is initialized. Cache compatible binaries and measure first-use and warm latency separately without delaying the visible effect.
+
+<a id="hcsr-535"></a>
+
+### HCSR-535 — Blur recalculates the entire Gaussian kernel for every pixel
+
+**Performance, shared shaders** · grayscale.frag · [219–243](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag#L219) · hcsr_shader_sources.h · [2184–2199](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L2184) · [3292–3307](thirdparty/hcsr_newest/native/include/hcsr_shader_sources.h#L3292)
+
+Each pixel evaluates exp and normalizes every tap out to three sigma. Even taps completely outside the image still enter the normalization loop. Large blur radii can dominate a frame.
+
+**Recommendation** — Reuse weights and normalization per effective sigma and axis. Clip sample iteration while preserving the original transparent-edge normalization and compare fractional radii pixel by pixel.
+
+<a id="hcsr-536"></a>
+
+### HCSR-536 — Appending derived regions repeatedly shifts the coverage order
+
+**Performance, coverage** · hcsr_gpu_coverage.h · [80–107](thirdparty/hcsr_newest/native/include/hcsr_gpu_coverage.h#L80) · hcsr_scene_frame.hpp · [323–339](thirdparty/hcsr_newest/native/renderers/common/hcsr_scene_frame.hpp#L323)
+
+Each appended region inserts into the middle of the order array and increments all later level offsets. Many parallel multi-pass backdrop chains can shift a growing suffix repeatedly. Packing then grows another vector for each table.
+
+**Recommendation** — Collect derived nodes in level buckets and flatten once after dependencies are known. Reserve the final packed word count.
+
+<a id="hcsr-537"></a>
+
+### HCSR-537 — Every snapshot candidate repeats the same overlap proof
+
+**Performance, Godot** · document_region.comp · [21–44](thirdparty/hcsr_newest/native/renderers/common/shaders/document_region.comp#L21)
+
+Every member tests every rectangle pair before deciding its own role. A disjoint set of 16 therefore performs 1,920 pair tests for the same 120 pairs before prefix checks. The host bounds each set at 16.
+
+**Recommendation** — Assign one workgroup per set and share the disjointness decision, or use one invocation to write all decisions. Preserve the repair tests for earlier foreground paint.
+
+<a id="hcsr-538"></a>
+
+### HCSR-538 — Every coverage level copies the whole group table
+
+**Performance, Godot OpenGL** · opengl_coverage.frag · [17–24](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_coverage.frag#L17) · [35–42](thirdparty/hcsr_newest/native/renderers/common/shaders/opengl_coverage.frag#L35)
+
+Each fragment first reads its previous record even when the current level replaces it. Unrelated records are copied for every dependency level and active groups reduce their points serially. Deep groups mixed with many siblings amplify this work.
+
+**Recommendation** — First move the previous-value read to the inactive branch. Profile packed level outputs or incremental updates while retaining the existing dependency ordering.
+
+<a id="hcsr-539"></a>
+
+### HCSR-539 — Axis-aligned area sampling can fetch zero-weight neighbors
+
+**Performance, shared shaders** · grayscale.frag · [181–205](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag#L181) · [374–382](thirdparty/hcsr_newest/native/renderers/vulkan/shaders/grayscale.frag#L374)
+
+For a footprint spanning exactly [0,2] in one direction, floor of the upper edge includes texel 2 even though its contribution is zero. Integer-aligned reductions repeat the extra reads across large images.
+
+**Recommendation** — Use an exclusive upper edge or ceil of the high coordinate minus one. Retain the current edge-clamp weighting and compare exact and fractional footprints.
+
+<a id="hcsr-540"></a>
+
+### HCSR-540 — Frame upload totals exclude atlas traffic
+
+**Diagnostics, native presenters** · hcsr_render_d3d12.cpp · [715–723](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L715) · [891–895](thirdparty/hcsr_newest/native/renderers/d3d12/hcsr_render_d3d12.cpp#L891) · hcsr_render_vulkan.cpp · [1213–1226](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1213) · [1443–1447](thirdparty/hcsr_newest/native/renderers/vulkan/hcsr_render_vulkan.cpp#L1443) · hcsr_atlas_updates.hpp · [54–73](thirdparty/hcsr_newest/native/renderers/common/hcsr_atlas_updates.hpp#L54) · hcsr_render.h · [140–151](thirdparty/hcsr_newest/native/include/hcsr_render.h#L140)
+
+Atlas upload returns copied bytes, but both callers discard them. A full multi-page upload can coincide with a tiny reported upload_bytes value. Validation time is also hardcoded to zero with validation inside preparation.
+
+**Recommendation** — Report atlas bytes separately and include them in total traffic. Split the timing boundaries or explicitly label validation as included.
