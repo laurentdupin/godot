@@ -349,16 +349,17 @@ HCSRNewestRasterResources::Entry HCSRNewestRasterResources::resolve_glyph(const 
 	uint32_t size_bits;
     memcpy(&size_bits, &glyph.font_size, sizeof(size_bits));
     const GlyphKey identity{ glyph.face, glyph.glyph, size_bits };
-    if (!resolution_epoch) return find_glyph(glyph, identity, scale);
+    bool exact = false;
+    if (!resolution_epoch) return find_glyph(glyph, identity, scale, exact);
     RecentGlyph &recent = recent_glyphs[(glyph.glyph * 31 + uint32_t(glyph.face) * 7 + (size_bits >> 16)) & 255];
     if (!recent.valid || recent.scale != scale || !(recent.identity == identity)) {
-        recent.entry = find_glyph(glyph, identity, scale);
-        recent.identity = identity; recent.scale = scale; recent.valid = true;
+        recent.entry = find_glyph(glyph, identity, scale, exact);
+        recent.identity = identity; recent.scale = scale; recent.valid = exact;
     }
     return recent.entry;
 }
 
-HCSRNewestRasterResources::Entry HCSRNewestRasterResources::find_glyph(const hcsr_glyph_material_t &glyph, const GlyphKey &identity, float scale) {
+HCSRNewestRasterResources::Entry HCSRNewestRasterResources::find_glyph(const hcsr_glyph_material_t &glyph, const GlyphKey &identity, float scale, bool &exact) {
     if(resolution_epoch)requested_glyph_identities.insert(identity);
     const int *previous=glyph_levels.getptr(identity);
     const int level=hcsr_atlas_glyph_level(glyph.font_size,scale,previous?*previous:0);
@@ -367,7 +368,8 @@ HCSRNewestRasterResources::Entry HCSRNewestRasterResources::find_glyph(const hcs
 	if(resolution_epoch)requested_glyphs.insert(key);
 	const GlyphKey face_glyph{ glyph.face, glyph.glyph, 0 };
     if (const Entry *existing = glyph_entries.getptr(key)) {
-        if (existing->page >= 0) return *existing;
+        exact = existing->page >= 0;
+        if (exact) return *existing;
         // A full atlas must not replace a valid lower-resolution glyph with a missing entry.
         if (const Entry *fallback = last_glyphs.getptr(face_glyph)) {
             if(resolution_epoch)requested_glyphs.insert({glyph.face,glyph.glyph,uint32_t(fallback->raster_size)});

@@ -77,11 +77,12 @@ private:
     HashSet<GlyphKey, GlyphHasher> requested_glyph_identities;
     HashSet<SurfaceKey, SurfaceHasher> requested_surfaces;
     bool resolution_epoch = false;
-    // Latest answer per glyph within one resolution epoch. Text repeats the
-    // same few glyphs, and asking again for the same scale changes nothing.
+    // Latest exact answer per glyph within one resolution epoch. Text repeats
+    // the same few glyphs. A temporary fallback is not remembered: a better
+    // raster can become available before the next request.
     struct RecentGlyph { GlyphKey identity; float scale = 0; bool valid = false; Entry entry; };
     RecentGlyph recent_glyphs[256];
-    Entry find_glyph(const hcsr_glyph_material_t &glyph, const GlyphKey &identity, float scale);
+    Entry find_glyph(const hcsr_glyph_material_t &glyph, const GlyphKey &identity, float scale, bool &exact);
     uint64_t retired_resolution_variants = 0;
     Vector<ImageKey> retired_images;
     Vector<GlyphKey> retired_glyphs;
