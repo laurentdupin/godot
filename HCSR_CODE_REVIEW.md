@@ -4,7 +4,7 @@
 
 The review covers same-frame rendering, visual accuracy and performance. These are static review findings at Godot `605edc73599da4b38b08f1baa020bdfa84e04194` and HCSR `cb8b96f8b4c72fe166723214105b634e2cf18172`. Runtime impact and proposed fixes require testing. Source links open the local checkout.
 
-The 176 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
+The 214 IDs track reports. Some reports overlap. [HCSR-064](#hcsr-064) and [HCSR-095](#hcsr-095) cover the same image traversal. [Part 4](#part-4) adds evidence for [HCSR-031](#hcsr-031). Keep the original IDs when recording fixes.
 
 The archive preserves the original assessments, examples, recommendations and test proposals. Earlier scope totals and proposed next steps are historical. The coverage ledger takes precedence.
 
@@ -22,6 +22,7 @@ The archive preserves the original assessments, examples, recommendations and te
 | [10](#part-10) | Gradients, masks, borders and decorations | 120–134 |
 | [11](#part-11) | Text shaping and typography | 135–149 |
 | [12](#part-12) | Flow, inline formatting and flex layout | 150–176 |
+| [13](#part-13) | Grid, tables, columns, intrinsic sizing and replay | 177–214 |
 
 ## Finding index
 
@@ -203,6 +204,44 @@ The archive preserves the original assessments, examples, recommendations and te
 | [HCSR-174](#hcsr-174) | Medium | Localized layout repeatedly compares every boundary |
 | [HCSR-175](#hcsr-175) | Medium | Scroller sorting walks entire subtrees just to determine order |
 | [HCSR-176](#hcsr-176) | Medium | Nested inline ownership allocates increasingly long arrays |
+| [HCSR-177](#hcsr-177) | Critical | Zero-height column children can throw during layout |
+| [HCSR-178](#hcsr-178) | High | Nested tables contribute their rows to the outer table |
+| [HCSR-179](#hcsr-179) | High | Table spans allocate cells outside the real row set |
+| [HCSR-180](#hcsr-180) | High | Grid occupancy storage grows with area even for one item |
+| [HCSR-181](#hcsr-181) | High | Nested grid sizing recursively repeats both width calculations |
+| [HCSR-182](#hcsr-182) | High | Grid auto-placement ignores CSS order |
+| [HCSR-183](#hcsr-183) | High | Sparse row placement backfills earlier holes |
+| [HCSR-184](#hcsr-184) | High | Grid auto margins lose space to stretch |
+| [HCSR-185](#hcsr-185) | High | Percentage grid gaps resolve against the wrong axis |
+| [HCSR-186](#hcsr-186) | High | Vertical grids skip final baseline alignment |
+| [HCSR-187](#hcsr-187) | High | Relative positioning contaminates grid baseline groups |
+| [HCSR-188](#hcsr-188) | High | Grid measurement cache hits can read unrelated box geometry |
+| [HCSR-189](#hcsr-189) | High | Explicitly constrained grid minima can grow from content |
+| [HCSR-190](#hcsr-190) | Medium | Capped spanning tracks leave growth undistributed |
+| [HCSR-191](#hcsr-191) | Medium | Grid coordinate lookup repeatedly sums prefixes |
+| [HCSR-192](#hcsr-192) | Medium | Auto-fit and named track expansion perform quadratic searches |
+| [HCSR-193](#hcsr-193) | Medium | Subgrid auto-fill consumes names reserved by a later repeat |
+| [HCSR-194](#hcsr-194) | High | Table intrinsic sizing ignores outstanding row spans |
+| [HCSR-195](#hcsr-195) | Medium | Table colspan sizing disagrees between passes |
+| [HCSR-196](#hcsr-196) | Medium | Nested column hints are ignored during table sizing |
+| [HCSR-197](#hcsr-197) | Medium | Table fitting can shrink tracks below explicit constraints |
+| [HCSR-198](#hcsr-198) | Medium | An empty table can count its top caption twice |
+| [HCSR-199](#hcsr-199) | Medium | Interior collapsed borders change outer table insets |
+| [HCSR-200](#hcsr-200) | High | Overflow columns stop fragmenting later children |
+| [HCSR-201](#hcsr-201) | High | Column traversal rejects breaks between text-free blocks |
+| [HCSR-202](#hcsr-202) | Medium | Column balancing rebuilds invariant break data on every trial |
+| [HCSR-203](#hcsr-203) | Medium | Column splitting and relocation scan all candidate lines and segments |
+| [HCSR-204](#hcsr-204) | Medium | Restored column wrappers retain stale hit and clip bounds |
+| [HCSR-205](#hcsr-205) | High | Preserved line breaks disappear from intrinsic text measurement |
+| [HCSR-206](#hcsr-206) | Medium | Inline element boundaries introduce false minimum-width breaks |
+| [HCSR-207](#hcsr-207) | Medium | Intrinsic sizing loses negative margins and post-ratio limits |
+| [HCSR-208](#hcsr-208) | High | Nested scroll extents skip boxless wrappers and transformations |
+| [HCSR-209](#hcsr-209) | Medium | Mixed-sign margin collapse loses the original extrema |
+| [HCSR-210](#hcsr-210) | Medium | Bottom margin collapse incorrectly depends on the top edge |
+| [HCSR-211](#hcsr-211) | Medium | Root overflow classification repeats ancestor walks |
+| [HCSR-212](#hcsr-212) | Medium | Layout records diagnostic hash sets on every pass |
+| [HCSR-213](#hcsr-213) | Medium | Length context construction repeatedly walks the tree |
+| [HCSR-214](#hcsr-214) | Medium | Replay bookkeeping repeats recursive margin searches |
 
 ---
 
@@ -11192,3 +11231,399 @@ A leaf edit under nested scrollers counts every descendant of every scroller to 
 Every nested inline owner copies the entire ancestor array. A chain of 500 wrappers copies about 125,000 references before final text publication. Decoration trimming can additionally walk those same ancestor chains at 1808.
 
 **Recommendation** — Use a stack during collection and snapshot ownership only for emitted atoms. Reuse shared ancestry and avoid scanning parents for each edge.
+
+---
+
+<a id="part-13"></a>
+
+[Finding index](#finding-index) · [Coverage](HCSR_REVIEW_PROGRESS.md)
+
+## Part 13 — Grid, tables, columns, intrinsic sizing and replay
+
+**Start with HCSR-177.** An empty column fragment list is indexed unconditionally. For performance, count constrained-width calls on nested grids before tuning broader caches. For correctness, compare row and column coordinates as well as screenshots.
+
+This pass completes [SceneLayoutSystem.cs](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3356) and covers six related helpers. These are static findings at the pinned revisions. Examples are regression test proposals. Operation counts are calculated from the loops. HCSR-188 and HCSR-204 specifically require runtime confirmation of the downstream effects.
+
+Preserve the inverse logical and physical mappings in SceneFormattingAxes and pass-local ownership of inline scratch. The selected-child bypass for grid measurement is appropriate. Keep replay conservative around inherited floats and fragmented ancestors.
+
+Reference rules include [grid auto-placement](https://www.w3.org/TR/css-grid-2/#auto-placement-algo), [grid sizing](https://www.w3.org/TR/css-grid-2/#algo-track-sizing), [percentage gaps](https://www.w3.org/TR/css-align-3/#gap-percent), [HTML cell spans](https://html.spec.whatwg.org/multipage/tables.html#attr-tdth-rowspan) and [collapsing margins](https://www.w3.org/TR/CSS22/box.html#collapsing-margins).
+
+<a id="hcsr-177"></a>
+
+### HCSR-177 — Zero-height column children can throw during layout
+
+**Critical** · SceneLayoutSystem.cs · [4984–4997](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4984) · [5041](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5041) · [5554](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5554)
+
+In a fixed-height two-column container, an empty block with height: 0 and ordinary break-inside qualifies as fragmentableBlank. The loop executes zero times, then segments[0] indexes an empty list. A small or negative outer height can do the same.
+
+**Recommendation** — Route nonpositive outer extents through ordinary placement without dropping anchors, margins or visible overflowing children. Test zero, fractional and negative outer heights in both writing directions.
+
+<a id="hcsr-178"></a>
+
+### HCSR-178 — Nested tables contribute their rows to the outer table
+
+**High** · SceneLayoutSystem.cs · [4481–4484](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4481) · [4647–4661](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4647) · [5988–5996](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5988) · [6408–6426](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6408)
+
+RenderedTableRows descends through every participating child even after yielding a row. A one-row table containing a two-row table measures three rows. Outer placement can then overwrite the inner row group and cell coordinates in their own parent spaces.
+
+**Recommendation** — Restrict enumeration to the current table’s rows and row groups. Compare outer height and inner hit regions with an equivalent isolated inner table.
+
+<a id="hcsr-179"></a>
+
+### HCSR-179 — Table spans allocate cells outside the real row set
+
+**High** · SceneLayoutSystem.cs · [4501–4522](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4501) · [4592–4599](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4592) · [4655–4660](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4655)
+
+Each cell reserves its entire declared rectangle in a hash set. Only later is height clipped to existing rows. A 1,000 by 1,000 span requests a million insertions even in a one-row group. [The attribute reader](thirdparty/hcsr_newest/src/Renderer.Scene/SceneDocumentCompiler.cs#L950) applies no upper bound and turns rowspan zero into one, losing the rest-of-group meaning.
+
+**Recommendation** — Normalize HTML spans at parse and mutation time, honor group boundaries and use active column intervals with expiry rows. Test zero, ordinary spans and a short group with a tall declared span.
+
+<a id="hcsr-180"></a>
+
+### HCSR-180 — Grid occupancy storage grows with area even for one item
+
+**High** · SceneLayoutSystem.cs · [3955–3969](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3955) · [4005–4018](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4005)
+
+A single definite 1,000 by 1,000 grid area materializes one million coordinate pairs. The [line resolver](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGridLines.cs#L14) accepts much larger spans. Intrinsic and final placement each construct this structure.
+
+**Recommendation** — Represent occupied runs per row or column with interval queries. Bound implicit track expansion consistently and measure allocated bytes for sparse spanning grids.
+
+<a id="hcsr-181"></a>
+
+### HCSR-181 — Nested grid sizing recursively repeats both width calculations
+
+**High** · SceneLayoutSystem.cs · [4022–4045](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4022) · [4119–4120](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4119) · [4339–4345](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4339) · [4386–4420](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4386)
+
+For a chain of ordinary visible-overflow grids each containing one grid, every contribution requests minimum and preferred widths. Both recursively call the same constrained grid calculation, which ignores the minimum flag and rebuilds placement. The grid measurement cache at 3419 is bypassed. Ten such branching steps can issue 1,024 leaf requests in one sizing walk.
+
+**Recommendation** — Compute both contributions together or memoize constrained widths within a pass by node, actual constraint, context and inherited tracks. Count calls and compare final geometry before and after.
+
+<a id="hcsr-182"></a>
+
+### HCSR-182 — Grid auto-placement ignores CSS order
+
+**High** · SceneLayoutSystem.cs · [3425–3427](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3425) · [3948–3979](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3948) · [6248](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6248) · [6867–6891](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6867)
+
+FormattingChildren flattens contents in tree order. PlaceGridItems iterates those indices without consulting order. Two automatic siblings with order 1 and 0 occupy the opposite cells to the expected sequence. Flex sorts at 2862–2867.
+
+**Recommendation** — Use a stable permutation for every grid placement phase and map results back to the original children. Include intrinsic sizing and subgrids in the same fix.
+
+<a id="hcsr-183"></a>
+
+### HCSR-183 — Sparse row placement backfills earlier holes
+
+**High** · SceneLayoutSystem.cs · [3974–3996](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3974)
+
+In row flow reserve column 2 of row 1. A row-locked two-column item then starts at column 3. The next row-locked single item restarts at zero and takes column 1 even in sparse mode. Phase zero always starts there.
+
+**Recommendation** — Keep a per-row forward cursor for sparse locked placements and transpose it for column flow. Only dense mode should fill that hole.
+
+<a id="hcsr-184"></a>
+
+### HCSR-184 — Grid auto margins lose space to stretch
+
+**High** · SceneLayoutSystem.cs · [3498–3504](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3498) · [3714–3744](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3714)
+
+An auto-width short label with margin-left: auto in a 300 px track can be forced to 300 px before the code discovers the auto margin. No free space remains to move it to the end. The probe makes the same assumption.
+
+**Recommendation** — Detect auto margins before stretch in both passes. Use fit-content sizing on the affected axis and distribute remaining space to margins first.
+
+<a id="hcsr-185"></a>
+
+### HCSR-185 — Percentage grid gaps resolve against the wrong axis
+
+**High** · SceneLayoutSystem.cs · [3431–3432](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3431) · [3666–3677](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3666)
+
+In a horizontal grid 600 px wide and 200 px tall, row-gap: 10% resolves to 60 px instead of 20 px. Both gap axes use contentWidth. Vertical columns have the symmetric problem. The grid cache key only includes rowExtent for auto-repeat rows.
+
+**Recommendation** — Resolve percentages against the corresponding content dimension, keep cyclic intrinsic contributions distinct and update the measurement key when the result depends on block extent.
+
+<a id="hcsr-186"></a>
+
+### HCSR-186 — Vertical grids skip final baseline alignment
+
+**High** · SceneLayoutSystem.cs · [3578–3600](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3578) · [3602–3641](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3602) · [3766–3774](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3766)
+
+The vertical path returns before ApplyGridBaselines. Even when sizing adds baseline shims, two baseline-aligned children with different font metrics miss the final group shift. First and last baseline export in that helper is skipped too.
+
+**Recommendation** — Run the axis-aware baseline pass before either return. Compare vertical-rl and vertical-lr with asymmetric item fonts and an outer baseline-aligned container.
+
+<a id="hcsr-187"></a>
+
+### HCSR-187 — Relative positioning contaminates grid baseline groups
+
+**High** · SceneLayoutSystem.cs · [3619–3629](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3619) · [3726–3729](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3726) · [3762–3764](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3762)
+
+An item 20 px tall in a 100 px grid area uses 10 px for top: 10% at placement. Baseline grouping subtracts just 2 px using the item height. An otherwise identical sibling can move by the residual 8 px.
+
+**Recommendation** — Group unshifted positions and apply relative offsets afterwards, or preserve the exact placement offset for reuse. Check that changing one relative inset cannot move a sibling.
+
+<a id="hcsr-188"></a>
+
+### HCSR-188 — Grid measurement cache hits can read unrelated box geometry
+
+**High** · SceneLayoutSystem.cs · [995–1002](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L995) · [3507–3510](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3507) · [3590–3596](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3590) · [3348–3355](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3348) · [7216](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L7216)
+
+A measurement hit restores baseline values and size but does not restore BorderBox or ContentBox. ApplyGridBaselineShims reads the live boxes. After probes A, B and cached A, the shim can combine A’s baseline with B’s dimensions. This is a cache consistency risk. A triggering document has not been run.
+
+**Recommendation** — Store the axis-specific baseline distances and box metrics with the measurement. Test A/B/A against cache-disabled sizing without republishing probe fragments.
+
+<a id="hcsr-189"></a>
+
+### HCSR-189 — Explicitly constrained grid minima can grow from content
+
+**High** · SceneLayoutSystem.cs · [4111–4117](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4111) · [4141–4171](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4141) · [4250–4266](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4250)
+
+A minmax(0px, auto) column is marked intrinsic because its maximum is auto. The deficit loop processes single-track items as well, so an unbreakable 200 px label can force the zero minimum to 200 px even in a 100 px grid with min-width: 0 on the item.
+
+**Recommendation** — Separate eligibility for intrinsic minimum growth from maximum growth. Verify fixed-minimum tracks against auto-minimum tracks at narrow widths.
+
+<a id="hcsr-190"></a>
+
+### HCSR-190 — Capped spanning tracks leave growth undistributed
+
+**Medium** · SceneLayoutSystem.cs · [4177–4197](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4177)
+
+Every pass divides the deficit by all candidates, including saturated tracks. With zero initial limits, a 100 px maximum contribution and caps of 10 and 100 px, the two passes distribute 10 + 50 then 0 + 20 px. The second track could still absorb 20 px.
+
+**Recommendation** — Remove saturated tracks from the divisor after each pass. Check fit-content caps with a zero minimum contribution and start alignment.
+
+<a id="hcsr-191"></a>
+
+### HCSR-191 — Grid coordinate lookup repeatedly sums prefixes
+
+**Medium** · SceneLayoutSystem.cs · [3361–3371](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3361) · [3688–3695](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3688) · [3809–3816](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3809)
+
+One item per row in 5,000 rows requests 12,497,500 preceding row entries across the Take(...).Sum() calls alone. Collapsed tracks add repeated active-count scans. Positioned children use similar lookups.
+
+**Recommendation** — Build cumulative sizes and active counts once for the resolved track set. Preserve rounding by accumulating in double and compare fractional RTL boundaries.
+
+<a id="hcsr-192"></a>
+
+### HCSR-192 — Auto-fit and named track expansion perform quadratic searches
+
+**Medium** · SceneLayoutSystem.cs · [3394–3404](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3394)
+
+CollapseAutoFit tests every track against placements until a match. Separately, [line expansion](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGridTrackExpansion.cs#L45) and [subgrid inheritance](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGridTrackExpansion.cs#L34) check growing lists with Contains for each repeated name. Many repeated named tracks amplify both costs.
+
+**Recommendation** — Mark occupied spans with a difference array. Deduplicate line positions with sets or sorted runs, then publish ordered immutable arrays.
+
+<a id="hcsr-193"></a>
+
+### HCSR-193 — Subgrid auto-fill consumes names reserved by a later repeat
+
+**Medium** · SceneLayoutSystem.cs · [3554–3556](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L3554)
+
+[SubgridLines](thirdparty/hcsr_newest/src/Renderer.Scene/SceneGridTrackExpansion.cs#L24) counts only literal brackets after auto-fill. With five lines and subgrid repeat(auto-fill, [a]) repeat(2, [b]), all five are assigned a. The accepted trailing repeat is discarded.
+
+**Recommendation** — Count the expanded length of fixed repeats before assigning the auto-fill remainder. Test inherited names, reversed axes and two-name groups.
+
+<a id="hcsr-194"></a>
+
+### HCSR-194 — Table intrinsic sizing ignores outstanding row spans
+
+**High** · SceneLayoutSystem.cs · [4509–4521](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4509) · [6416–6444](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6416)
+
+A two-row first cell occupies column 1 in the second row. Real placement skips that column. Intrinsic sizing restarts each row at zero. Two wide cells in different physical columns can be measured as one maximum.
+
+**Recommendation** — Build one reusable table slot map shared by intrinsic and final sizing. Keep collapsed-row participation and visible height separate.
+
+<a id="hcsr-195"></a>
+
+### HCSR-195 — Table colspan sizing disagrees between passes
+
+**Medium** · SceneLayoutSystem.cs · [5864–5885](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5864) · [5910–5918](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5910) · [5966–5968](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5966) · [6436–6444](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6436)
+
+For columns requiring 90 and 10 px, an additional 100 px spanning cell can raise intrinsic widths to 90 and 50 via equal shares. Final sizing instead distributes only the unmet deficit. The deficit helper also omits spacing inside the span although SpanSize adds it back.
+
+**Recommendation** — Use one deficit algorithm that includes internal spacing in the existing span. Compare zero spacing with a 10 px gap.
+
+<a id="hcsr-196"></a>
+
+### HCSR-196 — Nested column hints are ignored during table sizing
+
+**Medium** · SceneLayoutSystem.cs · [4752–4781](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4752) · [5921–5938](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5921)
+
+A colgroup containing two col elements with different widths is positioned using both children. ReadTableColumnHints visits only direct children and consumes one default slot for the group. Fixed layout can consequently assign equal widths.
+
+**Recommendation** — Flatten column definitions once, respecting child spans and group defaults. Use that sequence for measurement and structural boxes.
+
+<a id="hcsr-197"></a>
+
+### HCSR-197 — Table fitting can shrink tracks below explicit constraints
+
+**Medium** · SceneLayoutSystem.cs · [5853–5861](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5853) · [5907](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5907) · [5970–5977](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5970)
+
+Two 100 px fixed columns inside a table assigned 120 px become 60 px each. The same scale-down applies to minimum-content tracks in auto layout. Text and controls can then overflow their allocated cells.
+
+**Recommendation** — Propagate the required minimum table width to the wrapper. Resolve surplus separately and test overflow with fixed column hints.
+
+<a id="hcsr-198"></a>
+
+### HCSR-198 — An empty table can count its top caption twice
+
+**Medium** · SceneLayoutSystem.cs · [4481–4499](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4481)
+
+A table with a top caption and no rows first lays out the caption, then passes the same table children through ordinary flow below the caption. A participating block caption can advance the cursor a second time.
+
+**Recommendation** — Handle captions once outside the empty grid path. Test top and bottom captions with no rows and after hiding the last row.
+
+<a id="hcsr-199"></a>
+
+### HCSR-199 — Interior collapsed borders change outer table insets
+
+**Medium** · SceneLayoutSystem.cs · [4528–4535](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4528) · [4548–4558](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4548) · [5941–5957](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5941)
+
+The horizontal and vertical outer insets use the largest cell border anywhere in the table. A 20 px interior divider can reserve 10 px at each outside edge even when those edges have no border. Horizontal decoration also counts full borders where vertical decoration halves them.
+
+**Recommendation** — Resolve shared boundary winners by edge and use only perimeter boundaries for outer insets. Test an interior divider in both writing modes.
+
+<a id="hcsr-200"></a>
+
+### HCSR-200 — Overflow columns stop fragmenting later children
+
+**High** · SceneLayoutSystem.cs · [4984–4991](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4984) · [4998–5004](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4998) · [5070–5075](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5070)
+
+Fixed-height columns can advance beyond the requested count. Once the current index reaches count, a subsequent long paragraph bypasses fragmentation entirely. It can overflow vertically as one block even though the earlier paragraph generated extra columns.
+
+**Recommendation** — Continue splitting in fixed-height overflow columns. Test two long paragraphs with the first already extending into an extra column.
+
+<a id="hcsr-201"></a>
+
+### HCSR-201 — Column traversal rejects breaks between text-free blocks
+
+**High** · SceneLayoutSystem.cs · [5572–5576](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5572) · [5609–5623](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5609) · [5650–5653](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5650)
+
+An auto-height wrapper containing four ordinary 40 px colored blocks with no text fails IsColumnFragmentable before sibling boundaries are examined. Two 80 px columns cannot receive two blocks each through that path.
+
+**Recommendation** — Discover legal child boundaries independently of text presence. Keep genuinely monolithic and avoid-column boxes intact.
+
+<a id="hcsr-202"></a>
+
+### HCSR-202 — Column balancing rebuilds invariant break data on every trial
+
+**Medium** · SceneLayoutSystem.cs · [5411–5422](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5411) · [5445–5458](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5445) · [5551–5567](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5551) · [5628–5648](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5628)
+
+The 18 balancing attempts reconstruct sorted break sets and forced offsets for unchanged measured children. The block path collects forced offsets once inside ColumnBreakOffsets and again explicitly. Even equal lower and upper bounds run every trial.
+
+**Recommendation** — Compute sorted offsets once per measured geometry and constraint policy. Stop once the interval is below the publication precision or bounds coincide.
+
+<a id="hcsr-203"></a>
+
+### HCSR-203 — Column splitting and relocation scan all candidate lines and segments
+
+**Medium** · SceneLayoutSystem.cs · [5009–5016](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5009) · [5517–5547](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5517) · [5743–5750](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5743) · [5783–5793](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5783)
+
+Each candidate break can count every line again for orphans. Relocation then counts intersections over all segments and loops over them again per fragment. A long document with many narrow columns can pay quadratic costs at both stages.
+
+**Recommendation** — Index logical line ends for range counts. Locate the first overlapping segment by binary search and iterate only intersecting ranges. Keep disjoint paragraph constraints separate.
+
+<a id="hcsr-204"></a>
+
+### HCSR-204 — Restored column wrappers retain stale hit and clip bounds
+
+**Medium** · SceneLayoutSystem.cs · [4870–4877](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L4870) · [5321–5332](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5321) · [5679–5683](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L5679) · [979–981](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L979)
+
+Initial one-column layout sets hit and clip bounds. Wrapper restoration and ApplyColumnFragments replace the box with a multicolumn envelope without updating those components here. Whether a hit is actually lost depends on downstream fragment tests.
+
+**Recommendation** — Verify second-column pointer hits and gutter misses. Refresh derived bounds from final fragments while preserving gaps between them.
+
+<a id="hcsr-205"></a>
+
+### HCSR-205 — Preserved line breaks disappear from intrinsic text measurement
+
+**High** · SceneLayoutSystem.cs · [6148–6169](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6148) · [6283–6296](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6283)
+
+For a preformatted text node with two 80 px lines, shaping.Advance sums the lines to 160 px and intrinsic height is a single line. Explicit br children are handled separately, but mandatory breaks inside the text are not. Tabs also have zero shaped advance until placement.
+
+**Recommendation** — Compute the widest mandatory line and accumulated line heights using the same tab stops as layout. Compare preserved newlines against equivalent explicit breaks.
+
+<a id="hcsr-206"></a>
+
+### HCSR-206 — Inline element boundaries introduce false minimum-width breaks
+
+**Medium** · SceneLayoutSystem.cs · [6277–6298](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6277)
+
+For a word split as inter followed immediately by a bold national, the minimum is the larger child minimum. The break algorithm has no corresponding legal break at that style boundary. A min-content box can therefore be too narrow.
+
+**Recommendation** — Accumulate unbreakable spans across inline owners until a legal boundary. Compare split and unsplit words using identical font metrics.
+
+<a id="hcsr-207"></a>
+
+### HCSR-207 — Intrinsic sizing loses negative margins and post-ratio limits
+
+**Medium** · SceneLayoutSystem.cs · [6650–6687](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6650) · [6690–6699](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6690)
+
+ResolveIntrinsicLength floors negative margins at zero while final layout preserves them. Separately, a 200 px wide square with max-height: 80px can report a 200 px intrinsic height because the aspect ratio overwrites the earlier clamp.
+
+**Recommendation** — Resolve signed margins separately from nonnegative decorations. Reapply the relevant constraints after ratio transfer and compare contributions with final boxes.
+
+<a id="hcsr-208"></a>
+
+### HCSR-208 — Nested scroll extents skip boxless wrappers and transformations
+
+**High** · SceneLayoutSystem.cs · [6747–6769](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6747) · [7017–7029](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L7017)
+
+The nested scroller walk returns when a node has no fragments. A display: contents wrapper can therefore hide a wide descendant from the scroll range. A translated child also contributes only its local position and margin bounds. Root overflow uses transformed corners.
+
+**Recommendation** — Traverse participating boxless wrappers and accumulate scrollport-relative transforms. Test a translated child and a contents wrapper separately, retaining the nested clip boundary.
+
+<a id="hcsr-209"></a>
+
+### HCSR-209 — Mixed-sign margin collapse loses the original extrema
+
+**Medium** · SceneLayoutSystem.cs · [6773–6780](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6773) · [6815–6820](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6815) · [6844–6852](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6844)
+
+Collapsing 20 and −10 gives 10. Combining that scalar with 15 gives 15, whereas the full adjoining set gives 20 − 10 = 10. The result depends on grouping, including through empty blocks.
+
+**Recommendation** — Carry the greatest positive and most negative margins separately until the adjoining set closes. Check all permutations of the three margins.
+
+<a id="hcsr-210"></a>
+
+### HCSR-210 — Bottom margin collapse incorrectly depends on the top edge
+
+**Medium** · SceneLayoutSystem.cs · [6782–6805](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6782)
+
+CanCollapseChildBlockEndMargin calls the start-edge predicate. A parent with only top padding loses bottom collapse with its last child. A zero min-height expressed in pixels is also rejected even though through-collapse accepts it at 6834.
+
+**Recommendation** — Share only formatting-context eligibility. Test top and bottom borders and padding independently, including min-height: 0.
+
+<a id="hcsr-211"></a>
+
+### HCSR-211 — Root overflow classification repeats ancestor walks
+
+**Medium** · SceneLayoutSystem.cs · [7013–7029](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L7013) · [7044–7049](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L7044)
+
+Every fragment-bearing node searches its ancestor chain for clipping. An unclipped chain of depth 1,000 incurs roughly half a million ancestor visits before fragment math. Transform-driven root refreshes can repeat this work.
+
+**Recommendation** — Propagate clipping state once in tree order or cache the nearest clip owner with structural invalidation. Retain the existing affine corner calculation.
+
+<a id="hcsr-212"></a>
+
+### HCSR-212 — Layout records diagnostic hash sets on every pass
+
+**Medium** · SceneLayoutSystem.cs · [548–549](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L548) · [7152–7168](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L7152)
+
+Even when detailed profiling is off, each layout call stores a node ID and hashes a large invocation key to count equivalent requests. Subtree restarts create new sets. These sets are separate from the measurement cache.
+
+**Recommendation** — Measure the overhead and make detailed counts opt-in where callers permit. Keep actual measurement reuse and the layout-count signal for content visibility.
+
+<a id="hcsr-213"></a>
+
+### HCSR-213 — Length context construction repeatedly walks the tree
+
+**Medium** · SceneLayoutSystem.cs · [1682–1684](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1682) · [2731–2734](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L2731)
+
+[SceneLengthResolver.At](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLengthResolver.cs#L14) walks to the root twice, finds the root style and allocates an ancestor stack. Inline indentation and multiple paint consumers repeat this work. It also reproduces the all-axis query-container problem in [HCSR-156](#hcsr-156).
+
+**Recommendation** — Pass the existing context through flow and derive post-layout contexts from shared root data and per-axis container ancestry. Check edits to container size, writing mode and font metrics before enabling reuse.
+
+<a id="hcsr-214"></a>
+
+### HCSR-214 — Replay bookkeeping repeats recursive margin searches
+
+**Medium** · SceneLayoutSystem.cs · [1628–1632](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L1628) · [6807–6820](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6807) · [6823–6855](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutSystem.cs#L6823)
+
+After normal flow evaluates collapsed margins, [LayoutNode](thirdparty/hcsr_newest/src/Renderer.Scene/SceneLayoutReplay.cs#L35) performs both recursive searches again to record the result. Nested empty blocks can revisit every remaining descendant at every depth and allocate child arrays repeatedly.
+
+**Recommendation** — Return the resolved margin data from the flow calculation or memoize it within the attempt by constraint and context. Invalidate at replay restart and compare parent placement with a full pass.
