@@ -120,6 +120,8 @@ public:
 	const HTMLFrameMetadata &get_frame_metadata() const;
 	const HTMLGPUBackdropFrame &get_gpu_backdrop_frame() const;
 	const Vector<HTMLBackdropFilterRegion> &get_backdrop_filter_regions() const;
+	// Region descriptions for scripts, from metadata or from the GPU effects.
+	Array describe_backdrop_filter_regions() const;
 	const HTMLElementHit *find_hit_at(const Point2i &p_position) const;
 	bool hit_test(const Point2 &p_position, HTMLElementHit &r_hit) const;
 	Error mouse_move(const Point2 &p_position, int p_modifiers, bool &r_visual_state_changed);

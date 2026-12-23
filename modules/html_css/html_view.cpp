@@ -274,29 +274,6 @@ static Dictionary html_form_control_state_to_dictionary(const HTMLFormControlSta
 	return state;
 }
 
-static Dictionary html_backdrop_filter_region_to_dictionary(const HTMLBackdropFilterRegion &p_region) {
-	Dictionary region;
-	region[SNAME("element_id")] = p_region.element_id;
-	region[SNAME("bounds")] = p_region.bounds;
-	region[SNAME("blur_radius_css_px")] = p_region.blur_radius_css_px;
-	region[SNAME("border_radius_top_left")] = p_region.border_radius_top_left;
-	region[SNAME("border_radius_top_right")] = p_region.border_radius_top_right;
-	region[SNAME("border_radius_bottom_right")] = p_region.border_radius_bottom_right;
-	region[SNAME("border_radius_bottom_left")] = p_region.border_radius_bottom_left;
-	region[SNAME("opacity")] = p_region.opacity;
-	region[SNAME("flags")] = (int64_t)p_region.flags;
-	region[SNAME("supported")] = !p_region.has_unsupported_flags();
-	Array operations;
-	for (const HTMLBackdropFilterOperation &operation : p_region.filter_operations) {
-		Dictionary operation_data;
-		operation_data[SNAME("type")] = operation.type;
-		operation_data[SNAME("amount")] = operation.amount;
-		operations.push_back(operation_data);
-	}
-	region[SNAME("filter_operations")] = operations;
-	return region;
-}
-
 void HTMLView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_document", "document"), &HTMLView::set_document);
 	ClassDB::bind_method(D_METHOD("get_document"), &HTMLView::get_document);
@@ -1858,28 +1835,7 @@ bool HTMLView::is_backdrop_filter_enabled() const {
 }
 
 Array HTMLView::get_backdrop_filter_regions() const {
-	Array regions;
-	for (const HTMLBackdropFilterRegion &region : surface->get_backdrop_filter_regions()) {
-		regions.push_back(html_backdrop_filter_region_to_dictionary(region));
-	}
-	if (regions.is_empty()) {
-		for (const HTMLGPUBackdropEffect &effect : surface->get_gpu_backdrop_frame().effects) {
-			HTMLBackdropFilterRegion region;
-			region.bounds = effect.bounds;
-			region.blur_radius_css_px = effect.blur_radius_css_px;
-			region.border_radius_top_left = effect.border_radius_top_left;
-			region.border_radius_top_right = effect.border_radius_top_right;
-			region.border_radius_bottom_right = effect.border_radius_bottom_right;
-			region.border_radius_bottom_left = effect.border_radius_bottom_left;
-			region.opacity = effect.opacity;
-			region.flags = effect.flags;
-			region.filter_operations = effect.filter_operations;
-			Dictionary item = html_backdrop_filter_region_to_dictionary(region);
-			item["mask_id"] = effect.id;
-			regions.push_back(item);
-		}
-	}
-	return regions;
+	return surface->describe_backdrop_filter_regions();
 }
 
 Dictionary HTMLView::get_backdrop_filter_frame() const {
@@ -2199,6 +2155,11 @@ void HTMLView::gui_input(const Ref<InputEvent> &p_event) {
 			pointer_press_button = button_index;
 			const bool generation_bound_input = surface->uses_generation_bound_input();
 			const bool has_press_hit = _hit_test(html_position, pointer_press_hit);
+			// A press can arrive without earlier motion, for example from touch. Enter
+			// its target first, so cancelling it later reports the same phases.
+			if (has_press_hit && !pointer_press_hit.disabled && !(pointer_hover_active && _same_pointer_target(pointer_hover_hit, pointer_press_hit))) {
+				_update_host_pointer_hover(html_position);
+			}
 			const Error down_err = surface->mouse_down(html_position, html_button, _modifiers_from_event(mb, button_index, true), mb->is_double_click() ? 2 : 1);
 			surface->begin_host_input_transaction();
 			const bool used_surface_dispatch = _drain_surface_pointer_events(nullptr, !generation_bound_input, has_press_hit ? &pointer_press_hit : nullptr);

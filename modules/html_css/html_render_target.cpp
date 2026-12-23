@@ -67,29 +67,6 @@ static Dictionary html_render_target_form_control_state_to_dictionary(const HTML
 	return state;
 }
 
-static Dictionary html_render_target_backdrop_filter_region_to_dictionary(const HTMLBackdropFilterRegion &p_region) {
-	Dictionary region;
-	region[SNAME("element_id")] = p_region.element_id;
-	region[SNAME("bounds")] = p_region.bounds;
-	region[SNAME("blur_radius_css_px")] = p_region.blur_radius_css_px;
-	region[SNAME("border_radius_top_left")] = p_region.border_radius_top_left;
-	region[SNAME("border_radius_top_right")] = p_region.border_radius_top_right;
-	region[SNAME("border_radius_bottom_right")] = p_region.border_radius_bottom_right;
-	region[SNAME("border_radius_bottom_left")] = p_region.border_radius_bottom_left;
-	region[SNAME("opacity")] = p_region.opacity;
-	region[SNAME("flags")] = (int64_t)p_region.flags;
-	region[SNAME("supported")] = !p_region.has_unsupported_flags();
-	Array operations;
-	for (const HTMLBackdropFilterOperation &operation : p_region.filter_operations) {
-		Dictionary operation_data;
-		operation_data[SNAME("type")] = operation.type;
-		operation_data[SNAME("amount")] = operation.amount;
-		operations.push_back(operation_data);
-	}
-	region[SNAME("filter_operations")] = operations;
-	return region;
-}
-
 void HTMLRenderTarget::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_frame_synchronization"), &HTMLRenderTarget::get_frame_synchronization);
 	ClassDB::bind_method(D_METHOD("set_document", "document"), &HTMLRenderTarget::set_document);
@@ -254,11 +231,7 @@ Ref<Image> HTMLRenderTarget::get_image() const {
 }
 
 Array HTMLRenderTarget::get_backdrop_filter_regions() const {
-	Array regions;
-	for (const HTMLBackdropFilterRegion &region : surface->get_backdrop_filter_regions()) {
-		regions.push_back(html_render_target_backdrop_filter_region_to_dictionary(region));
-	}
-	return regions;
+	return surface->describe_backdrop_filter_regions();
 }
 
 void HTMLRenderTarget::render_now() {

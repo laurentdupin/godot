@@ -404,6 +404,54 @@ const Vector<HTMLBackdropFilterRegion> &HTMLRenderSurface::get_backdrop_filter_r
 	return frame_metadata.backdrop_filter_regions;
 }
 
+static Dictionary backdrop_filter_region_to_dictionary(const HTMLBackdropFilterRegion &p_region) {
+	Dictionary region;
+	region[SNAME("element_id")] = p_region.element_id;
+	region[SNAME("bounds")] = p_region.bounds;
+	region[SNAME("blur_radius_css_px")] = p_region.blur_radius_css_px;
+	region[SNAME("border_radius_top_left")] = p_region.border_radius_top_left;
+	region[SNAME("border_radius_top_right")] = p_region.border_radius_top_right;
+	region[SNAME("border_radius_bottom_right")] = p_region.border_radius_bottom_right;
+	region[SNAME("border_radius_bottom_left")] = p_region.border_radius_bottom_left;
+	region[SNAME("opacity")] = p_region.opacity;
+	region[SNAME("flags")] = (int64_t)p_region.flags;
+	region[SNAME("supported")] = !p_region.has_unsupported_flags();
+	Array operations;
+	for (const HTMLBackdropFilterOperation &operation : p_region.filter_operations) {
+		Dictionary operation_data;
+		operation_data[SNAME("type")] = operation.type;
+		operation_data[SNAME("amount")] = operation.amount;
+		operations.push_back(operation_data);
+	}
+	region[SNAME("filter_operations")] = operations;
+	return region;
+}
+
+Array HTMLRenderSurface::describe_backdrop_filter_regions() const {
+	Array regions;
+	for (const HTMLBackdropFilterRegion &region : get_backdrop_filter_regions()) {
+		regions.push_back(backdrop_filter_region_to_dictionary(region));
+	}
+	if (regions.is_empty()) {
+		for (const HTMLGPUBackdropEffect &effect : get_gpu_backdrop_frame().effects) {
+			HTMLBackdropFilterRegion region;
+			region.bounds = effect.bounds;
+			region.blur_radius_css_px = effect.blur_radius_css_px;
+			region.border_radius_top_left = effect.border_radius_top_left;
+			region.border_radius_top_right = effect.border_radius_top_right;
+			region.border_radius_bottom_right = effect.border_radius_bottom_right;
+			region.border_radius_bottom_left = effect.border_radius_bottom_left;
+			region.opacity = effect.opacity;
+			region.flags = effect.flags;
+			region.filter_operations = effect.filter_operations;
+			Dictionary item = backdrop_filter_region_to_dictionary(region);
+			item["mask_id"] = effect.id;
+			regions.push_back(item);
+		}
+	}
+	return regions;
+}
+
 const HTMLElementHit *HTMLRenderSurface::find_hit_at(const Point2i &p_position) const {
 	return frame_metadata.find_hit_at(p_position);
 }
