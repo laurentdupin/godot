@@ -1368,13 +1368,29 @@ void HTMLView::_update_host_pointer_hover(const Vector2 &p_html_position) {
 	}
 }
 
-void HTMLView::_clear_host_pointer_hover(const StringName &p_phase, MouseButton p_button) {
-	if (!pointer_hover_active) {
-		return;
-	}
-	_emit_pointer_phase(p_phase, pointer_hover_hit, pointer_last_html_position, p_button);
+void HTMLView::_end_host_pointer_interaction(const StringName &p_phase) {
+	const bool hovered = pointer_hover_active;
+	const bool pressed = pointer_press_active;
+	const HTMLElementHit hover_hit = pointer_hover_hit;
+	const HTMLElementHit press_hit = pointer_press_hit;
+	const MouseButton press_button = pointer_press_button;
+	const bool same_target = hovered && pressed && _same_pointer_target(hover_hit, press_hit);
+	// Handlers can start or cancel another interaction: clear this one first.
 	pointer_hover_active = false;
 	pointer_hover_hit = HTMLElementHit();
+	pointer_press_active = false;
+	pointer_press_button = MouseButton::NONE;
+	pointer_press_hit = HTMLElementHit();
+	// The press belongs to the element that received it, wherever the pointer went
+	// since, and names its button so handlers can release what they hold. That
+	// element already got its leave if the pointer is elsewhere now.
+	if (pressed) {
+		const StringName phase = p_phase == SNAME("leave") && !same_target ? SNAME("cancel") : p_phase;
+		_emit_pointer_phase(phase, press_hit, pointer_last_html_position, press_button);
+	}
+	if (hovered && !same_target) {
+		_emit_pointer_phase(pressed ? SNAME("leave") : p_phase, hover_hit, pointer_last_html_position, MouseButton::NONE);
+	}
 }
 
 bool HTMLView::_emit_surface_pointer_event(const HTMLPointerEvent &p_event) {
@@ -1472,8 +1488,9 @@ bool HTMLView::_drain_surface_pointer_events(bool *r_activation_emitted, bool p_
 }
 
 void HTMLView::_cancel_pointer_interaction(const StringName &p_phase) {
-	// Cancelling a press names the button that was held.
-	_clear_host_pointer_hover(p_phase, p_phase == SNAME("cancel") && pointer_press_active ? pointer_press_button : MouseButton::NONE);
+	const bool was_pressed = pointer_press_active;
+	const MouseButton cancelled_button = pointer_press_button;
+	_end_host_pointer_interaction(p_phase);
 	if (scrollbar_interaction_active) {
 		bool consumed = false;
 		surface->end_scrollbar_interaction(consumed);
@@ -1486,26 +1503,18 @@ void HTMLView::_cancel_pointer_interaction(const StringName &p_phase) {
 			: surface->pointer_cancel(pointer_last_html_position, 1);
 	const bool drained_pointer_events = native_cancel_error == OK && _drain_surface_pointer_events();
 	if (native_cancel_error == OK && (drained_pointer_events || surface->is_pointer_cancel_deferred())) {
-		pointer_press_active = false;
-		pointer_press_button = MouseButton::NONE;
-		pointer_press_hit = HTMLElementHit();
 		_queue_frame_render();
 		return;
 	}
 
-	if (!pointer_press_active) {
+	if (!was_pressed) {
 		return;
 	}
 
-	const MouseButton cancelled_button = pointer_press_button;
 	const HTMLSurfaceMouseButton html_button = _to_html_mouse_button(cancelled_button);
 	if (html_button != HTML_SURFACE_MOUSE_BUTTON_NONE) {
 		surface->mouse_up(pointer_last_html_position, html_button, 0, 1);
 	}
-	_emit_pointer_phase(p_phase, pointer_press_hit, pointer_last_html_position, cancelled_button);
-	pointer_press_active = false;
-	pointer_press_button = MouseButton::NONE;
-	pointer_press_hit = HTMLElementHit();
 	_queue_frame_render();
 }
 

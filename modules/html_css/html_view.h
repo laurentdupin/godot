@@ -153,7 +153,7 @@ private:
 	void _emit_activation(const HTMLElementHit &p_hit, const Vector2 &p_html_position, MouseButton p_button);
 	void _emit_pointer_phase(const StringName &p_phase, const HTMLElementHit &p_hit, const Vector2 &p_html_position, MouseButton p_button);
 	void _update_host_pointer_hover(const Vector2 &p_html_position);
-	void _clear_host_pointer_hover(const StringName &p_phase, MouseButton p_button = MouseButton::NONE);
+	void _end_host_pointer_interaction(const StringName &p_phase);
 	bool _drain_surface_pointer_events(bool *r_activation_emitted = nullptr, bool p_emit_events = true, const HTMLElementHit *p_pressed_hit = nullptr, const HTMLElementHit *p_released_hit = nullptr);
 	bool _emit_surface_pointer_event(const HTMLPointerEvent &p_event);
 	void _cancel_pointer_interaction(const StringName &p_phase);
