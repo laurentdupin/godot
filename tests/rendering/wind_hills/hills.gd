@@ -347,9 +347,9 @@ func update_weather() -> void:
 func _process(delta: float) -> void:
 	if not args.has("capture"):
 		var direction := Vector3(
-			int(Input.is_key_pressed(KEY_D)) - int(Input.is_key_pressed(KEY_A)),
-			int(Input.is_key_pressed(KEY_E)) - int(Input.is_key_pressed(KEY_Q)),
-			int(Input.is_key_pressed(KEY_S)) - int(Input.is_key_pressed(KEY_W))
+			int(Input.is_physical_key_pressed(KEY_D)) - int(Input.is_physical_key_pressed(KEY_A)),
+			int(Input.is_physical_key_pressed(KEY_E)) - int(Input.is_physical_key_pressed(KEY_Q)),
+			int(Input.is_physical_key_pressed(KEY_S)) - int(Input.is_physical_key_pressed(KEY_W))
 		)
 		var p := camera.position + camera.basis * direction.normalized() * delta * 5.0
 		p.z = clampf(p.z, -25.0, 9.0)
@@ -369,7 +369,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_pressed() and not event.is_echo():
-		match event.keycode:
+		match event.physical_keycode:
 			KEY_R:
 				camera.position = CAMERA
 				camera.look_at(Vector3(0, 5.2, -18))

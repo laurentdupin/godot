@@ -8,7 +8,9 @@ bin/godot.windows.editor.x86_64.exe --path tests/rendering/wind_hills --renderin
 
 The scene builds at runtime from a fixed seed. Forward+ selects hardware ProbeGI with full-length screen rays when Vulkan ray queries are available. The fallback uses compute ProbeGI. Both paths use full-resolution GI.
 
-| Key | Action |
+Controls use physical key positions. On French AZERTY, fly with Z Q S D, rise with E and descend with A.
+
+| Key (US QWERTY positions) | Action |
 | --- | --- |
 | Right mouse drag | Look around |
 | W A S D | Fly |
