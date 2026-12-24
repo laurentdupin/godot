@@ -79,6 +79,9 @@ layout(set = 0, binding = 19) uniform texture2D history; // The light found in t
 layout(set = 0, binding = 22) uniform texture2D last_frame; // The whole picture, including direct light.
 
 #define MAX_LIGHT_SAMPLES 2
+#ifndef TRACE_HARDWARE
+#define SCREEN_SHADOWS // The voxels are too large for the shadows between them.
+#endif
 #include "probe_gi_light_inc.glsl"
 
 // The distance between the probes that are used at a position, relative to the camera.
@@ -100,6 +103,7 @@ bool previous_uv(vec4 position, out vec2 uv) {
 }
 
 #define SCREEN_STEPS 20
+#define SCREEN_SHADOW_STEPS 12
 #define SCREEN_REFINE_STEPS 4
 
 mat4 screen_projection; // From view space to the depth buffer.
@@ -154,6 +158,20 @@ bool march_screen(ScreenRay ray, float max_distance, int steps, out float free, 
 	}
 	return false;
 }
+
+#ifdef SCREEN_SHADOWS
+bool screen_shadow(vec3 position, vec3 direction, float dist) {
+	mat3 to_view = transpose(mat3(scene_data.cam_transform));
+	vec3 relative = position - scene_data.cam_transform[3].xyz;
+	ScreenRay ray = screen_ray(to_view * relative, to_view * direction, 0.0);
+	ray.pixel_size = abs(scene_data.inv_projection[params.view_index][1][1] * ray.clip_origin.w) * 2.0 / float(scene_data.screen_size.y);
+	float free;
+	float blocked;
+	vec2 ndc;
+	float depth;
+	return march_screen(ray, min(dist, probe_spacing(relative)), SCREEN_SHADOW_STEPS, free, blocked, ndc, depth);
+}
+#endif
 
 // Follows a ray through the depth buffer, in view space. Returns if something blocks it, and the light that comes from there.
 bool trace_screen(vec3 origin, vec3 direction, float pixel_size, float max_distance, out vec3 light) {

@@ -289,7 +289,7 @@ func test_narrow_streets() -> void:
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_COMPUTE
 		var pixels := await capture(200)
 		check("Brightness of %s without short rays, compute" % streets, average(pixels) / average(reference), 0.9, 1.1)
-		check("Error of the worst 5%% of tiles in %s without short rays, compute" % streets, worst_tiles(pixels, reference), 0.0, 0.14 if sunny else 0.32)
+		check("Error of the worst 5%% of tiles in %s without short rays, compute" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.32)
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
 		pixels = await capture(200)
 		check("Brightness of %s without short rays, hardware" % streets, average(pixels) / average(reference), 0.9, 1.1)

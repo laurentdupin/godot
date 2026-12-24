@@ -113,6 +113,10 @@ layout(set = 1, binding = 1) uniform sampler sky_sampler;
 #define SKY_LOD 2.0
 #endif
 
+#ifdef SCREEN_SHADOWS
+bool screen_shadow(vec3 position, vec3 direction, float dist);
+#endif
+
 #ifndef MAX_LIGHT_SAMPLES
 #define MAX_LIGHT_SAMPLES 8
 #endif
@@ -466,6 +470,11 @@ vec3 light_surface(Light light, vec3 position, vec3 normal) {
 	if (attenuation < 0.00001 || (light.has_shadow && trace_shadow(position, normal, direction, dist))) {
 		return vec3(0.0);
 	}
+#ifdef SCREEN_SHADOWS
+	if (light.has_shadow && screen_shadow(position, direction, dist)) {
+		return vec3(0.0);
+	}
+#endif
 	return light.color * light.energy * attenuation;
 }
 
