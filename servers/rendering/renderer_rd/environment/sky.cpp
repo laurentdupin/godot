@@ -1383,6 +1383,7 @@ void SkyRD::update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, 
 			}
 			sky->processing_layer = 1;
 		}
+		sky->radiance_version++;
 		sky->baked_exposure = p_luminance_multiplier;
 		sky->reflection.dirty = false;
 

@@ -120,6 +120,7 @@ private:
 			uint64_t vertex_address = 0;
 			uint64_t index_address = 0;
 			uint64_t attribute_address = 0;
+			uint64_t attribute_version = 0; // Changes each time the attributes are updated.
 
 			struct LOD {
 				float edge_length = 0.0;
@@ -486,6 +487,7 @@ public:
 		uint64_t vertex_address = 0;
 		uint64_t index_address = 0;
 		uint64_t attribute_address = 0; // 0 without UVs and colors.
+		uint64_t attribute_version = 0;
 		uint32_t attribute_stride = 0;
 		uint32_t uv_offset = 0;
 		Vector2 uv_scale; // Only when compressed.

@@ -518,6 +518,8 @@ public:
 		float emission_energy = 1.0;
 		RID albedo_texture; // RenderingDevice textures.
 		RID emission_texture;
+		uint64_t albedo_texture_version = 0; // Changes with the contents.
+		uint64_t emission_texture_version = 0;
 		Vector2 uv_scale = Vector2(1, 1);
 		Vector2 uv_offset;
 		float specular = 0.5;

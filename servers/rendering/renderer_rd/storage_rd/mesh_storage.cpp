@@ -635,6 +635,7 @@ bool MeshStorage::mesh_surface_get_ray_tracing_data(void *p_surface, RayTracingS
 	r_data.blas = s->blas;
 	r_data.vertex_address = s->vertex_address;
 	r_data.index_address = s->index_address;
+	r_data.attribute_version = s->attribute_version;
 	r_data.has_color = s->attribute_address != 0 && (s->format & RSE::ARRAY_FORMAT_COLOR);
 	r_data.has_uv = s->attribute_address != 0 && (s->format & RSE::ARRAY_FORMAT_TEX_UV);
 	r_data.attribute_address = 0;
@@ -664,6 +665,7 @@ void MeshStorage::mesh_surface_update_attribute_region(RID p_mesh, int p_surface
 	const uint8_t *r = p_data.ptr();
 
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->attribute_buffer, p_offset, data_size, r);
+	mesh->surfaces[p_surface]->attribute_version++;
 }
 
 void MeshStorage::mesh_surface_update_skin_region(RID p_mesh, int p_surface, int p_offset, const Vector<uint8_t> &p_data) {

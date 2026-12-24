@@ -124,6 +124,7 @@ public:
 		float short_ray_length = 0.0;
 		uint32_t light_count = 0;
 		RID sky_texture;
+		uint64_t sky_version = 0;
 		uint32_t sky_mode = 0;
 		float sky_orientation[4] = {};
 		float sky_color[3] = {};
@@ -149,6 +150,7 @@ public:
 		RID instances_buffer;
 		uint32_t max_instances = 0;
 		uint64_t scene_hash = 0;
+		uint64_t content_hash = 0;
 		LocalVector<RID> material_textures;
 		RID materials_set; // Freed with its textures.
 

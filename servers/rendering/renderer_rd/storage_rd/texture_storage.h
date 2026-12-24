@@ -204,6 +204,8 @@ private:
 
 		RID streaming_state;
 
+		uint64_t content_version = 0; // Changes each time the pixels do, while the RD texture stays the same.
+
 		void cleanup();
 	};
 
@@ -504,6 +506,7 @@ private:
 
 	void _clear_render_target(RenderTarget *rt);
 	void _update_render_target(RenderTarget *rt);
+	void _render_target_contents_changed(RenderTarget *p_render_target);
 	void _create_render_target_backbuffer(RenderTarget *rt);
 	void _render_target_allocate_sdf(RenderTarget *rt);
 	void _render_target_clear_sdf(RenderTarget *rt);
@@ -651,6 +654,7 @@ public:
 	virtual uint64_t texture_get_native_handle(RID p_texture, bool p_srgb = false) const override;
 
 	//internal usage
+	uint64_t texture_get_content_version(RID p_texture) const;
 	_FORCE_INLINE_ TextureType texture_get_type(RID p_texture) {
 		RendererRD::TextureStorage::Texture *tex = texture_owner.get_or_null(p_texture);
 		if (tex == nullptr) {

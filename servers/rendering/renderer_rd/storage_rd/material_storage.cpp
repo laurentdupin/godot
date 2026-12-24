@@ -2647,7 +2647,7 @@ bool MaterialStorage::material_get_ray_tracing_data(RID p_material, RayTracingMa
 		HashMap<StringName, Variant>::ConstIterator E = material->params.find(p_name);
 		return E ? E->value : (material->shader->data ? material->shader->data->get_default_parameter(p_name) : Variant());
 	};
-	auto get_texture = [&](const StringName &p_name, RID &r_texture) {
+	auto get_texture = [&](const StringName &p_name, RID &r_texture, uint64_t &r_version) {
 		HashMap<StringName, Variant>::ConstIterator E = material->params.find(p_name);
 		if (!E || E->value.get_type() != Variant::RID) {
 			return true;
@@ -2660,6 +2660,7 @@ bool MaterialStorage::material_get_ray_tracing_data(RID p_material, RayTracingMa
 			return false;
 		}
 		r_texture = TextureStorage::get_singleton()->texture_get_rd_texture(texture, true);
+		r_version = TextureStorage::get_singleton()->texture_get_content_version(texture);
 		return r_texture.is_valid();
 	};
 
@@ -2676,11 +2677,11 @@ bool MaterialStorage::material_get_ray_tracing_data(RID p_material, RayTracingMa
 		const Color emission = get_param(SNAME("emission"));
 		r_data.emission_energy = get_param(SNAME("emission_energy"));
 		r_data.emission = emission.srgb_to_linear() * r_data.emission_energy;
-		if (!get_texture(SNAME("texture_emission"), r_data.emission_texture)) {
+		if (!get_texture(SNAME("texture_emission"), r_data.emission_texture, r_data.emission_texture_version)) {
 			return false;
 		}
 	}
-	return get_texture(SNAME("texture_albedo"), r_data.albedo_texture);
+	return get_texture(SNAME("texture_albedo"), r_data.albedo_texture, r_data.albedo_texture_version);
 }
 
 void MaterialStorage::material_set_next_pass(RID p_material, RID p_next_material) {

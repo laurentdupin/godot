@@ -1733,6 +1733,15 @@ void TextureStorage::_texture_2d_update(RID p_texture, const Ref<Image> &p_image
 	Ref<Image> validated = _validate_texture_format(p_image, f);
 
 	RD::get_singleton()->texture_update(tex->rd_texture, p_layer, validated->get_data());
+	tex->content_version++;
+}
+
+uint64_t TextureStorage::texture_get_content_version(RID p_texture) const {
+	const Texture *tex = texture_owner.get_or_null(p_texture);
+	if (tex && tex->proxy_to.is_valid()) {
+		tex = texture_owner.get_or_null(tex->proxy_to);
+	}
+	return tex ? tex->content_version : 0;
 }
 
 void TextureStorage::texture_2d_update(RID p_texture, const Ref<Image> &p_image, int p_layer) {
@@ -1864,6 +1873,7 @@ void TextureStorage::texture_drawable_blit_rect(const TypedArray<RID> &p_texture
 			}
 			srgb_mask += tex->drawable_type == RSE::TEXTURE_DRAWABLE_FORMAT_RGBA8_SRGB ? srgbMaskArray[i] : 0;
 			tar_textures[i] = tex->cached_rd_slices[p_to_mipmap];
+			tex->content_version++;
 		}
 
 		// Load and bind source textures, load default Black if source is bad.
@@ -5086,11 +5096,19 @@ RID TextureStorage::render_target_get_rd_backbuffer_framebuffer(RID p_render_tar
 	return rt->backbuffer_fb;
 }
 
+void TextureStorage::_render_target_contents_changed(RenderTarget *p_render_target) {
+	Texture *tex = get_texture(p_render_target->texture);
+	if (tex) {
+		tex->content_version++;
+	}
+}
+
 void TextureStorage::render_target_request_clear(RID p_render_target, const Color &p_clear_color) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 	rt->clear_requested = true;
 	rt->clear_color = p_clear_color;
+	_render_target_contents_changed(rt);
 }
 
 bool TextureStorage::render_target_is_clear_requested(RID p_render_target) {
@@ -5109,6 +5127,7 @@ void TextureStorage::render_target_disable_clear_request(RID p_render_target) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 	rt->clear_requested = false;
+	_render_target_contents_changed(rt); // Called each time something is drawn, even if the viewport is never cleared.
 }
 
 void TextureStorage::render_target_do_clear_request(RID p_render_target) {

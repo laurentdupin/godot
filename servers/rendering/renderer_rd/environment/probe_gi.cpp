@@ -277,6 +277,7 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 	thread_local HashMap<RID, InstanceData> materials;
 	thread_local HashMap<RID, uint32_t> texture_indices;
 	thread_local LocalVector<RID> textures;
+	uint64_t content_hash = hash_murmur3_one_64(0); // What the hash below doesn't include, as it doesn't need new acceleration structures.
 	materials.clear();
 	texture_indices.clear();
 	textures.clear();
@@ -307,17 +308,21 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 		MaterialStorage::RayTracingMaterial material;
 		if (material_storage->material_get_ray_tracing_data(p_material, material) && get_texture_index(material.albedo_texture, data.albedo_texture) && get_texture_index(material.emission_texture, data.emission_texture)) {
 			typedef MaterialStorage::RayTracingMaterial Data;
+			content_hash = hash_murmur3_one_64(material.albedo_texture.get_id(), content_hash);
+			content_hash = hash_murmur3_one_64(material.albedo_texture_version, content_hash);
+			content_hash = hash_murmur3_one_64(material.emission_texture.get_id(), content_hash);
+			content_hash = hash_murmur3_one_64(material.emission_texture_version, content_hash);
 			data.flags = Surface::FLAG_MATERIAL;
 			data.flags |= (material.flags & Data::FLAG_VERTEX_COLOR) ? Surface::FLAG_VERTEX_COLOR : 0;
 			data.flags |= (material.flags & Data::FLAG_VERTEX_COLOR_SRGB) ? Surface::FLAG_VERTEX_COLOR_SRGB : 0;
 			data.flags |= (material.flags & Data::FLAG_EMISSION_ADD) ? Surface::FLAG_EMISSION_ADD : 0;
+			if (material.emission_texture.is_null() && !(material.flags & Data::FLAG_EMISSION_ADD)) {
+				material.emission = Color(0, 0, 0); // It's multiplied with the default texture, which is black.
+			}
 			data.emission_energy = material.emission_energy * p_exposure_normalization;
 			for (int i = 0; i < 3; i++) {
 				data.albedo[i] = material.albedo[i];
 				data.emission[i] = material.emission[i] * p_exposure_normalization;
-			}
-			if (material.emission_texture.is_null() && !(material.flags & Data::FLAG_EMISSION_ADD)) {
-				material.emission = Color(0, 0, 0); // It's multiplied with the default texture, which is black.
 			}
 			for (int i = 0; i < 2; i++) {
 				data.uv_scale[i] = material.uv_scale[i];
@@ -371,6 +376,7 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 			data.flags |= Surface::FLAG_INDEX_16;
 		}
 
+		content_hash = hash_murmur3_one_64(rt_surface.attribute_version, content_hash);
 		hash = hash_murmur3_one_64(instance.blas.get_id(), hash);
 		hash = hash_murmur3_one_64(hash_murmur3_buffer(&data, sizeof(InstanceData)), hash);
 		hash = hash_murmur3_one_64(HashMapHasherDefault::hash(instance.transform.origin), hash);
@@ -381,6 +387,8 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 		instances.push_back(instance);
 		instances_data.push_back(data);
 	}
+
+	p_buffers->content_hash = content_hash;
 
 	bool textures_changed = textures.size() != p_buffers->material_textures.size();
 	for (uint32_t i = 0; i < textures.size() && !textures_changed; i++) {
@@ -535,6 +543,7 @@ void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const Rende
 	p_buffers->short_ray_length = scene_render->environment_get_probe_gi_short_ray_length(env);
 	p_buffers->light_count = trace_push_constant.light_count;
 	p_buffers->sky_texture = sky_texture;
+	p_buffers->sky_version = p_sky ? p_sky->radiance_version : 0;
 	p_buffers->sky_mode = trace_push_constant.sky_mode;
 	memcpy(p_buffers->sky_orientation, trace_push_constant.sky_orientation, sizeof(p_buffers->sky_orientation));
 	memcpy(p_buffers->sky_color, trace_push_constant.sky_color, sizeof(p_buffers->sky_color));
@@ -840,7 +849,9 @@ void ProbeGI::_trace_reference(Buffers *p_buffers, RID p_depth, RID p_normal_rou
 	uint64_t hash = hash_murmur3_buffer(&push_constant, sizeof(ReferencePushConstant), p_buffers->scene_hash);
 	hash = hash_murmur3_one_64(p_buffers->scene_hash, hash);
 	hash = hash_murmur3_one_64(p_buffers->lights_hash, hash);
+	hash = hash_murmur3_one_64(p_buffers->content_hash, hash);
 	hash = hash_murmur3_one_64(p_buffers->sky_texture.get_id(), hash);
+	hash = hash_murmur3_one_64(p_buffers->sky_version, hash);
 	hash = hash_murmur3_one_64(hash_murmur3_buffer(&p_cam_transform, sizeof(Transform3D)), hash);
 	Projection projection = p_projection;
 	projection.columns[2][0] = 0.0; // Changed every frame by TAA.

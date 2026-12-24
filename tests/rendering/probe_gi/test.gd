@@ -40,6 +40,7 @@ func _ready() -> void:
 	if hardware:
 		await run(test_directional_sky)
 		await run(test_materials)
+		await run(test_reference_restarts)
 		await run(test_against_reference)
 		await run(test_narrow_streets)
 	else:
@@ -123,6 +124,13 @@ func average(pixels: PackedFloat32Array) -> float:
 	for value in pixels:
 		sum += value
 	return sum / pixels.size()
+
+
+func average_color(pixels: PackedFloat32Array) -> Color:
+	var sum := Color.BLACK
+	for i in range(0, pixels.size(), 3):
+		sum += Color(pixels[i], pixels[i + 1], pixels[i + 2])
+	return sum / (pixels.size() / 3)
 
 
 # The size of the penumbra must match the angular diameter, no matter how far the shadow camera is.
@@ -329,6 +337,57 @@ func test_materials() -> void:
 			check("Light from the red half with %s" % test, minf(top.r, bottom.g), 0.1, 1.0)
 			# The halves of the vertex colors blend into each other.
 			check("Color of the light with %s" % test, maxf(top.g / top.r, bottom.r / bottom.g), 0.0, 0.5 if test.contains("vertex") else 0.35)
+
+
+# The reference averages frames as long as nothing changes, so it must notice every change.
+func test_reference_restarts() -> void:
+	new_scene()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.position = Vector3(0, 0, 5)
+	camera.rotation = Vector3.ZERO
+	camera.size = 1.0
+	var wall := QuadMesh.new()
+	wall.size = Vector2(4, 4)
+	add_mesh(wall, Vector3.ZERO, material(Color(0.8, 0.8, 0.8)))
+	var images: Array[Image] = []
+	for color: Color in [Color.RED, Color.GREEN, Color.BLUE]:
+		var image := Image.create(4, 4, false, Image.FORMAT_RGB8)
+		image.fill(color)
+		images.push_back(image)
+	var plate := material(Color.WHITE)
+	plate.emission_enabled = true
+	plate.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	plate.emission = Color.WHITE
+	plate.emission_texture = ImageTexture.create_from_image(images[0])
+	var instance := add_mesh(QuadMesh.new(), Vector3(0, 0, 0.5), plate)
+	instance.rotation_degrees = Vector3(0, 180, 0)
+	environment.probe_gi_enabled = true
+	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
+	await capture(200)
+	plate.emission_texture = ImageTexture.create_from_image(images[1])
+	var color := average_color(await capture(20))
+	check("Old light in the reference after replacing a texture", color.r / color.g, 0.0, 0.05)
+	await capture(200)
+	(plate.emission_texture as ImageTexture).update(images[2])
+	color = average_color(await capture(20))
+	check("Old light in the reference after updating a texture", color.g / color.b, 0.0, 0.05)
+
+	instance.visible = false
+	var sky := ProceduralSkyMaterial.new()
+	sky.sky_top_color = Color.RED
+	sky.sky_horizon_color = Color.RED
+	sky.ground_bottom_color = Color.RED
+	sky.ground_horizon_color = Color.RED
+	environment.sky = Sky.new()
+	environment.sky.sky_material = sky
+	environment.background_mode = Environment.BG_SKY
+	await capture(200)
+	sky.sky_top_color = Color.GREEN
+	sky.sky_horizon_color = Color.GREEN
+	sky.ground_bottom_color = Color.GREEN
+	sky.ground_horizon_color = Color.GREEN
+	color = average_color(await capture(20))
+	check("Old light in the reference after changing the sky", absf(color.r / color.g), 0.0, 0.05)
 
 
 # Small colored details, contact shadows and several bounces.

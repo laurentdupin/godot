@@ -279,6 +279,7 @@ public:
 		RSE::SkyMode internal_mode = RSE::SKY_MODE_INCREMENTAL; // When using SKY_MODE_AUTOMATIC, this is the mode used internally.
 
 		ReflectionData reflection;
+		uint64_t radiance_version = 0; // Changes each time the sky is rendered to the radiance texture.
 		bool dirty = false;
 		int processing_layer = 0;
 		Sky *dirty_list = nullptr;
