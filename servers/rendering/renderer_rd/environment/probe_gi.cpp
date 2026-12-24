@@ -316,6 +316,9 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 				data.albedo[i] = material.albedo[i];
 				data.emission[i] = material.emission[i] * p_exposure_normalization;
 			}
+			if (material.emission_texture.is_null() && !(material.flags & Data::FLAG_EMISSION_ADD)) {
+				material.emission = Color(0, 0, 0); // It's multiplied with the default texture, which is black.
+			}
 			for (int i = 0; i < 2; i++) {
 				data.uv_scale[i] = material.uv_scale[i];
 				data.uv_offset[i] = material.uv_offset[i];

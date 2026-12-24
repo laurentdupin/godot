@@ -294,8 +294,6 @@ bool fetch_triangle_material(Hit hit, out vec3 albedo, out vec3 emission) {
 		if (instance.emission_texture != NO_TEXTURE) {
 			vec3 texel = sample_material(instance.emission_texture, uv, footprint);
 			emission = bool(instance.flags & INSTANCE_FLAG_EMISSION_ADD) ? emission + texel * instance.emission_energy : emission * texel;
-		} else if (!bool(instance.flags & INSTANCE_FLAG_EMISSION_ADD)) {
-			emission = vec3(0.0); // The default texture is black.
 		}
 	}
 	if (bool(instance.flags & INSTANCE_FLAG_VERTEX_COLOR)) {

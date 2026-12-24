@@ -281,7 +281,9 @@ func test_materials() -> void:
 	no_uvs[Mesh.ARRAY_COLOR] = colors
 	with_uvs[Mesh.ARRAY_COLOR] = colors
 
-	for test: String in ["texture", "vertex colors", "vertex colors without UVs", "compressed vertex colors without UVs"]:
+	for test: String in ["texture", "vertex colors", "vertex colors without UVs", "compressed vertex colors without UVs",
+			"added emission", "multiplied emission", "added emission texture", "multiplied emission texture",
+			"added emission with an albedo texture", "multiplied emission with an albedo texture"]:
 		new_scene()
 		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 		camera.position = Vector3(0, 0, 5)
