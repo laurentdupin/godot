@@ -161,6 +161,14 @@ private:
 		float ssil_normal_rejection = 1.0;
 
 		// SDFGI
+		bool probe_gi_enabled = false;
+		RSE::EnvironmentProbeGITracing probe_gi_tracing = RSE::ENV_PROBE_GI_TRACING_AUTO;
+		int probe_gi_cascades = 4;
+		float probe_gi_probe_spacing = 1.0;
+		int probe_gi_rays_per_probe = 64;
+		float probe_gi_energy = 1.0;
+		float probe_gi_short_ray_length = 0.0; // 0 if disabled.
+
 		bool sdfgi_enabled = false;
 		int sdfgi_cascades = 4;
 		float sdfgi_min_cell_size = 0.2;
@@ -314,6 +322,15 @@ public:
 	// SDFGI
 	void environment_set_sdfgi(RID p_env, bool p_enable, int p_cascades, float p_min_cell_size, RSE::EnvironmentSDFGIYScale p_y_scale, bool p_use_occlusion, float p_bounce_feedback, bool p_read_sky, float p_energy, float p_normal_bias, float p_probe_bias);
 	bool environment_get_sdfgi_enabled(RID p_env) const;
+	void environment_set_probe_gi(RID p_env, bool p_enable, RSE::EnvironmentProbeGITracing p_tracing, int p_cascades, float p_probe_spacing, int p_rays_per_probe, float p_energy, float p_short_ray_length);
+	bool environment_get_probe_gi_enabled(RID p_env) const;
+	RSE::EnvironmentProbeGITracing environment_get_probe_gi_tracing(RID p_env) const;
+	int environment_get_probe_gi_rays_per_probe(RID p_env) const;
+	float environment_get_probe_gi_energy(RID p_env) const;
+	float environment_get_probe_gi_short_ray_length(RID p_env) const;
+	int environment_get_probe_gi_cascades(RID p_env) const;
+	float environment_get_probe_gi_probe_spacing(RID p_env) const;
+
 	int environment_get_sdfgi_cascades(RID p_env) const;
 	float environment_get_sdfgi_min_cell_size(RID p_env) const;
 	bool environment_get_sdfgi_use_occlusion(RID p_env) const;

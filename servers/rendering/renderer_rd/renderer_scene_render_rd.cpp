@@ -1352,7 +1352,7 @@ bool RendererSceneRenderRD::_needs_post_prepass_render(RenderDataRD *p_render_da
 
 void RendererSceneRenderRD::_post_prepass_render(RenderDataRD *p_render_data, bool p_use_gi) {
 	if (p_render_data->render_buffers.is_valid() && p_use_gi) {
-		if (!p_render_data->render_buffers->has_custom_data(RB_SCOPE_SDFGI)) {
+		if (!p_render_data->render_buffers->has_custom_data(RB_SCOPE_SDFGI) || p_render_data->render_buffers->has_custom_data(RB_SCOPE_PROBE_GI)) {
 			return;
 		}
 
@@ -1814,6 +1814,7 @@ void RendererSceneRenderRD::init() {
 
 	if (is_dynamic_gi_supported()) {
 		gi.init(&sky);
+		probe_gi.init(&sky);
 	}
 
 	{ //decals
@@ -1915,6 +1916,7 @@ RendererSceneRenderRD::~RendererSceneRenderRD() {
 	}
 
 	if (is_dynamic_gi_supported()) {
+		probe_gi.free();
 		gi.free();
 	}
 

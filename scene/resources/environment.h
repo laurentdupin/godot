@@ -70,6 +70,12 @@ public:
 		TONE_MAPPER_AGX,
 	};
 
+	enum ProbeGITracing {
+		PROBE_GI_TRACING_AUTO,
+		PROBE_GI_TRACING_COMPUTE,
+		PROBE_GI_TRACING_HARDWARE,
+	};
+
 	enum SDFGIYScale {
 		SDFGI_Y_SCALE_50_PERCENT,
 		SDFGI_Y_SCALE_75_PERCENT,
@@ -148,6 +154,17 @@ private:
 	float ssil_normal_rejection = 1.0;
 
 	void _update_ssil();
+
+	// Probe GI
+	bool probe_gi_enabled = false;
+	ProbeGITracing probe_gi_tracing = PROBE_GI_TRACING_AUTO;
+	int probe_gi_cascades = 4;
+	float probe_gi_probe_spacing = 1.0;
+	int probe_gi_rays_per_probe = 64;
+	float probe_gi_energy = 1.0;
+	bool probe_gi_short_rays_enabled = false;
+	float probe_gi_short_rays_length = 2.0;
+	void _update_probe_gi();
 
 	// SDFGI
 	bool sdfgi_enabled = false;
@@ -323,6 +340,24 @@ public:
 	void set_ssil_normal_rejection(float p_normal_rejection);
 	float get_ssil_normal_rejection() const;
 
+	// Probe GI
+	void set_probe_gi_enabled(bool p_enabled);
+	bool is_probe_gi_enabled() const;
+	void set_probe_gi_tracing(ProbeGITracing p_tracing);
+	ProbeGITracing get_probe_gi_tracing() const;
+	void set_probe_gi_cascades(int p_amount);
+	int get_probe_gi_cascades() const;
+	void set_probe_gi_probe_spacing(float p_spacing);
+	float get_probe_gi_probe_spacing() const;
+	void set_probe_gi_rays_per_probe(int p_amount);
+	int get_probe_gi_rays_per_probe() const;
+	void set_probe_gi_energy(float p_energy);
+	float get_probe_gi_energy() const;
+	void set_probe_gi_short_rays_enabled(bool p_enabled);
+	bool is_probe_gi_short_rays_enabled() const;
+	void set_probe_gi_short_rays_length(float p_length);
+	float get_probe_gi_short_rays_length() const;
+
 	// SDFGI
 	void set_sdfgi_enabled(bool p_enabled);
 	bool is_sdfgi_enabled() const;
@@ -457,6 +492,7 @@ VARIANT_ENUM_CAST(Environment::BGMode)
 VARIANT_ENUM_CAST(Environment::AmbientSource)
 VARIANT_ENUM_CAST(Environment::ReflectionSource)
 VARIANT_ENUM_CAST(Environment::ToneMapper)
+VARIANT_ENUM_CAST(Environment::ProbeGITracing)
 VARIANT_ENUM_CAST(Environment::SDFGIYScale)
 VARIANT_ENUM_CAST(Environment::GlowBlendMode)
 VARIANT_ENUM_CAST(Environment::FogMode)

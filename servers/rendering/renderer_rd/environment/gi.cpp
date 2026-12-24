@@ -30,6 +30,8 @@
 
 #include "gi.h"
 
+#include "probe_gi.h"
+
 #include "core/config/project_settings.h"
 #include "core/math/geometry_3d.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
@@ -4037,6 +4039,17 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		scene_data.screen_size[1] = internal_size.y;
 
 		RD::get_singleton()->buffer_update(rbgi->scene_data_ubo, 0, sizeof(SceneData), &scene_data);
+	}
+
+	if (p_render_buffers->has_custom_data(RB_SCOPE_PROBE_GI)) {
+		Ref<ProbeGI::Buffers> probe_gi = p_render_buffers->get_custom_data(RB_SCOPE_PROBE_GI);
+		Projection correction;
+		correction.set_depth_correction(true);
+		for (uint32_t v = 0; v < p_view_count; v++) {
+			probe_gi->get_probe_gi()->resolve(probe_gi, p_render_buffers->get_depth_texture(v), p_normal_roughness_slices[v], p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_AMBIENT, v, 0), p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0), rbgi->scene_data_ubo, internal_size, v, correction * p_projections[v], p_cam_transform, rbgi->using_half_size_gi);
+		}
+		RD::get_singleton()->draw_command_end_label();
+		return;
 	}
 
 	// Now compute the contents of our buffers.

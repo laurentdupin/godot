@@ -3707,6 +3707,26 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 			sdfgi_update_data.positional_light_instances = scenario->dynamic_lights.ptr();
 			sdfgi_update_data.positional_light_count = scenario->dynamic_lights.size();
 		}
+
+		probe_gi_lights.clear();
+		probe_gi_instances.clear();
+		if (p_reflection_probe.is_null() && p_environment.is_valid() && environment_get_probe_gi_enabled(p_environment)) {
+			// Rays go everywhere, so nothing can be culled by the camera.
+			for (uint64_t i = 0; i < scenario->instance_data.size(); i++) {
+				const InstanceData &idata = scenario->instance_data[i];
+				const uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
+				if (base_type == RSE::INSTANCE_LIGHT) {
+					const InstanceLightData *light = static_cast<const InstanceLightData *>(idata.instance->base_data);
+					if (light->bake_mode != RSE::LIGHT_BAKE_DISABLED) {
+						probe_gi_lights.push_back(light->instance);
+					}
+				} else if (((1 << base_type) & RSE::INSTANCE_GEOMETRY_MASK) && (idata.flags & InstanceData::FLAG_USES_BAKED_LIGHT) && (p_visible_layers & idata.layer_mask)) {
+					probe_gi_instances.push_back(idata.instance_geometry);
+				}
+			}
+		}
+		sdfgi_update_data.probe_gi_lights = &probe_gi_lights;
+		sdfgi_update_data.probe_gi_instances = &probe_gi_instances;
 	}
 
 	//append the directional lights to the lights culled

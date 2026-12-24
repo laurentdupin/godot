@@ -469,6 +469,84 @@ void Environment::_update_ssil() {
 			ssil_normal_rejection);
 }
 
+// Probe GI
+
+void Environment::set_probe_gi_enabled(bool p_enabled) {
+	probe_gi_enabled = p_enabled;
+	_update_probe_gi();
+}
+
+bool Environment::is_probe_gi_enabled() const {
+	return probe_gi_enabled;
+}
+
+void Environment::set_probe_gi_tracing(ProbeGITracing p_tracing) {
+	probe_gi_tracing = p_tracing;
+	_update_probe_gi();
+}
+
+Environment::ProbeGITracing Environment::get_probe_gi_tracing() const {
+	return probe_gi_tracing;
+}
+
+void Environment::set_probe_gi_cascades(int p_amount) {
+	probe_gi_cascades = CLAMP(p_amount, 1, 8);
+	_update_probe_gi();
+}
+
+int Environment::get_probe_gi_cascades() const {
+	return probe_gi_cascades;
+}
+
+void Environment::set_probe_gi_probe_spacing(float p_spacing) {
+	probe_gi_probe_spacing = MAX(p_spacing, 0.05f);
+	_update_probe_gi();
+}
+
+float Environment::get_probe_gi_probe_spacing() const {
+	return probe_gi_probe_spacing;
+}
+
+void Environment::set_probe_gi_rays_per_probe(int p_amount) {
+	probe_gi_rays_per_probe = CLAMP(p_amount, 8, 512);
+	_update_probe_gi();
+}
+
+int Environment::get_probe_gi_rays_per_probe() const {
+	return probe_gi_rays_per_probe;
+}
+
+void Environment::set_probe_gi_energy(float p_energy) {
+	probe_gi_energy = p_energy;
+	_update_probe_gi();
+}
+
+float Environment::get_probe_gi_energy() const {
+	return probe_gi_energy;
+}
+
+void Environment::set_probe_gi_short_rays_enabled(bool p_enabled) {
+	probe_gi_short_rays_enabled = p_enabled;
+	_update_probe_gi();
+}
+
+bool Environment::is_probe_gi_short_rays_enabled() const {
+	return probe_gi_short_rays_enabled;
+}
+
+void Environment::set_probe_gi_short_rays_length(float p_length) {
+	probe_gi_short_rays_length = MAX(p_length, 0.01f);
+	_update_probe_gi();
+}
+
+float Environment::get_probe_gi_short_rays_length() const {
+	return probe_gi_short_rays_length;
+}
+
+void Environment::_update_probe_gi() {
+	RS::get_singleton()->environment_set_probe_gi(environment, probe_gi_enabled, RSE::EnvironmentProbeGITracing(probe_gi_tracing), probe_gi_cascades, probe_gi_probe_spacing, probe_gi_rays_per_probe, probe_gi_energy, probe_gi_short_rays_enabled ? probe_gi_short_rays_length : 0.0f);
+}
+
 // SDFGI
 
 void Environment::set_sdfgi_enabled(bool p_enabled) {
@@ -1387,6 +1465,35 @@ void Environment::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "ssil_sharpness", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_ssil_sharpness", "get_ssil_sharpness");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "ssil_normal_rejection", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_ssil_normal_rejection", "get_ssil_normal_rejection");
 
+	// Probe GI
+
+	ClassDB::bind_method(D_METHOD("set_probe_gi_enabled", "enabled"), &Environment::set_probe_gi_enabled);
+	ClassDB::bind_method(D_METHOD("is_probe_gi_enabled"), &Environment::is_probe_gi_enabled);
+	ClassDB::bind_method(D_METHOD("set_probe_gi_tracing", "tracing"), &Environment::set_probe_gi_tracing);
+	ClassDB::bind_method(D_METHOD("get_probe_gi_tracing"), &Environment::get_probe_gi_tracing);
+	ClassDB::bind_method(D_METHOD("set_probe_gi_cascades", "amount"), &Environment::set_probe_gi_cascades);
+	ClassDB::bind_method(D_METHOD("get_probe_gi_cascades"), &Environment::get_probe_gi_cascades);
+	ClassDB::bind_method(D_METHOD("set_probe_gi_probe_spacing", "spacing"), &Environment::set_probe_gi_probe_spacing);
+	ClassDB::bind_method(D_METHOD("get_probe_gi_probe_spacing"), &Environment::get_probe_gi_probe_spacing);
+	ClassDB::bind_method(D_METHOD("set_probe_gi_rays_per_probe", "amount"), &Environment::set_probe_gi_rays_per_probe);
+	ClassDB::bind_method(D_METHOD("get_probe_gi_rays_per_probe"), &Environment::get_probe_gi_rays_per_probe);
+	ClassDB::bind_method(D_METHOD("set_probe_gi_energy", "energy"), &Environment::set_probe_gi_energy);
+	ClassDB::bind_method(D_METHOD("get_probe_gi_energy"), &Environment::get_probe_gi_energy);
+	ClassDB::bind_method(D_METHOD("set_probe_gi_short_rays_enabled", "enabled"), &Environment::set_probe_gi_short_rays_enabled);
+	ClassDB::bind_method(D_METHOD("is_probe_gi_short_rays_enabled"), &Environment::is_probe_gi_short_rays_enabled);
+	ClassDB::bind_method(D_METHOD("set_probe_gi_short_rays_length", "length"), &Environment::set_probe_gi_short_rays_length);
+	ClassDB::bind_method(D_METHOD("get_probe_gi_short_rays_length"), &Environment::get_probe_gi_short_rays_length);
+
+	ADD_GROUP("Probe GI", "probe_gi_");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "probe_gi_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_probe_gi_enabled", "is_probe_gi_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "probe_gi_tracing", PROPERTY_HINT_ENUM, "Auto,Compute,Hardware"), "set_probe_gi_tracing", "get_probe_gi_tracing");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "probe_gi_cascades", PROPERTY_HINT_RANGE, "1,8,1"), "set_probe_gi_cascades", "get_probe_gi_cascades");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "probe_gi_probe_spacing", PROPERTY_HINT_RANGE, "0.05,16,0.01,or_greater,suffix:m"), "set_probe_gi_probe_spacing", "get_probe_gi_probe_spacing");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "probe_gi_rays_per_probe", PROPERTY_HINT_RANGE, "8,512,8"), "set_probe_gi_rays_per_probe", "get_probe_gi_rays_per_probe");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "probe_gi_energy", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_probe_gi_energy", "get_probe_gi_energy");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "probe_gi_short_rays_enabled"), "set_probe_gi_short_rays_enabled", "is_probe_gi_short_rays_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "probe_gi_short_rays_length", PROPERTY_HINT_RANGE, "0.1,16,0.01,or_greater,suffix:m"), "set_probe_gi_short_rays_length", "get_probe_gi_short_rays_length");
+
 	// SDFGI
 
 	ClassDB::bind_method(D_METHOD("set_sdfgi_enabled", "enabled"), &Environment::set_sdfgi_enabled);
@@ -1629,6 +1736,10 @@ void Environment::_bind_methods() {
 	BIND_ENUM_CONSTANT(FOG_MODE_EXPONENTIAL);
 	BIND_ENUM_CONSTANT(FOG_MODE_DEPTH);
 
+	BIND_ENUM_CONSTANT(PROBE_GI_TRACING_AUTO);
+	BIND_ENUM_CONSTANT(PROBE_GI_TRACING_COMPUTE);
+	BIND_ENUM_CONSTANT(PROBE_GI_TRACING_HARDWARE);
+
 	BIND_ENUM_CONSTANT(SDFGI_Y_SCALE_50_PERCENT);
 	BIND_ENUM_CONSTANT(SDFGI_Y_SCALE_75_PERCENT);
 	BIND_ENUM_CONSTANT(SDFGI_Y_SCALE_100_PERCENT);
@@ -1653,6 +1764,7 @@ Environment::Environment() {
 	_update_ssr();
 	_update_ssao();
 	_update_ssil();
+	_update_probe_gi();
 	_update_sdfgi();
 	_update_glow();
 	_update_fog();

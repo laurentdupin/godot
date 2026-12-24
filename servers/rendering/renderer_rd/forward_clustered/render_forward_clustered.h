@@ -274,6 +274,7 @@ private:
 
 	// When changing any of these enums, remember to change the corresponding enums in the shader files as well.
 	enum {
+		INSTANCE_DATA_FLAG_MIRRORED = 1 << 1,
 		INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT = 1 << 2,
 		INSTANCE_DATA_FLAGS_DYNAMIC = 1 << 3,
 		INSTANCE_DATA_FLAGS_NON_UNIFORM_SCALE = 1 << 4,
@@ -777,6 +778,7 @@ private:
 
 	/* SDFGI */
 	void _update_sdfgi(RenderDataRD *p_render_data);
+	void _update_probe_gi(RenderDataRD *p_render_data, Ref<RendererRD::GI::SDFGI> p_sdfgi);
 
 	/* Volumetric fog */
 	RID shadow_sampler;

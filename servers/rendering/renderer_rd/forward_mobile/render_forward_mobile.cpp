@@ -2171,7 +2171,7 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, uint
 #endif
 		}
 
-		instance_data.flags = inst->flags_cache;
+		instance_data.flags = inst->flags_cache | (inst->mirror ? INSTANCE_DATA_FLAG_MIRRORED : 0);
 		instance_data.gi_offset = inst->gi_offset_cache;
 		instance_data.layer_mask = inst->layer_mask;
 		instance_data.instance_uniforms_ofs = uint32_t(inst->shader_uniforms_offset);

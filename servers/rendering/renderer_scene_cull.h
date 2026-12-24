@@ -1014,6 +1014,8 @@ public:
 
 	RendererSceneRender::RenderSDFGIData render_sdfgi_data[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
 	RendererSceneRender::RenderSDFGIUpdateData sdfgi_update_data;
+	LocalVector<RID> probe_gi_lights;
+	LocalVector<RenderGeometryInstance *> probe_gi_instances;
 
 	uint32_t thread_cull_threshold = 200;
 
@@ -1352,6 +1354,8 @@ public:
 	// SDFGI
 
 	PASS11(environment_set_sdfgi, RID, bool, int, float, RSE::EnvironmentSDFGIYScale, bool, float, bool, float, float, float)
+	PASS8(environment_set_probe_gi, RID, bool, RSE::EnvironmentProbeGITracing, int, float, int, float, float)
+	PASS1RC(bool, environment_get_probe_gi_enabled, RID)
 
 	PASS1RC(bool, environment_get_sdfgi_enabled, RID)
 	PASS1RC(int, environment_get_sdfgi_cascades, RID)

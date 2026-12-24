@@ -381,6 +381,7 @@ private:
 	virtual uint32_t get_max_lights_per_mesh() override;
 
 	enum {
+		INSTANCE_DATA_FLAG_REVERSED_WINDING = 1 << 1,
 		INSTANCE_DATA_FLAGS_DYNAMIC = 1 << 3,
 		INSTANCE_DATA_FLAGS_NON_UNIFORM_SCALE = 1 << 4,
 		INSTANCE_DATA_FLAG_USE_GI_BUFFERS = 1 << 5,
@@ -683,6 +684,7 @@ private:
 		GeometryInstanceSurface **elements = nullptr;
 		int element_count = 0;
 		bool reverse_cull = false;
+		bool reversed_winding = false; // Unlike reverse_cull, not affected by the culling settings of lights.
 		uint64_t spec_constant_base_flags = 0;
 		bool force_wireframe = false;
 		Vector2 uv_offset = Vector2(0, 0);
@@ -691,6 +693,7 @@ private:
 			elements = p_elements;
 			element_count = p_element_count;
 			reverse_cull = p_reverse_cull;
+			reversed_winding = p_reverse_cull;
 			spec_constant_base_flags = p_spec_constant_base_flags;
 			force_wireframe = p_force_wireframe;
 			uv_offset = p_uv_offset;

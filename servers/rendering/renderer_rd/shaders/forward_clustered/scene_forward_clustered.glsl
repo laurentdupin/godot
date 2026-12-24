@@ -1046,6 +1046,11 @@ layout(location = 2) out vec2 motion_vector;
 #define SPECULAR_SCHLICK_GGX
 #endif
 
+// Custom light functions and stylized specular modes balance direct diffuse and specular light themselves.
+#if defined(SPECULAR_SCHLICK_GGX) && !defined(DIFFUSE_TOON) && !defined(LIGHT_CODE_USED)
+#define DIFFUSE_LAYER_WEIGHT_USED
+#endif
+
 #include "../scene_forward_gi_inc.glsl"
 #include "../scene_forward_lights_inc.glsl"
 
@@ -1223,10 +1228,14 @@ void fragment_shader(in SceneData scene_data) {
 	vec3 tangent = vec3(0.0);
 #endif
 
+	// Mirrored instances and views swap the winding order, which culling accounts for on the CPU.
+	bool reversed_winding = bool(instances.data[instance_index].flags & INSTANCE_FLAGS_MIRRORED) != bool(scene_data.flags & SCENE_DATA_FLAGS_REVERSED_WINDING);
+	bool is_front_face = gl_FrontFacing != reversed_winding;
+
 #ifdef NORMAL_USED
 	vec3 normal_highp = normal_interp;
 #if defined(DO_SIDE_CHECK)
-	if (!gl_FrontFacing) {
+	if (!is_front_face) {
 		normal_highp = -normal_highp;
 	}
 #endif // DO_SIDE_CHECK
@@ -2324,6 +2333,20 @@ void fragment_shader(in SceneData scene_data) {
 	f0 = mix(f0, f0_Clear_Coat_To_Surface(f0), clearcoat);
 #endif
 
+#if !defined(DIFFUSE_TOON)
+	float NdotV = clamp(dot(normal, view), 0.0001, 1.0);
+	vec2 envBRDF = prefiltered_dfg(roughness, NdotV);
+	// Light reflected by the dielectric specular layer doesn't reach the diffuse layer below it.
+	// Metals have no diffuse layer, so only the dielectric reflectance matters here.
+	vec3 dielectric_f0 = F0(half(0.0), specular, albedo);
+#ifdef LIGHT_CLEARCOAT_USED
+	dielectric_f0 = mix(dielectric_f0, f0_Clear_Coat_To_Surface(dielectric_f0), clearcoat);
+#endif
+	float dielectric_f90 = clamp(50.0 * dielectric_f0.g, 0.0, 1.0);
+	float dielectric_reflectance = get_energy_compensation(dielectric_f0, envBRDF.y).g * ((dielectric_f90 - dielectric_f0.g) * envBRDF.x + dielectric_f0.g * envBRDF.y);
+	float diffuse_layer_weight = 1.0 - clamp(dielectric_reflectance, 0.0, 1.0);
+#endif // !DIFFUSE_TOON
+
 #ifndef AMBIENT_LIGHT_DISABLED
 	{
 #if defined(DIFFUSE_TOON)
@@ -2331,14 +2354,13 @@ void fragment_shader(in SceneData scene_data) {
 		indirect_specular_light *= specular * metallic * albedo * 2.0;
 #else
 		// Base Layer
-		float NdotV = clamp(dot(normal, view), 0.0001, 1.0);
-		vec2 envBRDF = prefiltered_dfg(roughness, NdotV);
 		// Multiscattering
 		energy_compensation = get_energy_compensation(f0, envBRDF.y);
 
 		// cheap luminance approximation
 		float f90 = clamp(50.0 * f0.g, metallic, 1.0);
 		indirect_specular_light *= energy_compensation * ((f90 - f0) * envBRDF.x + f0 * envBRDF.y);
+		ambient_light *= diffuse_layer_weight;
 
 #ifdef LIGHT_CLEARCOAT_USED
 		float geo_NdotV = max(dot(geo_normal, view), 0.0001); // We want to use geometric normal, not normal_map
@@ -3002,10 +3024,21 @@ void fragment_shader(in SceneData scene_data) {
 		vec3 local_pos = (implementation_data.sdf_to_bounds * vec4(vertex, 1.0)).xyz;
 		ivec3 grid_pos = implementation_data.sdf_offset + ivec3(local_pos * vec3(implementation_data.sdf_size));
 
+		vec3 bounce_albedo = albedo;
+#if !defined(MODE_UNSHADED) && !defined(DIFFUSE_TOON)
+		// GI bounces everything as diffuse light, so include what the dielectric specular layer reflects, averaged over all directions.
+		// Metals already reflect their albedo.
+		float dielectric_f0 = 0.16 * specular * specular;
+		float smoothness = 1.0 - roughness;
+		float dielectric_reflectance = dielectric_f0 * (1.0 - 0.5 * roughness) + min(50.0 * dielectric_f0, 1.0) * 0.055 * smoothness * smoothness;
+		bounce_albedo = mix(albedo + (1.0 - albedo) * dielectric_reflectance, albedo, metallic);
+#endif
+		uvec3 albedo5 = uvec3(clamp(bounce_albedo, 0.0, 1.0) * 31.0 + 0.5);
+
 		uint albedo16 = 0x1; //solid flag
-		albedo16 |= clamp(uint(albedo.r * 31.0), 0, 31) << 11;
-		albedo16 |= clamp(uint(albedo.g * 31.0), 0, 31) << 6;
-		albedo16 |= clamp(uint(albedo.b * 31.0), 0, 31) << 1;
+		albedo16 |= albedo5.r << 11;
+		albedo16 |= albedo5.g << 6;
+		albedo16 |= albedo5.b << 1;
 
 		imageStore(albedo_volume_grid, grid_pos, uvec4(albedo16));
 
@@ -3147,6 +3180,10 @@ void fragment_shader(in SceneData scene_data) {
 	// apply metallic
 	diffuse_light *= 1.0 - metallic;
 	ambient_light *= 1.0 - metallic;
+
+#ifdef DIFFUSE_LAYER_WEIGHT_USED
+	diffuse_light *= diffuse_layer_weight;
+#endif
 
 #ifndef FOG_DISABLED
 	//restore fog

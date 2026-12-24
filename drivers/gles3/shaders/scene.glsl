@@ -178,6 +178,7 @@ layout(location = 21) in highp uvec4 prev_instance_color_custom_data;
 #endif // USE_INSTANCING
 #endif // RENDER_MOTION_VECTORS
 
+#define FLAGS_REVERSED_WINDING (1 << 1)
 #define FLAGS_NON_UNIFORM_SCALE (1 << 4)
 
 uniform highp sampler2D global_shader_parameters_texture; //texunit:-1
@@ -1022,6 +1023,11 @@ void main() {
 #define SPECULAR_SCHLICK_GGX
 #endif
 
+// Custom light functions and stylized specular modes balance direct diffuse and specular light themselves.
+#if defined(SPECULAR_SCHLICK_GGX) && !defined(DIFFUSE_TOON) && !defined(LIGHT_CODE_USED) && !defined(MODE_UNSHADED)
+#define DIFFUSE_LAYER_WEIGHT_USED
+#endif
+
 #if !defined(MODE_RENDER_DEPTH) || defined(TANGENT_USED) || defined(NORMAL_MAP_USED) || defined(BENT_NORMAL_MAP_USED) || defined(LIGHT_ANISOTROPY_USED) ||defined(LIGHT_CLEARCOAT_USED)
 #ifndef NORMAL_USED
 #define NORMAL_USED
@@ -1074,6 +1080,7 @@ void main() {
 #define IN_SHADOW_PASS false
 #endif
 
+#define FLAGS_REVERSED_WINDING (1 << 1)
 #define FLAGS_NON_UNIFORM_SCALE (1 << 4)
 
 /* Varyings */
@@ -1580,6 +1587,19 @@ vec3 F0(float metallic, float specular, vec3 albedo) {
 	// see https://google.github.io/filament/Filament.md.html
 	return mix(vec3(dielectric), albedo, vec3(metallic));
 }
+
+// Environment brdf approximation (Lazarov 2013)
+// see https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
+// Z is the light lost by not simulating multiple bounces between microfacets.
+vec3 env_brdf_approx(float roughness, float ndotv) {
+	const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+	const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
+	vec4 r = roughness * c0 + c1;
+	float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
+	vec2 env = vec2(-1.04, 1.04) * a004 + r.zw;
+	return vec3(env, 1.0 / (env.x + env.y) - 1.0);
+}
+
 #ifndef MODE_RENDER_DEPTH
 
 #if !defined(USE_VERTEX_LIGHTING) || defined(USE_SH_LIGHTMAP)
@@ -1615,6 +1635,14 @@ float SchlickFresnel(float u) {
 	float m = 1.0 - u;
 	float m2 = m * m;
 	return m2 * m2 * m; // pow(m,5)
+}
+
+// Rough surfaces lose the light that bounces more than once between their microfacets. This gives it back.
+// Fit of the directional albedo of the GGX lobe used by the lights, for renderers without a DFG texture.
+vec3 get_light_energy_compensation(vec3 f0, float roughness, float ndotv) {
+	float r2 = roughness * roughness;
+	float loss = roughness * (1.506 - 1.512 * ndotv) + r2 * (3.509 * roughness * ndotv - 1.278);
+	return 1.0 + f0 * max(loss, 0.0);
 }
 
 float V_Kelemen(float LdotH) {
@@ -1768,7 +1796,7 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 		float f90 = clamp(50.0 * f0.g, 0.0, 1.0);
 		vec3 F = f0 + (f90 - f0) * cLdotH5;
 
-		vec3 specular_brdf_NL = cNdotL * D * F * G;
+		vec3 specular_brdf_NL = get_light_energy_compensation(f0, roughness, min(cNdotV, 1.0)) * cNdotL * D * F * G;
 
 		specular_light += specular_brdf_NL * light_color * attenuation * cc_attenuation * specular_amount;
 #endif
@@ -1893,7 +1921,7 @@ void light_process_area(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 	ltc_evaluate_specular(normal, eye_vec, roughness, points, ltc_lut1, ltc_lut2, ltc_specular, ltc_fresnel);
 
 	float f90 = clamp(dot(f0, vec3(50.0 * 0.33)), metallic, 1.0);
-	vec3 fresnel_color = f0 * max(ltc_fresnel.x, 0.0) + (f90 - f0) * max(ltc_fresnel.y, 0.0);
+	vec3 fresnel_color = get_light_energy_compensation(f0, roughness, clamp(dot(normal, eye_vec), 0.0, 1.0)) * (f0 * max(ltc_fresnel.x, 0.0) + (f90 - f0) * max(ltc_fresnel.y, 0.0));
 
 	float light_length = max(0.0, dist);
 	float light_attenuation_raw = get_omni_spot_attenuation(light_length, area_lights[idx].inv_radius, area_lights[idx].attenuation);
@@ -2301,10 +2329,13 @@ void main() {
 	vec3 tangent = vec3(0.0);
 #endif
 
+	// Mirrored instances and views swap the winding order, which culling accounts for on the CPU.
+	bool is_front_face = gl_FrontFacing != bool(model_flags & uint(FLAGS_REVERSED_WINDING));
+
 #ifdef NORMAL_USED
 	vec3 normal = normal_interp;
 #if defined(DO_SIDE_CHECK)
-	if (!gl_FrontFacing) {
+	if (!is_front_face) {
 		normal = -normal;
 	}
 #endif // DO_SIDE_CHECK
@@ -2546,6 +2577,15 @@ void main() {
 	// TODO Backlight and transmittance when used
 #ifndef MODE_UNSHADED
 	vec3 f0 = F0(metallic, specular, albedo);
+
+#if !defined(DIFFUSE_TOON)
+	// Light reflected by the dielectric specular layer doesn't reach the diffuse layer below it.
+	// Metals have no diffuse layer, so only the dielectric reflectance matters here.
+	float dielectric_f0 = F0(0.0, specular, albedo).g;
+	vec3 diffuse_layer_env = env_brdf_approx(roughness, clamp(dot(normal, view), 0.0, 1.0));
+	float diffuse_layer_weight = 1.0 - clamp((1.0 + dielectric_f0 * diffuse_layer_env.z) * (diffuse_layer_env.x * dielectric_f0 + diffuse_layer_env.y * clamp(50.0 * dielectric_f0, 0.0, 1.0)), 0.0, 1.0);
+#endif // !DIFFUSE_TOON
+
 	vec3 specular_light = vec3(0.0, 0.0, 0.0);
 	vec3 lightmap_specular_light = vec3(0.0);
 	vec3 diffuse_light = vec3(0.0, 0.0, 0.0);
@@ -2796,16 +2836,9 @@ void main() {
 
 		// scales the specular reflections, needs to be be computed before lighting happens,
 		// but after environment, GI, and reflection probes are added
-		// Environment brdf approximation (Lazarov 2013)
-		// see https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
-		const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
-		const vec4 c1 = vec4(1.0, 0.0425, 1.04, -0.04);
-		vec4 r = roughness * c0 + c1;
-		float ndotv = clamp(dot(indirect_normal, view), 0.0, 1.0);
-
-		float a004 = min(r.x * r.x, exp2(-9.28 * ndotv)) * r.x + r.y;
-		vec2 env = vec2(-1.04, 1.04) * a004 + r.zw;
-		specular_light *= env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0);
+		vec3 env = env_brdf_approx(roughness, clamp(dot(indirect_normal, view), 0.0, 1.0));
+		specular_light *= (1.0 + f0 * env.z) * (env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0));
+		ambient_light *= diffuse_layer_weight;
 #endif
 	}
 #endif // !AMBIENT_LIGHT_DISABLED
@@ -2984,6 +3017,10 @@ void main() {
 
 	diffuse_light *= 1.0 - metallic;
 	ambient_light *= 1.0 - metallic;
+
+#ifdef DIFFUSE_LAYER_WEIGHT_USED
+	diffuse_light *= diffuse_layer_weight;
+#endif
 
 	frag_color = vec4(diffuse_light + specular_light, alpha);
 	frag_color.rgb += emission + ambient_light;
@@ -3260,6 +3297,9 @@ void main() {
 	diffuse_light *= ao;
 	specular_light *= ao;
 	diffuse_light *= 1.0 - metallic;
+#ifdef DIFFUSE_LAYER_WEIGHT_USED
+	diffuse_light *= diffuse_layer_weight;
+#endif
 	vec3 additive_light_color = diffuse_light + specular_light;
 
 #ifndef FOG_DISABLED

@@ -1011,6 +1011,11 @@ layout(location = 0) out vec4 frag_color;
 #define SPECULAR_SCHLICK_GGX
 #endif
 
+// Custom light functions and stylized specular modes balance direct diffuse and specular light themselves.
+#if defined(SPECULAR_SCHLICK_GGX) && !defined(DIFFUSE_TOON) && !defined(LIGHT_CODE_USED)
+#define DIFFUSE_LAYER_WEIGHT_USED
+#endif
+
 #include "../scene_forward_lights_inc.glsl"
 
 #endif //!defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED) && !defined(USE_VERTEX_LIGHTING)
@@ -1152,10 +1157,14 @@ void main() {
 	vec3 tangent_highp = vec3(0.0);
 #endif
 
+	// Mirrored instances and views swap the winding order, which culling accounts for on the CPU.
+	bool reversed_winding = bool(instances.data[draw_call.instance_index].flags & INSTANCE_FLAGS_MIRRORED) != bool(scene_data_block.data.flags & SCENE_DATA_FLAGS_REVERSED_WINDING);
+	bool is_front_face = gl_FrontFacing != reversed_winding;
+
 #ifdef NORMAL_USED
 	vec3 normal_highp = normal_interp;
 #if defined(DO_SIDE_CHECK)
-	if (!gl_FrontFacing) {
+	if (!is_front_face) {
 		normal_highp = -normal_highp;
 	}
 #endif // DO_SIDE_CHECK
@@ -1800,7 +1809,7 @@ void main() {
 						float specular_intensity = directionality * lightmaps.data[ofs].normal_xform_and_specular_intensity[0][3] * 2.0;
 
 						light_compute(normal, hvec3(L_view_highp), view, saturateHalf(0.0), specular_light_color, true, half(1.0), f0, roughness, metallic, half(specular_intensity), albedo, alpha,
-								screen_uv, hvec3(1.0),
+								screen_uv, get_light_energy_compensation(f0, roughness, clamp(dot(normal, view), half(0.0), half(1.0))),
 #ifdef LIGHT_BACKLIGHT_USED
 								backlight,
 #endif
@@ -1948,6 +1957,32 @@ void main() {
 	f0 = mix(f0, f0_Clear_Coat_To_Surface(f0), clearcoat);
 #endif
 
+#ifndef USE_VERTEX_LIGHTING
+	hvec3 energy_compensation = get_light_energy_compensation(f0, roughness, clamp(dot(normal, view), half(0.0), half(1.0)));
+#endif
+
+#if !defined(DIFFUSE_TOON)
+	// Environment brdf approximation (Lazarov 2013)
+	// see https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
+	const hvec4 c0 = hvec4(-1.0, -0.0275, -0.572, 0.022);
+	const hvec4 c1 = hvec4(1.0, 0.0425, 1.04, -0.04);
+	hvec4 r = roughness * c0 + c1;
+	half ndotv = clamp(dot(normal, view), half(0.0), half(1.0));
+	half a004 = min(r.x * r.x, exp2(half(-9.28) * ndotv)) * r.x + r.y;
+	hvec2 env = hvec2(-1.04, 1.04) * a004 + r.zw;
+	// Give back the light lost by not simulating multiple bounces between microfacets.
+	half env_energy_loss = half(1.0) / (env.x + env.y) - half(1.0);
+
+	// Light reflected by the dielectric specular layer doesn't reach the diffuse layer below it.
+	// Metals have no diffuse layer, so only the dielectric reflectance matters here.
+	hvec3 dielectric_f0 = F0(half(0.0), specular, albedo);
+#ifdef LIGHT_CLEARCOAT_USED
+	dielectric_f0 = mix(dielectric_f0, f0_Clear_Coat_To_Surface(dielectric_f0), clearcoat);
+#endif
+	half dielectric_reflectance = (half(1.0) + dielectric_f0.g * env_energy_loss) * (env.x * dielectric_f0.g + env.y * clamp(half(50.0) * dielectric_f0.g, half(0.0), half(1.0)));
+	half diffuse_layer_weight = half(1.0) - clamp(dielectric_reflectance, half(0.0), half(1.0));
+#endif // !DIFFUSE_TOON
+
 #ifndef AMBIENT_LIGHT_DISABLED
 	{
 #if defined(DIFFUSE_TOON)
@@ -1957,16 +1992,8 @@ void main() {
 
 		// scales the specular reflections, needs to be computed before lighting happens,
 		// but after environment, GI, and reflection probes are added
-		// Environment brdf approximation (Lazarov 2013)
-		// see https://www.unrealengine.com/en-US/blog/physically-based-shading-on-mobile
-		const hvec4 c0 = hvec4(-1.0, -0.0275, -0.572, 0.022);
-		const hvec4 c1 = hvec4(1.0, 0.0425, 1.04, -0.04);
-		hvec4 r = roughness * c0 + c1;
-		half ndotv = clamp(dot(normal, view), half(0.0), half(1.0));
-		half a004 = min(r.x * r.x, exp2(half(-9.28) * ndotv)) * r.x + r.y;
-		hvec2 env = hvec2(-1.04, 1.04) * a004 + r.zw;
-
-		indirect_specular_light *= env.x * f0 + env.y * clamp(half(50.0) * f0.g, metallic, half(1.0));
+		indirect_specular_light *= (half(1.0) + f0 * env_energy_loss) * (env.x * f0 + env.y * clamp(half(50.0) * f0.g, metallic, half(1.0)));
+		ambient_light *= diffuse_layer_weight;
 
 #ifdef LIGHT_CLEARCOAT_USED
 		half geo_NdotV = max(dot(geo_normal, view), half(0.0001)); // We want to use geometric normal, not normal_map
@@ -2207,7 +2234,7 @@ void main() {
 			light_compute(normal, hvec3(directional_lights.data[i].direction), view, saturateHalf(size_A),
 					hvec3(directional_lights.data[i].color * directional_lights.data[i].energy * tint),
 					true, shadow, f0, roughness, metallic, half(directional_lights.data[i].specular), albedo, alpha,
-					screen_uv, hvec3(1.0),
+					screen_uv, energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 					backlight,
 #endif
@@ -2243,7 +2270,7 @@ void main() {
 			break;
 		}
 
-		light_process_omni(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, hvec3(1.0),
+		light_process_omni(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 				backlight,
 #endif
@@ -2275,7 +2302,7 @@ void main() {
 			break;
 		}
 
-		light_process_spot(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, hvec3(1.0),
+		light_process_spot(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 				backlight,
 #endif
@@ -2307,7 +2334,7 @@ void main() {
 			break;
 		}
 
-		light_process_area(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, hvec3(1.0),
+		light_process_area(light_index, vertex, view, normal, vertex_ddx, vertex_ddy, f0, roughness, metallic, scene_data.taa_frame_count, albedo, alpha, screen_uv, energy_compensation,
 #ifdef LIGHT_BACKLIGHT_USED
 				backlight,
 #endif
@@ -2387,6 +2414,10 @@ void main() {
 	// apply metallic
 	diffuse_light *= half(1.0) - metallic;
 	ambient_light *= half(1.0) - metallic;
+
+#ifdef DIFFUSE_LAYER_WEIGHT_USED
+	diffuse_light *= diffuse_layer_weight;
+#endif
 
 #ifdef MODE_MULTIPLE_RENDER_TARGETS
 

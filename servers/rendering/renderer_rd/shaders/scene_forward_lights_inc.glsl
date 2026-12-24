@@ -86,6 +86,14 @@ hvec3 F0(half metallic, half specular, hvec3 albedo) {
 	return mix(hvec3(dielectric), albedo, hvec3(metallic));
 }
 
+// Rough surfaces lose the light that bounces more than once between their microfacets. This gives it back.
+// Fit of the directional albedo of the GGX lobe used by the lights, for renderers without a DFG texture.
+hvec3 get_light_energy_compensation(hvec3 f0, half roughness, half ndotv) {
+	half r2 = roughness * roughness;
+	half loss = roughness * (half(1.506) - half(1.512) * ndotv) + r2 * (half(3.509) * roughness * ndotv - half(1.278));
+	return half(1.0) + f0 * max(loss, half(0.0));
+}
+
 half V_Kelemen(half LdotH) {
 	// Kelemen 2001, "A Microfacet Based Coupled Specular-Matte BRDF Model with Importance Sampling"
 	return saturateHalf(half(0.25) / (LdotH * LdotH + half(1e-4)));
@@ -1146,7 +1154,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #if !defined(SPECULAR_DISABLED) || (defined(LIGHT_CODE_USED) && defined(AREA_LIGHT_CODE_USED))
 	ltc_evaluate_specular(vec3(normal), vec3(eye_vec), roughness, points, area_lights.data[idx].projector_rect, max_mipmap, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP, SAMPLER_LINEAR_CLAMP, ltc_lut1, ltc_lut2, ltc_specular, ltc_fresnel, ltc_specular_tex_color);
 	half f90 = clamp(dot(f0, hvec3(50.0 * 0.33)), metallic, half(1.0));
-	fresnel_color = f0 * max(half(ltc_fresnel.x), half(0.0)) + (f90 - f0) * max(half(ltc_fresnel.y), half(0.0));
+	fresnel_color = energy_compensation * (f0 * max(half(ltc_fresnel.x), half(0.0)) + (f90 - f0) * max(half(ltc_fresnel.y), half(0.0)));
 #endif
 
 #if defined(LIGHT_CODE_USED) && defined(AREA_LIGHT_CODE_USED)

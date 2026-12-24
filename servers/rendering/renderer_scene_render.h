@@ -238,6 +238,14 @@ public:
 
 	// SDFGI
 	void environment_set_sdfgi(RID p_env, bool p_enable, int p_cascades, float p_min_cell_size, RSE::EnvironmentSDFGIYScale p_y_scale, bool p_use_occlusion, float p_bounce_feedback, bool p_read_sky, float p_energy, float p_normal_bias, float p_probe_bias);
+	void environment_set_probe_gi(RID p_env, bool p_enable, RSE::EnvironmentProbeGITracing p_tracing, int p_cascades, float p_probe_spacing, int p_rays_per_probe, float p_energy, float p_short_ray_length);
+	bool environment_get_probe_gi_enabled(RID p_env) const;
+	RSE::EnvironmentProbeGITracing environment_get_probe_gi_tracing(RID p_env) const;
+	int environment_get_probe_gi_rays_per_probe(RID p_env) const;
+	float environment_get_probe_gi_energy(RID p_env) const;
+	float environment_get_probe_gi_short_ray_length(RID p_env) const;
+
+	// These return what the voxelization needs when Probe GI is enabled, as it is shared.
 	bool environment_get_sdfgi_enabled(RID p_env) const;
 	int environment_get_sdfgi_cascades(RID p_env) const;
 	float environment_get_sdfgi_min_cell_size(RID p_env) const;
@@ -300,6 +308,10 @@ public:
 		const Vector<RID> *directional_lights;
 		const RID *positional_light_instances;
 		uint32_t positional_light_count;
+
+		// Every light and static object in the scene, only filled when using Probe GI.
+		const LocalVector<RID> *probe_gi_lights = nullptr;
+		const LocalVector<RenderGeometryInstance *> *probe_gi_instances = nullptr;
 	};
 
 	struct CameraData {

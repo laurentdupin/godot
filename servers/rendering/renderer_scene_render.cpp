@@ -544,19 +544,55 @@ void RendererSceneRender::environment_set_sdfgi(RID p_env, bool p_enable, int p_
 	environment_storage.environment_set_sdfgi(p_env, p_enable, p_cascades, p_min_cell_size, p_y_scale, p_use_occlusion, p_bounce_feedback, p_read_sky, p_energy, p_normal_bias, p_probe_bias);
 }
 
+void RendererSceneRender::environment_set_probe_gi(RID p_env, bool p_enable, RSE::EnvironmentProbeGITracing p_tracing, int p_cascades, float p_probe_spacing, int p_rays_per_probe, float p_energy, float p_short_ray_length) {
+	environment_storage.environment_set_probe_gi(p_env, p_enable, p_tracing, p_cascades, p_probe_spacing, p_rays_per_probe, p_energy, p_short_ray_length);
+}
+
+bool RendererSceneRender::environment_get_probe_gi_enabled(RID p_env) const {
+	return environment_storage.environment_get_probe_gi_enabled(p_env);
+}
+
+RSE::EnvironmentProbeGITracing RendererSceneRender::environment_get_probe_gi_tracing(RID p_env) const {
+	return environment_storage.environment_get_probe_gi_tracing(p_env);
+}
+
+int RendererSceneRender::environment_get_probe_gi_rays_per_probe(RID p_env) const {
+	return environment_storage.environment_get_probe_gi_rays_per_probe(p_env);
+}
+
+float RendererSceneRender::environment_get_probe_gi_energy(RID p_env) const {
+	return environment_storage.environment_get_probe_gi_energy(p_env);
+}
+
+float RendererSceneRender::environment_get_probe_gi_short_ray_length(RID p_env) const {
+	return environment_storage.environment_get_probe_gi_short_ray_length(p_env);
+}
+
 bool RendererSceneRender::environment_get_sdfgi_enabled(RID p_env) const {
+	if (environment_storage.environment_get_probe_gi_enabled(p_env)) {
+		return true;
+	}
 	return environment_storage.environment_get_sdfgi_enabled(p_env);
 }
 
 int RendererSceneRender::environment_get_sdfgi_cascades(RID p_env) const {
+	if (environment_storage.environment_get_probe_gi_enabled(p_env)) {
+		return environment_storage.environment_get_probe_gi_cascades(p_env);
+	}
 	return environment_storage.environment_get_sdfgi_cascades(p_env);
 }
 
 float RendererSceneRender::environment_get_sdfgi_min_cell_size(RID p_env) const {
+	if (environment_storage.environment_get_probe_gi_enabled(p_env)) {
+		return environment_storage.environment_get_probe_gi_probe_spacing(p_env) / 8.0 /* Voxels between probes. */;
+	}
 	return environment_storage.environment_get_sdfgi_min_cell_size(p_env);
 }
 
 bool RendererSceneRender::environment_get_sdfgi_use_occlusion(RID p_env) const {
+	if (environment_storage.environment_get_probe_gi_enabled(p_env)) {
+		return false;
+	}
 	return environment_storage.environment_get_sdfgi_use_occlusion(p_env);
 }
 
@@ -581,6 +617,9 @@ float RendererSceneRender::environment_get_sdfgi_probe_bias(RID p_env) const {
 }
 
 RSE::EnvironmentSDFGIYScale RendererSceneRender::environment_get_sdfgi_y_scale(RID p_env) const {
+	if (environment_storage.environment_get_probe_gi_enabled(p_env)) {
+		return RSE::ENV_SDFGI_Y_SCALE_100_PERCENT;
+	}
 	return environment_storage.environment_get_sdfgi_y_scale(p_env);
 }
 

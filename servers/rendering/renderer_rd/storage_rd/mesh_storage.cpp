@@ -379,6 +379,17 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 	const BitField<RD::BufferCreationBits> as_storage_flag = (use_as_storage || requested_storage_buffer) ? RD::BUFFER_CREATION_AS_STORAGE_BIT : 0;
 	const BitField<RD::BufferCreationBits> requested_storage_flag = requested_storage_buffer ? RD::BUFFER_CREATION_AS_STORAGE_BIT : 0;
 
+	// Triangles can be used by ray queries.
+	BitField<RD::BufferCreationBits> ray_tracing_flags = 0;
+	if (new_surface.primitive == RSE::PRIMITIVE_TRIANGLES && RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY) && RD::get_singleton()->has_feature(RD::SUPPORTS_BUFFER_DEVICE_ADDRESS)) {
+		ray_tracing_flags.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+		ray_tracing_flags.set_flag(RD::BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT);
+	}
+	BitField<RD::BufferCreationBits> vertex_flags = as_storage_flag;
+	vertex_flags.set_flag(ray_tracing_flags);
+	BitField<RD::BufferCreationBits> index_flags = requested_storage_flag;
+	index_flags.set_flag(ray_tracing_flags);
+
 	if (new_surface.vertex_data.size()) {
 		// If we have an uncompressed surface that contains normals, but not tangents, we need to differentiate the array
 		// from a compressed array in the shader. To do so, we allow the normal to read 4 components out of the buffer
@@ -391,10 +402,10 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 			Vector<uint8_t> new_vertex_data;
 			new_vertex_data.resize_initialized(new_surface.vertex_data.size() + sizeof(uint16_t) * 2);
 			memcpy(new_vertex_data.ptrw(), new_surface.vertex_data.ptr(), new_surface.vertex_data.size());
-			s->vertex_buffer = RD::get_singleton()->vertex_buffer_create(new_vertex_data.size(), new_vertex_data, as_storage_flag);
+			s->vertex_buffer = RD::get_singleton()->vertex_buffer_create(new_vertex_data.size(), new_vertex_data, vertex_flags);
 			s->vertex_buffer_size = new_vertex_data.size();
 		} else {
-			s->vertex_buffer = RD::get_singleton()->vertex_buffer_create(new_surface.vertex_data.size(), new_surface.vertex_data, as_storage_flag);
+			s->vertex_buffer = RD::get_singleton()->vertex_buffer_create(new_surface.vertex_data.size(), new_surface.vertex_data, vertex_flags);
 			s->vertex_buffer_size = new_surface.vertex_data.size();
 		}
 	}
@@ -417,7 +428,7 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 	if (new_surface.index_count) {
 		bool is_index_16 = new_surface.vertex_count <= 65536 && new_surface.vertex_count > 0;
 
-		s->index_buffer = RD::get_singleton()->index_buffer_create(new_surface.index_count, is_index_16 ? RD::INDEX_BUFFER_FORMAT_UINT16 : RD::INDEX_BUFFER_FORMAT_UINT32, new_surface.index_data, false, requested_storage_flag);
+		s->index_buffer = RD::get_singleton()->index_buffer_create(new_surface.index_count, is_index_16 ? RD::INDEX_BUFFER_FORMAT_UINT16 : RD::INDEX_BUFFER_FORMAT_UINT32, new_surface.index_data, false, index_flags);
 		s->index_buffer_size = new_surface.index_data.size();
 		s->index_count = new_surface.index_count;
 		s->index_array = RD::get_singleton()->index_array_create(s->index_buffer, 0, s->index_count);
@@ -519,6 +530,7 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 void MeshStorage::_mesh_surface_clear(Mesh *p_mesh, int p_surface) {
 	Mesh::Surface &s = *p_mesh->surfaces[p_surface];
 
+	_mesh_surface_free_blas(&s);
 	if (s.vertex_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(s.vertex_buffer); // Clears arrays as dependency automatically, including all versions.
 	}
@@ -581,6 +593,54 @@ void MeshStorage::mesh_surface_update_vertex_region(RID p_mesh, int p_surface, i
 	const uint8_t *r = p_data.ptr();
 
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->vertex_buffer, p_offset, data_size, r);
+	_mesh_surface_free_blas(mesh->surfaces[p_surface]);
+}
+
+void MeshStorage::_mesh_surface_free_blas(Mesh::Surface *p_surface) {
+	if (p_surface->blas.is_valid()) {
+		RD::get_singleton()->free_rid(p_surface->blas); // Built again the next time it's needed.
+		p_surface->blas = RID();
+	}
+}
+
+bool MeshStorage::mesh_surface_get_ray_tracing_data(void *p_surface, RayTracingSurface &r_data) {
+	Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);
+	const uint32_t element_count = s->index_count ? s->index_count : s->vertex_count;
+	if (s->primitive != RSE::PRIMITIVE_TRIANGLES || s->vertex_buffer.is_null() || (s->format & RSE::ARRAY_FLAG_USE_2D_VERTICES) || element_count == 0 || element_count % 3 != 0) {
+		return false;
+	}
+
+	r_data.compressed = s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES;
+	r_data.index_16 = s->vertex_count <= 65536;
+
+	if (s->blas.is_null()) {
+		RD::AccelerationStructureGeometry geometry;
+		geometry.flags = RD::ACCELERATION_STRUCTURE_GEOMETRY_OPAQUE_BIT;
+		geometry.vertex_buffer = s->vertex_buffer;
+		geometry.vertex_stride = r_data.compressed ? sizeof(uint16_t) * 4 : sizeof(float) * 3;
+		geometry.vertex_count = s->vertex_count;
+		geometry.vertex_format = r_data.compressed ? RD::DATA_FORMAT_R16G16B16A16_UNORM : RD::DATA_FORMAT_R32G32B32_SFLOAT;
+		if (s->index_count) {
+			geometry.index_buffer = s->index_buffer;
+			geometry.index_count = s->index_count;
+		}
+		s->blas = RD::get_singleton()->blas_create(Span<RD::AccelerationStructureGeometry>(&geometry, 1), RD::ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT);
+		ERR_FAIL_COND_V(s->blas.is_null(), false);
+		RD::get_singleton()->blas_build(s->blas);
+		s->vertex_address = RD::get_singleton()->buffer_get_device_address(s->vertex_buffer);
+		s->index_address = s->index_count ? RD::get_singleton()->buffer_get_device_address(s->index_buffer) : 0;
+	}
+
+	r_data.blas = s->blas;
+	r_data.vertex_address = s->vertex_address;
+	r_data.index_address = s->index_address;
+	if (r_data.compressed) {
+		// Positions are relative to the AABB. Flat meshes still need a transform that can be inverted.
+		r_data.transform = Transform3D(Basis::from_scale(s->aabb.size.maxf(0.0001)), s->aabb.position);
+	} else {
+		r_data.transform = Transform3D();
+	}
+	return true;
 }
 
 void MeshStorage::mesh_surface_update_attribute_region(RID p_mesh, int p_surface, int p_offset, const Vector<uint8_t> &p_data) {
@@ -620,6 +680,7 @@ void RendererRD::MeshStorage::mesh_surface_update_index_region(RID p_mesh, int p
 	const uint8_t *r = p_data.ptr();
 
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->index_buffer, p_offset, data_size, r);
+	_mesh_surface_free_blas(mesh->surfaces[p_surface]);
 }
 
 RID MeshStorage::mesh_surface_get_vertex_buffer_rd_rid(RID p_mesh, int p_surface) const {

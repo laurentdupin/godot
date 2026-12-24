@@ -1408,6 +1408,20 @@
 				Configures glow for the specified environment RID. See [code]glow_*[/code] properties in [Environment] for more information.
 			</description>
 		</method>
+		<method name="environment_set_probe_gi">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="enable" type="bool" />
+			<param index="2" name="tracing" type="int" enum="RenderingServer.EnvironmentProbeGITracing" />
+			<param index="3" name="cascades" type="int" />
+			<param index="4" name="probe_spacing" type="float" />
+			<param index="5" name="rays_per_probe" type="int" />
+			<param index="6" name="energy" type="float" />
+			<param index="7" name="short_ray_length" type="float" />
+			<description>
+				Configures probe global illumination for the specified environment RID. Short rays are disabled if [param short_ray_length] is [code]0.0[/code]. See [code]probe_gi_*[/code] properties in [Environment] for more information.
+			</description>
+		</method>
 		<method name="environment_set_sdfgi">
 			<return type="void" />
 			<param index="0" name="env" type="RID" />
@@ -5909,6 +5923,15 @@
 		</constant>
 		<constant name="ENV_SDFGI_Y_SCALE_100_PERCENT" value="2" enum="EnvironmentSDFGIYScale">
 			Use 100% scale for SDFGI on the Y (vertical) axis. SDFGI cells will be as tall as they are wide. This is usually the best choice for highly vertical scenes. The downside is that light leaking may become more noticeable with thin floors and ceilings.
+		</constant>
+		<constant name="ENV_PROBE_GI_TRACING_AUTO" value="0" enum="EnvironmentProbeGITracing">
+			Automatically choose the tracing method for the current GPU.
+		</constant>
+		<constant name="ENV_PROBE_GI_TRACING_COMPUTE" value="1" enum="EnvironmentProbeGITracing">
+			Trace rays in signed distance fields using compute shaders. Works on every GPU supported by Forward+.
+		</constant>
+		<constant name="ENV_PROBE_GI_TRACING_HARDWARE" value="2" enum="EnvironmentProbeGITracing">
+			Trace rays against the actual triangles using hardware ray tracing. If the GPU, driver or rendering API does not support it, compute shaders are used instead.
 		</constant>
 		<constant name="ENV_SDFGI_RAY_COUNT_4" value="0" enum="EnvironmentSDFGIRayCount">
 			Throw 4 rays per frame when converging SDFGI. This has the lowest GPU requirements, but creates the most noisy result.

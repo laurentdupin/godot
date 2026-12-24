@@ -865,7 +865,7 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
 #endif
 		}
 
-		instance_data.flags = inst->flags_cache;
+		instance_data.flags = inst->flags_cache | (inst->mirror ? INSTANCE_DATA_FLAG_MIRRORED : 0);
 		instance_data.gi_offset = inst->gi_offset_cache;
 		instance_data.layer_mask = inst->layer_mask;
 		instance_data.instance_uniforms_ofs = uint32_t(inst->shader_uniforms_offset);
@@ -1280,6 +1280,36 @@ void RenderForwardClustered::_setup_lightmaps(const RenderDataRD *p_render_data,
 
 /* SDFGI */
 
+void RenderForwardClustered::_update_probe_gi(RenderDataRD *p_render_data, Ref<RendererRD::GI::SDFGI> p_sdfgi) {
+	thread_local LocalVector<RendererRD::ProbeGI::Surface> surfaces;
+	surfaces.clear();
+
+	if (probe_gi.uses_hardware(environment_get_probe_gi_tracing(p_render_data->environment)) && p_render_data->sdfgi_update_data && p_render_data->sdfgi_update_data->probe_gi_instances) {
+		for (RenderGeometryInstance *instance : *p_render_data->sdfgi_update_data->probe_gi_instances) {
+			const GeometryInstanceForwardClustered *inst = static_cast<GeometryInstanceForwardClustered *>(instance);
+			if (inst->data->base_type != RSE::INSTANCE_MESH || inst->mesh_instance.is_valid()) {
+				continue; // Only static meshes for now.
+			}
+			for (const GeometryInstanceSurfaceDataCache *surf = inst->surface_caches; surf; surf = surf->next) {
+				if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) {
+					continue;
+				}
+				RendererRD::ProbeGI::Surface surface;
+				surface.mesh_surface = surf->surface;
+				surface.transform = inst->transform;
+				if (surf->shader->cull_mode == RSE::CULL_MODE_DISABLED) {
+					surface.flags |= RendererRD::ProbeGI::Surface::FLAG_TWO_SIDED;
+				} else if (surf->shader->cull_mode == RSE::CULL_MODE_FRONT) {
+					surface.flags |= RendererRD::ProbeGI::Surface::FLAG_CULL_FRONT;
+				}
+				surfaces.push_back(surface);
+			}
+		}
+	}
+
+	probe_gi.update(p_render_data->render_buffers->get_custom_data(RB_SCOPE_PROBE_GI), p_sdfgi, p_render_data, sky.sky_owner.get_or_null(environment_get_sky(p_render_data->environment)), surfaces);
+}
+
 void RenderForwardClustered::_update_sdfgi(RenderDataRD *p_render_data) {
 	if (p_render_data->sdfgi_update_data == nullptr) {
 		return;
@@ -1299,7 +1329,22 @@ void RenderForwardClustered::_update_sdfgi(RenderDataRD *p_render_data) {
 			exposure_normalization = RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
 		}
 		for (int i = 0; i < p_render_data->render_sdfgi_region_count; i++) {
-			sdfgi->render_region(rb, p_render_data->render_sdfgi_regions[i].region, p_render_data->render_sdfgi_regions[i].instances, exposure_normalization);
+			const int region = p_render_data->render_sdfgi_regions[i].region;
+			sdfgi->render_region(rb, region, p_render_data->render_sdfgi_regions[i].instances, exposure_normalization);
+
+			if (rb->has_custom_data(RB_SCOPE_PROBE_GI)) {
+				Vector3i from;
+				Vector3i size;
+				AABB bounds;
+				const int cascade = sdfgi->get_pending_region_data(region, from, size, bounds);
+				if (sdfgi->get_pending_region_data(region + 1, from, size, bounds) != cascade) {
+					// All the regions of this cascade are done.
+					probe_gi.store_cascade(rb->get_custom_data(RB_SCOPE_PROBE_GI), sdfgi, cascade);
+				}
+			}
+		}
+		if (rb->has_custom_data(RB_SCOPE_PROBE_GI)) {
+			return; // Doesn't use static lights.
 		}
 		if (p_render_data->sdfgi_update_data->update_static) {
 			sdfgi->render_static_lights(p_render_data, rb, p_render_data->sdfgi_update_data->static_cascade_count, p_render_data->sdfgi_update_data->static_cascade_indices, p_render_data->sdfgi_update_data->static_positional_lights);
@@ -1595,7 +1640,11 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 
 	if (rb.is_valid() && p_use_gi && rb->has_custom_data(RB_SCOPE_SDFGI)) {
 		Ref<RendererRD::GI::SDFGI> sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
-		sdfgi->store_probes();
+		if (rb->has_custom_data(RB_SCOPE_PROBE_GI)) {
+			_update_probe_gi(p_render_data, sdfgi);
+		} else {
+			sdfgi->store_probes();
+		}
 	}
 
 	Size2i viewport_size = Size2i(1, 1);
@@ -1832,7 +1881,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 		if (rb->has_custom_data(RB_SCOPE_SDFGI)) {
 			Ref<RendererRD::GI::SDFGI> sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
-			if (sdfgi.is_valid()) {
+			if (sdfgi.is_valid() && !rb->has_custom_data(RB_SCOPE_PROBE_GI)) {
 				sdfgi->update_cascades();
 				sdfgi->pre_process_gi(p_render_data->scene_data->cam_transform, p_render_data);
 				sdfgi->update_light();
@@ -1995,7 +2044,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	// May have changed due to the above (light buffer enlarged, as an example).
 	_update_render_base_uniform_set();
 
-	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR, using_sdfgi, using_sdfgi || using_voxelgi, using_motion_pass);
+	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR, using_sdfgi && !environment_get_probe_gi_enabled(p_render_data->environment), using_sdfgi || using_voxelgi, using_motion_pass);
 	render_list[RENDER_LIST_OPAQUE].sort_by_key();
 	render_list[RENDER_LIST_MOTION].sort_by_key();
 	render_list[RENDER_LIST_ALPHA].sort_by_reverse_depth_and_priority();
@@ -4168,6 +4217,16 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
 		sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
 	}
 
+	const bool needs_probe_gi = p_environment.is_valid() && environment_get_probe_gi_enabled(p_environment);
+	if (sdfgi.is_valid() && needs_probe_gi != rb->has_custom_data(RB_SCOPE_PROBE_GI)) {
+		// They store different data, start again.
+		sdfgi.unref();
+		rb->set_custom_data(RB_SCOPE_SDFGI, sdfgi);
+	}
+	if (!needs_probe_gi && rb->has_custom_data(RB_SCOPE_PROBE_GI)) {
+		rb->set_custom_data(RB_SCOPE_PROBE_GI, Ref<RendererRD::ProbeGI::Buffers>());
+	}
+
 	bool needs_sdfgi = p_environment.is_valid() && environment_get_sdfgi_enabled(p_environment);
 	bool needs_reset = sdfgi.is_valid() ? sdfgi->version != gi.sdfgi_current_version : false;
 
@@ -4200,6 +4259,9 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
 		// re-create
 		sdfgi = gi.create_sdfgi(p_environment, p_world_position, requested_history_size);
 		rb->set_custom_data(RB_SCOPE_SDFGI, sdfgi);
+		if (needs_probe_gi) {
+			rb->set_custom_data(RB_SCOPE_PROBE_GI, probe_gi.create_buffers(sdfgi->cascades.size()));
+		}
 	} else {
 		//check for updates
 		sdfgi->update(p_environment, p_world_position);

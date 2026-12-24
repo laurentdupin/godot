@@ -812,6 +812,67 @@ float RendererEnvironmentStorage::environment_get_ssil_normal_rejection(RID p_en
 	return env->ssil_normal_rejection;
 }
 
+// Probe GI
+
+void RendererEnvironmentStorage::environment_set_probe_gi(RID p_env, bool p_enable, RSE::EnvironmentProbeGITracing p_tracing, int p_cascades, float p_probe_spacing, int p_rays_per_probe, float p_energy, float p_short_ray_length) {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL(env);
+#ifdef DEBUG_ENABLED
+	if (OS::get_singleton()->get_current_rendering_method() != "forward_plus" && p_enable) {
+		WARN_PRINT_ONCE_ED("Probe GI is only available when using the Forward+ renderer.");
+	}
+#endif
+	env->probe_gi_enabled = p_enable;
+	env->probe_gi_tracing = p_tracing;
+	env->probe_gi_cascades = CLAMP(p_cascades, 1, 8);
+	env->probe_gi_probe_spacing = MAX(p_probe_spacing, 0.05f);
+	env->probe_gi_rays_per_probe = CLAMP(p_rays_per_probe, 8, 512);
+	env->probe_gi_energy = p_energy;
+	env->probe_gi_short_ray_length = MAX(p_short_ray_length, 0.0f);
+}
+
+bool RendererEnvironmentStorage::environment_get_probe_gi_enabled(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, false);
+	return env->probe_gi_enabled;
+}
+
+RSE::EnvironmentProbeGITracing RendererEnvironmentStorage::environment_get_probe_gi_tracing(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, RSE::ENV_PROBE_GI_TRACING_AUTO);
+	return env->probe_gi_tracing;
+}
+
+int RendererEnvironmentStorage::environment_get_probe_gi_rays_per_probe(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 64);
+	return env->probe_gi_rays_per_probe;
+}
+
+float RendererEnvironmentStorage::environment_get_probe_gi_energy(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 1.0);
+	return env->probe_gi_energy;
+}
+
+float RendererEnvironmentStorage::environment_get_probe_gi_short_ray_length(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 0.0);
+	return env->probe_gi_short_ray_length;
+}
+
+int RendererEnvironmentStorage::environment_get_probe_gi_cascades(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 4);
+	return env->probe_gi_cascades;
+}
+
+float RendererEnvironmentStorage::environment_get_probe_gi_probe_spacing(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, 1.0);
+	return env->probe_gi_probe_spacing;
+}
+
 // SDFGI
 
 void RendererEnvironmentStorage::environment_set_sdfgi(RID p_env, bool p_enable, int p_cascades, float p_min_cell_size, RSE::EnvironmentSDFGIYScale p_y_scale, bool p_use_occlusion, float p_bounce_feedback, bool p_read_sky, float p_energy, float p_normal_bias, float p_probe_bias) {
