@@ -243,7 +243,14 @@ Hit trace_ray(vec3 origin, vec3 direction, float max_dist) {
 	bool inside = in_voxel_grid(start) && voxel_distance(cascade, start) < 0.05;
 	if (inside) {
 		// The probe touches a surface. Assume that it's at the visible side.
-		uint facing = texelFetch(voxel_facing, ivec3(start) + ivec3(0, 0, int(cascade) * VOXEL_GRID), 0).r;
+		// It's often exactly between two voxels, so look at all the ones that touch it instead of relying on rounding.
+		uint facing = 0;
+		for (int i = 0; i < 8; i++) {
+			ivec3 voxel = ivec3(floor(start - 0.5)) + ((ivec3(i) >> ivec3(0, 1, 2)) & 1);
+			if (all(greaterThanEqual(voxel, ivec3(0))) && all(lessThan(voxel, ivec3(VOXEL_GRID)))) {
+				facing |= texelFetch(voxel_facing, voxel + ivec3(0, 0, int(cascade) * VOXEL_GRID), 0).r;
+			}
+		}
 		if (facing != 0 && voxel_facing_dot(facing, direction) < 0.0) {
 			t = cell_size * 0.25;
 		} else {
