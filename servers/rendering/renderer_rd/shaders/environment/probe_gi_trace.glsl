@@ -10,6 +10,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
 #endif
 
 // Traces rays from every probe of a cascade, and computes the light at the points they hit.

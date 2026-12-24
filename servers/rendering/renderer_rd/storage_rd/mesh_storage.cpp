@@ -411,7 +411,7 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 	}
 
 	if (new_surface.attribute_data.size()) {
-		s->attribute_buffer = RD::get_singleton()->vertex_buffer_create(new_surface.attribute_data.size(), new_surface.attribute_data, requested_storage_flag);
+		s->attribute_buffer = RD::get_singleton()->vertex_buffer_create(new_surface.attribute_data.size(), new_surface.attribute_data, index_flags);
 		s->attribute_buffer_size = new_surface.attribute_data.size();
 	}
 	if (new_surface.skin_data.size()) {
@@ -629,11 +629,20 @@ bool MeshStorage::mesh_surface_get_ray_tracing_data(void *p_surface, RayTracingS
 		RD::get_singleton()->blas_build(s->blas);
 		s->vertex_address = RD::get_singleton()->buffer_get_device_address(s->vertex_buffer);
 		s->index_address = s->index_count ? RD::get_singleton()->buffer_get_device_address(s->index_buffer) : 0;
+		s->attribute_address = s->attribute_buffer.is_valid() ? RD::get_singleton()->buffer_get_device_address(s->attribute_buffer) : 0;
 	}
 
 	r_data.blas = s->blas;
 	r_data.vertex_address = s->vertex_address;
 	r_data.index_address = s->index_address;
+	r_data.attribute_address = 0;
+	if (s->attribute_address != 0 && (s->format & RSE::ARRAY_FORMAT_TEX_UV)) {
+		r_data.attribute_address = s->attribute_address;
+		r_data.attribute_stride = s->attribute_buffer_size / s->vertex_count;
+		r_data.has_color = s->format & RSE::ARRAY_FORMAT_COLOR;
+		r_data.uv_offset = r_data.has_color ? sizeof(uint8_t) * 4 : 0;
+		r_data.uv_scale = Vector2(s->uv_scale.x, s->uv_scale.y);
+	}
 	if (r_data.compressed) {
 		// Positions are relative to the AABB. Flat meshes still need a transform that can be inverted.
 		r_data.transform = Transform3D(Basis::from_scale(s->aabb.size.maxf(0.0001)), s->aabb.position);

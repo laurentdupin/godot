@@ -57,9 +57,24 @@ void ProbeGI::Buffers::History::free() {
 	valid = false;
 }
 
+void ProbeGI::Buffers::Reference::free() {
+	if (accumulated.is_valid()) {
+		RD::get_singleton()->free_rid(accumulated);
+		accumulated = RID();
+	}
+	size = Size2i();
+	frames = 0;
+}
+
 ProbeGI::Buffers::~Buffers() {
 	for (History &view_history : history) {
 		view_history.free();
+	}
+	for (Reference &view_reference : references) {
+		view_reference.free();
+	}
+	if (materials_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(materials_set)) {
+		RD::get_singleton()->free_rid(materials_set);
 	}
 	RID rids[] = { voxel_sdf, voxel_albedo, voxel_emission, voxel_emission_aniso, voxel_facing, irradiance, distance, offsets, data_ubo, lights_buffer, rays_buffer, tlas, instances_buffer };
 	for (const RID &rid : rids) {
@@ -74,6 +89,7 @@ bool ProbeGI::uses_hardware(RSE::EnvironmentProbeGITracing p_tracing) const {
 		case RSE::ENV_PROBE_GI_TRACING_COMPUTE:
 			return false;
 		case RSE::ENV_PROBE_GI_TRACING_HARDWARE:
+		case RSE::ENV_PROBE_GI_TRACING_REFERENCE:
 			if (!hardware_supported) {
 				WARN_PRINT_ONCE("Hardware ray tracing is not supported by this GPU or driver. Probe GI will use compute shaders instead.");
 			}
@@ -205,6 +221,10 @@ uint32_t ProbeGI::_update_lights(Buffers *p_buffers, const RenderDataRD *p_rende
 		if (type != RSE::LIGHT_DIRECTIONAL) {
 			light.attenuation = light_storage->light_get_param(base, RSE::LIGHT_PARAM_ATTENUATION);
 			light.radius = MAX(0.001f, light_storage->light_get_param(base, RSE::LIGHT_PARAM_RANGE));
+			light.size = light_storage->light_get_param(base, RSE::LIGHT_PARAM_SIZE);
+		} else {
+			// The parameter is the angular diameter.
+			light.size = Math::tan(Math::deg_to_rad(light_storage->light_get_param(base, RSE::LIGHT_PARAM_SIZE) * 0.5));
 		}
 		if (type == RSE::LIGHT_SPOT) {
 			light.cos_spot_angle = Math::cos(Math::deg_to_rad(light_storage->light_get_param(base, RSE::LIGHT_PARAM_SPOT_ANGLE)));
@@ -242,14 +262,71 @@ uint32_t ProbeGI::_update_lights(Buffers *p_buffers, const RenderDataRD *p_rende
 		}
 	}
 
+	p_buffers->lights_hash = hash_murmur3_buffer(lights.ptr(), lights.size() * sizeof(Light));
 	if (lights.size() > 0) {
 		RD::get_singleton()->buffer_update(p_buffers->lights_buffer, 0, lights.size() * sizeof(Light), lights.ptr());
 	}
 	return lights.size();
 }
 
-void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_surfaces) {
+void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_surfaces, float p_exposure_normalization) {
 	MeshStorage *mesh_storage = MeshStorage::get_singleton();
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+
+	// Many surfaces share the same material.
+	thread_local HashMap<RID, InstanceData> materials;
+	thread_local HashMap<RID, uint32_t> texture_indices;
+	thread_local LocalVector<RID> textures;
+	materials.clear();
+	texture_indices.clear();
+	textures.clear();
+
+	auto get_texture_index = [&](RID p_texture, uint32_t &r_index) {
+		r_index = UINT32_MAX;
+		if (p_texture.is_null()) {
+			return true;
+		}
+		HashMap<RID, uint32_t>::Iterator E = texture_indices.find(p_texture);
+		if (!E) {
+			if (textures.size() == MAX_MATERIAL_TEXTURES) {
+				return false;
+			}
+			E = texture_indices.insert(p_texture, textures.size());
+			textures.push_back(p_texture);
+		}
+		r_index = E->value;
+		return true;
+	};
+
+	auto get_material = [&](RID p_material) -> const InstanceData & {
+		HashMap<RID, InstanceData>::Iterator E = materials.find(p_material);
+		if (E) {
+			return E->value;
+		}
+		InstanceData data = {};
+		MaterialStorage::RayTracingMaterial material;
+		if (material_storage->material_get_ray_tracing_data(p_material, material) && get_texture_index(material.albedo_texture, data.albedo_texture) && get_texture_index(material.emission_texture, data.emission_texture)) {
+			typedef MaterialStorage::RayTracingMaterial Data;
+			data.flags = Surface::FLAG_MATERIAL;
+			data.flags |= (material.flags & Data::FLAG_VERTEX_COLOR) ? Surface::FLAG_VERTEX_COLOR : 0;
+			data.flags |= (material.flags & Data::FLAG_VERTEX_COLOR_SRGB) ? Surface::FLAG_VERTEX_COLOR_SRGB : 0;
+			data.flags |= (material.flags & Data::FLAG_EMISSION_ADD) ? Surface::FLAG_EMISSION_ADD : 0;
+			data.emission_energy = material.emission_energy * p_exposure_normalization;
+			for (int i = 0; i < 3; i++) {
+				data.albedo[i] = material.albedo[i];
+				data.emission[i] = material.emission[i] * p_exposure_normalization;
+			}
+			for (int i = 0; i < 2; i++) {
+				data.uv_scale[i] = material.uv_scale[i];
+				data.uv_offset[i] = material.uv_offset[i];
+			}
+			// Same as what is stored in the voxels, see scene_forward_clustered.glsl.
+			const float f0 = 0.16f * material.specular * material.specular;
+			const float smoothness = 1.0f - material.roughness;
+			data.layer_reflectance = (f0 * (1.0f - 0.5f * material.roughness) + MIN(50.0f * f0, 1.0f) * 0.055f * smoothness * smoothness) * (1.0f - material.metallic);
+		}
+		return materials.insert(p_material, data)->value;
+	};
 
 	thread_local LocalVector<RD::AccelerationStructureInstance> instances;
 	thread_local LocalVector<InstanceData> instances_data;
@@ -269,10 +346,21 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 		instance.flags = RD::ACCELERATION_STRUCTURE_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT;
 		instance.blas = rt_surface.blas;
 
-		InstanceData data = {};
+		InstanceData data = get_material(surface.material);
 		data.vertex_address = rt_surface.vertex_address;
 		data.index_address = rt_surface.index_address;
-		data.flags = surface.flags;
+		data.attribute_address = rt_surface.attribute_address;
+		data.attribute_stride = (rt_surface.attribute_stride / sizeof(uint32_t)) | ((rt_surface.uv_offset / sizeof(uint32_t)) << 16);
+		data.uv_decompress[0] = rt_surface.uv_scale.x;
+		data.uv_decompress[1] = rt_surface.uv_scale.y;
+		if (!rt_surface.has_color) {
+			data.flags &= ~Surface::FLAG_VERTEX_COLOR;
+		}
+		if (rt_surface.attribute_address == 0 && ((data.flags & Surface::FLAG_VERTEX_COLOR) || data.albedo_texture != UINT32_MAX || data.emission_texture != UINT32_MAX)) {
+			data.albedo_texture = data.emission_texture = UINT32_MAX;
+			data.flags &= ~Surface::FLAG_MATERIAL;
+		}
+		data.flags |= surface.flags;
 		if (rt_surface.compressed) {
 			data.flags |= Surface::FLAG_COMPRESSED;
 		}
@@ -281,7 +369,7 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 		}
 
 		hash = hash_murmur3_one_64(instance.blas.get_id(), hash);
-		hash = hash_murmur3_one_32(data.flags, hash);
+		hash = hash_murmur3_one_64(hash_murmur3_buffer(&data, sizeof(InstanceData)), hash);
 		hash = hash_murmur3_one_64(HashMapHasherDefault::hash(instance.transform.origin), hash);
 		for (int i = 0; i < 3; i++) {
 			hash = hash_murmur3_one_64(HashMapHasherDefault::hash(instance.transform.basis.rows[i]), hash);
@@ -289,6 +377,18 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 
 		instances.push_back(instance);
 		instances_data.push_back(data);
+	}
+
+	bool textures_changed = textures.size() != p_buffers->material_textures.size();
+	for (uint32_t i = 0; i < textures.size() && !textures_changed; i++) {
+		textures_changed = textures[i] != p_buffers->material_textures[i];
+	}
+	if (textures_changed) {
+		p_buffers->material_textures = textures;
+		if (p_buffers->materials_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(p_buffers->materials_set)) {
+			RD::get_singleton()->free_rid(p_buffers->materials_set);
+		}
+		p_buffers->materials_set = RID();
 	}
 
 	if (p_buffers->tlas.is_valid() && p_buffers->scene_hash == hash) {
@@ -310,6 +410,25 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 		RD::get_singleton()->buffer_update(p_buffers->instances_buffer, 0, instances_data.size() * sizeof(InstanceData), instances_data.ptr());
 	}
 	RD::get_singleton()->tlas_build(p_buffers->tlas, instances);
+}
+
+RID ProbeGI::_get_materials_set(Buffers *p_buffers, RID p_shader) {
+	// The set is compatible with every shader that uses it.
+	if (p_buffers->materials_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(p_buffers->materials_set)) {
+		const RID white = TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
+		RD::Uniform textures;
+		textures.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+		textures.binding = 0;
+		for (uint32_t i = 0; i < MAX_MATERIAL_TEXTURES; i++) {
+			const RID texture = i < p_buffers->material_textures.size() ? p_buffers->material_textures[i] : RID();
+			textures.append_id(texture.is_valid() && RD::get_singleton()->texture_is_valid(texture) ? texture : white);
+		}
+		LocalVector<RD::Uniform> uniforms;
+		uniforms.push_back(textures);
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED)));
+		p_buffers->materials_set = RD::get_singleton()->uniform_set_create(uniforms, p_shader, 2);
+	}
+	return p_buffers->materials_set;
 }
 
 void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const RenderDataRD *p_render_data, SkyRD::Sky *p_sky, const LocalVector<Surface> &p_surfaces) {
@@ -335,8 +454,13 @@ void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const Rende
 	}
 
 	p_buffers->hardware = hardware;
+	p_buffers->reference_tracing = hardware && scene_render->environment_get_probe_gi_tracing(env) == RSE::ENV_PROBE_GI_TRACING_REFERENCE;
 	if (hardware) {
-		_update_scene(p_buffers.ptr(), p_surfaces);
+		float exposure_normalization = 1.0;
+		if (p_render_data->camera_attributes.is_valid()) {
+			exposure_normalization = RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
+		}
+		_update_scene(p_buffers.ptr(), p_surfaces, exposure_normalization);
 	}
 
 	{
@@ -469,6 +593,9 @@ void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const Rende
 		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, trace_pipelines[trace_mode].get_rid());
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, trace_set, 0);
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, sky_set, 1);
+		if (hardware) {
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, _get_materials_set(p_buffers.ptr(), trace_shader_rd), 2);
+		}
 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &trace_push_constant, sizeof(TracePushConstant));
 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, ray_count, PROBE_COUNT, 1);
 		RD::get_singleton()->compute_list_end();
@@ -523,6 +650,9 @@ void ProbeGI::_trace_short_rays(Buffers *p_buffers, RID p_depth, RID p_normal_ro
 		}
 	}
 
+	const int current = frame & 1;
+	const bool history_valid = history.valid && frame - history.frame <= 1;
+
 	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
 
 	{
@@ -557,10 +687,23 @@ void ProbeGI::_trace_short_rays(Buffers *p_buffers, RID p_depth, RID p_normal_ro
 		memcpy(push_constant.sky_border_size, p_buffers->sky_border_size, sizeof(push_constant.sky_border_size));
 		push_constant.sky_energy = p_buffers->sky_energy;
 		push_constant.ray_length = p_buffers->short_ray_length;
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 19, history.color[0]));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 20, history.surface[1 - current]));
+		if (history_valid) {
+			const Transform3D to_previous = history.cam_transform.affine_inverse();
+			const Projection to_clip = history.projection * Projection(to_previous);
+			for (int i = 0; i < 4; i++) {
+				push_constant.previous_x[i] = to_clip.columns[i][0];
+				push_constant.previous_y[i] = to_clip.columns[i][1];
+				push_constant.previous_w[i] = to_clip.columns[i][3];
+				push_constant.previous_depth[i] = i < 3 ? -to_previous.basis.rows[2][i] : -to_previous.origin.z; // Forward is -Z.
+			}
+		}
 
 		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, short_rays_pipelines[pipeline].get_rid());
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache_vec(shader_rd, 0, uniforms), 0);
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader_rd, 1, RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 0, p_buffers->sky_texture), RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, linear_mipmap_sampler)), 1);
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, _get_materials_set(p_buffers, shader_rd), 2);
 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ShortRaysPushConstant));
 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, size.x, size.y, 1);
 		RD::get_singleton()->compute_list_add_barrier(compute_list);
@@ -569,7 +712,8 @@ void ProbeGI::_trace_short_rays(Buffers *p_buffers, RID p_depth, RID p_normal_ro
 	DenoisePushConstant push_constant = {};
 	push_constant.view_index = p_view;
 	push_constant.max_frames = SHORT_RAYS_MAX_FRAMES;
-	push_constant.history_valid = history.valid && frame - history.frame <= 1;
+	push_constant.frame = frame;
+	push_constant.history_valid = history_valid;
 	{
 		const Transform3D to_previous = history.cam_transform.affine_inverse() * p_cam_transform;
 		MaterialStorage::store_camera(history.projection * Projection(to_previous), push_constant.reprojection);
@@ -583,8 +727,6 @@ void ProbeGI::_trace_short_rays(Buffers *p_buffers, RID p_depth, RID p_normal_ro
 	history.cam_transform = p_cam_transform;
 	history.frame = frame;
 	history.valid = true;
-
-	const int current = frame & 1;
 
 	{
 		const RID shader_rd = denoise_shader.version_get_shader(denoise_shader_version, DENOISE_MODE_TEMPORAL);
@@ -631,7 +773,95 @@ void ProbeGI::_trace_short_rays(Buffers *p_buffers, RID p_depth, RID p_normal_ro
 	RD::get_singleton()->draw_command_end_label();
 }
 
+void ProbeGI::_trace_reference(Buffers *p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution) {
+	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
+	const RID linear_sampler = MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	const RID linear_mipmap_sampler = MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	const Size2i size = p_half_resolution ? Size2i(p_size.x >> 1, p_size.y >> 1) : p_size;
+
+	RD::get_singleton()->draw_command_begin_label("Probe GI Reference");
+	RENDER_TIMESTAMP("Probe GI Reference");
+
+	Buffers::Reference &reference = p_buffers->references[p_view];
+	if (reference.size != size) {
+		reference.free();
+		reference.size = size;
+		RD::TextureFormat tf;
+		tf.width = size.x;
+		tf.height = size.y;
+		tf.usage_bits = RD::TEXTURE_USAGE_STORAGE_BIT;
+		tf.format = RD::DATA_FORMAT_R32G32B32A32_SFLOAT;
+		reference.accumulated = RD::get_singleton()->texture_create(tf, RD::TextureView());
+		RD::get_singleton()->set_resource_name(reference.accumulated, "Probe GI Reference");
+	}
+
+	ReferencePushConstant push_constant = {};
+	push_constant.view_index = p_view;
+	push_constant.light_count = p_buffers->light_count;
+	memcpy(push_constant.sky_orientation, p_buffers->sky_orientation, sizeof(push_constant.sky_orientation));
+	memcpy(push_constant.sky_color, p_buffers->sky_color, sizeof(push_constant.sky_color));
+	push_constant.sky_mode = p_buffers->sky_mode;
+	memcpy(push_constant.sky_border_size, p_buffers->sky_border_size, sizeof(push_constant.sky_border_size));
+	push_constant.sky_energy = p_buffers->sky_energy;
+
+	// Start again when anything changes.
+	uint64_t hash = hash_murmur3_buffer(&push_constant, sizeof(ReferencePushConstant), p_buffers->scene_hash);
+	hash = hash_murmur3_one_64(p_buffers->scene_hash, hash);
+	hash = hash_murmur3_one_64(p_buffers->lights_hash, hash);
+	hash = hash_murmur3_one_64(p_buffers->sky_texture.get_id(), hash);
+	hash = hash_murmur3_one_64(hash_murmur3_buffer(&p_cam_transform, sizeof(Transform3D)), hash);
+	Projection projection = p_projection;
+	projection.columns[2][0] = 0.0; // Changed every frame by TAA.
+	projection.columns[2][1] = 0.0;
+	hash = hash_murmur3_one_64(hash_murmur3_buffer(&projection, sizeof(Projection)), hash);
+	if (reference.hash != hash) {
+		reference.hash = hash;
+		reference.frames = 0;
+	}
+	push_constant.frame = RSG::rasterizer->get_frame_number();
+	push_constant.accumulated_frames = reference.frames++;
+
+	const RID shader_rd = reference_shader.version_get_shader(reference_shader_version, 0);
+	LocalVector<RD::Uniform> uniforms;
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 0, p_buffers->data_ubo));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, linear_sampler));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 2, p_buffers->irradiance));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 3, p_buffers->distance));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 4, p_buffers->voxel_sdf));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 5, p_buffers->voxel_albedo));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 6, p_buffers->voxel_emission));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 7, p_buffers->voxel_emission_aniso));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 8, reference.accumulated));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 9, p_buffers->lights_buffer));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_ACCELERATION_STRUCTURE, 10, p_buffers->tlas));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 11, p_buffers->instances_buffer));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 12, p_buffers->voxel_facing));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 13, p_buffers->offsets));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 14, p_normal_roughness));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 15, p_ambient));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 16, p_reflection));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 17, p_scene_data_ubo));
+	uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 18, p_depth));
+
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, reference_pipelines[p_half_resolution ? 1 : 0].get_rid());
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache_vec(shader_rd, 0, uniforms), 0);
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader_rd, 1, RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 0, p_buffers->sky_texture), RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, linear_mipmap_sampler)), 1);
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, _get_materials_set(p_buffers, shader_rd), 2);
+	RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ReferencePushConstant));
+	RD::get_singleton()->compute_list_dispatch_threads(compute_list, size.x, size.y, 1);
+	RD::get_singleton()->compute_list_end();
+
+	RD::get_singleton()->draw_command_end_label();
+}
+
 void ProbeGI::resolve(Ref<Buffers> p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution) {
+	if (p_buffers->reference_tracing) {
+		p_buffers->history[p_view].free();
+		_trace_reference(p_buffers.ptr(), p_depth, p_normal_roughness, p_ambient, p_reflection, p_scene_data_ubo, p_size, p_view, p_projection, p_cam_transform, p_half_resolution);
+		return;
+	}
+	p_buffers->references[p_view].free();
 	if (p_buffers->hardware && p_buffers->short_ray_length > 0.0) {
 		_trace_short_rays(p_buffers.ptr(), p_depth, p_normal_roughness, p_ambient, p_reflection, p_scene_data_ubo, p_size, p_view, p_projection, p_cam_transform, p_half_resolution);
 		return;
@@ -667,13 +897,14 @@ void ProbeGI::resolve(Ref<Buffers> p_buffers, RID p_depth, RID p_normal_roughnes
 }
 
 void ProbeGI::init(SkyRD *p_sky) {
-	hardware_supported = RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY) && RD::get_singleton()->has_feature(RD::SUPPORTS_BUFFER_DEVICE_ADDRESS);
+	hardware_supported = RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY) && RD::get_singleton()->has_feature(RD::SUPPORTS_BUFFER_DEVICE_ADDRESS) && RD::get_singleton()->limit_get(RD::LIMIT_MAX_TEXTURES_PER_SHADER_STAGE) >= MAX_MATERIAL_TEXTURES + 32;
 	sky_use_octmap_array = p_sky->sky_use_octmap_array;
 
 	String defines;
 	defines += "\n#define PROBE_AXIS " + itos(PROBE_AXIS) + "\n";
 	defines += "#define IRRADIANCE_OCT_SIZE " + itos(IRRADIANCE_OCT_SIZE) + "\n";
 	defines += "#define DISTANCE_OCT_SIZE " + itos(DISTANCE_OCT_SIZE) + "\n";
+	defines += "#define MAX_MATERIAL_TEXTURES " + itos(MAX_MATERIAL_TEXTURES) + "\n";
 	if (sky_use_octmap_array) {
 		defines += "#define USE_RADIANCE_OCTMAP_ARRAY\n";
 	}
@@ -728,11 +959,14 @@ void ProbeGI::init(SkyRD *p_sky) {
 		short_rays_shader.initialize(modes, defines);
 		short_rays_shader.set_variant_enabled(0, hardware_supported);
 		short_rays_shader_version = short_rays_shader.version_create();
+		reference_shader.initialize(modes, defines);
+		reference_shader.set_variant_enabled(0, hardware_supported);
+		reference_shader_version = reference_shader.version_create();
 
 		modes.clear();
 		modes.push_back("\n#define MODE_TEMPORAL\n");
 		modes.push_back("\n#define MODE_SPATIAL\n");
-		denoise_shader.initialize(modes);
+		denoise_shader.initialize(modes, defines);
 		denoise_shader_version = denoise_shader.version_create();
 
 		for (int i = 0; i < 2 && hardware_supported; i++) {
@@ -741,6 +975,7 @@ void ProbeGI::init(SkyRD *p_sky) {
 			half_resolution.constant_id = 0;
 			half_resolution.bool_value = i == 1;
 			short_rays_pipelines[i].create_compute_pipeline(short_rays_shader.version_get_shader(short_rays_shader_version, 0), { half_resolution });
+			reference_pipelines[i].create_compute_pipeline(reference_shader.version_get_shader(reference_shader_version, 0), { half_resolution });
 			for (int j = 0; j < DENOISE_MODE_MAX; j++) {
 				denoise_pipelines[j][i].create_compute_pipeline(denoise_shader.version_get_shader(denoise_shader_version, j), { half_resolution });
 			}
@@ -763,6 +998,9 @@ void ProbeGI::free() {
 	for (PipelineDeferredRD &pipeline : short_rays_pipelines) {
 		pipeline.free();
 	}
+	for (PipelineDeferredRD &pipeline : reference_pipelines) {
+		pipeline.free();
+	}
 	for (PipelineDeferredRD(&pipelines)[2] : denoise_pipelines) {
 		for (PipelineDeferredRD &pipeline : pipelines) {
 			pipeline.free();
@@ -770,6 +1008,7 @@ void ProbeGI::free() {
 	}
 	if (trace_shader_version.is_valid()) {
 		short_rays_shader.version_free(short_rays_shader_version);
+		reference_shader.version_free(reference_shader_version);
 		denoise_shader.version_free(denoise_shader_version);
 		trace_shader.version_free(trace_shader_version);
 		blend_shader.version_free(blend_shader_version);

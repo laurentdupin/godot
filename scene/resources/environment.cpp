@@ -535,7 +535,7 @@ bool Environment::is_probe_gi_short_rays_enabled() const {
 }
 
 void Environment::set_probe_gi_short_rays_length(float p_length) {
-	probe_gi_short_rays_length = MAX(p_length, 0.01f);
+	probe_gi_short_rays_length = MAX(p_length, 0.0f);
 	_update_probe_gi();
 }
 
@@ -544,7 +544,7 @@ float Environment::get_probe_gi_short_rays_length() const {
 }
 
 void Environment::_update_probe_gi() {
-	RS::get_singleton()->environment_set_probe_gi(environment, probe_gi_enabled, RSE::EnvironmentProbeGITracing(probe_gi_tracing), probe_gi_cascades, probe_gi_probe_spacing, probe_gi_rays_per_probe, probe_gi_energy, probe_gi_short_rays_enabled ? probe_gi_short_rays_length : 0.0f);
+	RS::get_singleton()->environment_set_probe_gi(environment, probe_gi_enabled, RSE::EnvironmentProbeGITracing(probe_gi_tracing), probe_gi_cascades, probe_gi_probe_spacing, probe_gi_rays_per_probe, probe_gi_energy, probe_gi_short_rays_enabled ? (probe_gi_short_rays_length > 0.0f ? probe_gi_short_rays_length : float(Math::INF)) : 0.0f);
 }
 
 // SDFGI
@@ -1486,13 +1486,13 @@ void Environment::_bind_methods() {
 
 	ADD_GROUP("Probe GI", "probe_gi_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "probe_gi_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_probe_gi_enabled", "is_probe_gi_enabled");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "probe_gi_tracing", PROPERTY_HINT_ENUM, "Auto,Compute,Hardware"), "set_probe_gi_tracing", "get_probe_gi_tracing");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "probe_gi_tracing", PROPERTY_HINT_ENUM, "Auto,Compute,Hardware,Reference (Slow)"), "set_probe_gi_tracing", "get_probe_gi_tracing");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "probe_gi_cascades", PROPERTY_HINT_RANGE, "1,8,1"), "set_probe_gi_cascades", "get_probe_gi_cascades");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "probe_gi_probe_spacing", PROPERTY_HINT_RANGE, "0.05,16,0.01,or_greater,suffix:m"), "set_probe_gi_probe_spacing", "get_probe_gi_probe_spacing");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "probe_gi_rays_per_probe", PROPERTY_HINT_RANGE, "8,512,8"), "set_probe_gi_rays_per_probe", "get_probe_gi_rays_per_probe");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "probe_gi_energy", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_probe_gi_energy", "get_probe_gi_energy");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "probe_gi_short_rays_enabled"), "set_probe_gi_short_rays_enabled", "is_probe_gi_short_rays_enabled");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "probe_gi_short_rays_length", PROPERTY_HINT_RANGE, "0.1,16,0.01,or_greater,suffix:m"), "set_probe_gi_short_rays_length", "get_probe_gi_short_rays_length");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "probe_gi_short_rays_length", PROPERTY_HINT_RANGE, "0,16,0.01,or_greater,suffix:m"), "set_probe_gi_short_rays_length", "get_probe_gi_short_rays_length");
 
 	// SDFGI
 
@@ -1739,6 +1739,7 @@ void Environment::_bind_methods() {
 	BIND_ENUM_CONSTANT(PROBE_GI_TRACING_AUTO);
 	BIND_ENUM_CONSTANT(PROBE_GI_TRACING_COMPUTE);
 	BIND_ENUM_CONSTANT(PROBE_GI_TRACING_HARDWARE);
+	BIND_ENUM_CONSTANT(PROBE_GI_TRACING_REFERENCE);
 
 	BIND_ENUM_CONSTANT(SDFGI_Y_SCALE_50_PERCENT);
 	BIND_ENUM_CONSTANT(SDFGI_Y_SCALE_75_PERCENT);

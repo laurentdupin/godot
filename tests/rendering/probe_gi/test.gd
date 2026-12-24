@@ -1,0 +1,256 @@
+extends Node
+# Compares lighting with exact results. Needs a GPU, so it's not part of the unit tests:
+#     godot --path tests/rendering/probe_gi --rendering-driver vulkan
+# The exit code is the number of failed tests. Without hardware ray tracing, the tests that need it are skipped.
+
+const SIZE := 128
+
+var viewport: SubViewport
+var environment: Environment
+var camera: Camera3D
+var scene: Node3D
+var failures := 0
+
+
+func _ready() -> void:
+	viewport = SubViewport.new()
+	viewport.size = Vector2i(SIZE, SIZE)
+	viewport.use_hdr_2d = true
+	viewport.own_world_3d = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(viewport)
+	get_viewport().disable_3d = true
+
+	environment = Environment.new()
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	environment.probe_gi_short_rays_enabled = true
+	var world := WorldEnvironment.new()
+	world.environment = environment
+	viewport.add_child(world)
+	camera = Camera3D.new()
+	camera.far = 200.0
+	viewport.add_child(camera)
+
+	await test_sun_penumbra()
+	await test_closed_room()
+	var device := RenderingServer.get_rendering_device()
+	if device.has_feature(RenderingDevice.SUPPORTS_RAY_QUERY):
+		await test_directional_sky()
+		await test_against_reference()
+	else:
+		print("SKIP: The GPU has no hardware ray tracing.")
+	print("PROBE GI TEST: ", "PASSED" if failures == 0 else "%d FAILED" % failures)
+	get_tree().quit(failures)
+
+
+func check(name: String, value: float, minimum: float, maximum: float) -> void:
+	var ok := value >= minimum and value <= maximum
+	if not ok:
+		failures += 1
+	print("%s: %s is %.4f, expected %.4f to %.4f" % ["PASS" if ok else "FAIL", name, value, minimum, maximum])
+
+
+func new_scene() -> void:
+	if scene:
+		scene.free()
+	scene = Node3D.new()
+	viewport.add_child(scene)
+	environment.probe_gi_enabled = false
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color.BLACK
+
+
+func material(color: Color, texture: Texture2D = null) -> StandardMaterial3D:
+	var result := StandardMaterial3D.new()
+	result.albedo_color = color.linear_to_srgb()
+	result.albedo_texture = texture
+	result.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	result.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT
+	result.metallic_specular = 0.0
+	result.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	return result
+
+
+func add_mesh(mesh: Mesh, position: Vector3, mesh_material: Material) -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = position
+	instance.material_override = mesh_material
+	scene.add_child(instance)
+	return instance
+
+
+func add_box(size: Vector3, position: Vector3, mesh_material: Material) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	return add_mesh(mesh, position, mesh_material)
+
+
+func add_sun(rotation: Vector3) -> DirectionalLight3D:
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = rotation
+	sun.light_specular = 0.0
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	scene.add_child(sun)
+	return sun
+
+
+# Linear colors.
+func capture(frames: int) -> PackedFloat32Array:
+	for i in frames:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var image := viewport.get_texture().get_image()
+	image.convert(Image.FORMAT_RGBF)
+	return image.get_data().to_float32_array()
+
+
+func average(pixels: PackedFloat32Array) -> float:
+	var sum := 0.0
+	for value in pixels:
+		sum += value
+	return sum / pixels.size()
+
+
+# The size of the penumbra must match the angular diameter, no matter how far the shadow camera is.
+func test_sun_penumbra() -> void:
+	new_scene()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(100, 100)
+	add_mesh(plane, Vector3.ZERO, material(Color(0.5, 0.5, 0.5)))
+	add_box(Vector3(50, 0.1, 100), Vector3(-25, 20.05, 0), material(Color.WHITE))
+	var sun := add_sun(Vector3(-90, 0, 0))
+	sun.directional_shadow_max_distance = 60
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.position = Vector3(0, 10, 0) # Below the blocker.
+	camera.rotation_degrees = Vector3(-90, 0, 0)
+	for angle: float in [2.0, 5.0]:
+		sun.light_angular_distance = angle
+		camera.size = 20.0 * tan(deg_to_rad(angle)) * 4.0
+		var pixels := await capture(20)
+		var row := PackedFloat32Array()
+		var highest := 0.0
+		for x in SIZE:
+			var sum := 0.0
+			for y in SIZE:
+				sum += pixels[(y * SIZE + x) * 3]
+			row.push_back(sum)
+			highest = maxf(highest, sum)
+		var partial := 0
+		for value in row:
+			if value > highest * 0.1 and value < highest * 0.9:
+				partial += 1
+		# The visible part of a disk goes from 10% to 90% over 68.7% of its diameter.
+		var exact := 0.687 * 2.0 * 20.0 * tan(deg_to_rad(angle * 0.5))
+		check("Penumbra with a sun of %.0f degrees, relative to the exact one" % angle, partial * camera.size / SIZE / exact, 0.85, 1.15)
+
+
+# Almost nothing gets in through a thin floor that is exactly between two voxels, at the height of some probes.
+func test_closed_room() -> void:
+	new_scene()
+	var grey := material(Color(0.3, 0.3, 0.3))
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(9, 9)
+	add_mesh(plane, Vector3.ZERO, grey)
+	add_box(Vector3(9, 0.5, 9), Vector3(0, 4.25, 0), grey)
+	for side: float in [-1.0, 1.0]:
+		add_box(Vector3(0.5, 4, 9), Vector3(4.25 * side, 2, 0), grey)
+		add_box(Vector3(9, 4, 0.5), Vector3(0, 2, 4.25 * side), grey)
+	environment.background_color = Color.WHITE
+	environment.probe_gi_enabled = true
+	environment.probe_gi_probe_spacing = 1.0
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.position = Vector3(0, 2, 3.5)
+	camera.rotation_degrees = Vector3(-20, 0, 0)
+	for tracing: int in [Environment.PROBE_GI_TRACING_COMPUTE, Environment.PROBE_GI_TRACING_HARDWARE]:
+		environment.probe_gi_tracing = tracing
+		var pixels := await capture(300)
+		check("Light on the floor of a closed room with tracing %d" % tracing, average(pixels.slice(pixels.size() / 2)), 0.0, 0.03)
+
+
+# The light of each direction must come from that direction. Half of the sky is white.
+func test_directional_sky() -> void:
+	new_scene()
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 128
+	sphere.rings = 64
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	add_mesh(sphere, Vector3.ZERO, material(Color.WHITE))
+	var image := Image.create(256, 128, false, Image.FORMAT_RGBF)
+	image.fill_rect(Rect2i(0, 0, 256, 64), Color.WHITE)
+	var panorama := PanoramaSkyMaterial.new()
+	panorama.panorama = ImageTexture.create_from_image(image)
+	environment.sky = Sky.new()
+	environment.sky.sky_material = panorama
+	environment.background_mode = Environment.BG_SKY
+	environment.probe_gi_enabled = true
+	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.position = Vector3(0, 0, 5)
+	camera.rotation = Vector3.ZERO
+	camera.size = 2.2
+	var pixels := await capture(120)
+	var error := 0.0
+	var total := 0.0
+	var count := 0
+	for y in SIZE:
+		for x in SIZE:
+			var position := (Vector2(x, SIZE - 1 - y) + Vector2(0.5, 0.5)) / SIZE * 2.2 - Vector2(1.1, 1.1)
+			if position.length_squared() < 0.9:
+				var light := pixels[(y * SIZE + x) * 3]
+				error += pow(light - (0.5 + 0.5 * position.y), 2.0)
+				total += light
+				count += 1
+	check("Error of a sphere under half a sky", sqrt(error / count), 0.0, 0.03)
+	# Averaging frames must not lose light when it's rounded.
+	check("Brightness of a sphere under half a sky", total / count, 0.495, 0.505)
+
+
+# Small colored details, contact shadows and several bounces.
+func test_against_reference() -> void:
+	new_scene()
+	# The stripes are much smaller than a voxel.
+	var stripes := Image.create(64, 1, false, Image.FORMAT_RGB8)
+	for x in 64:
+		stripes.set_pixel(x, 0, Color(0.9, 0.05, 0.05) if x < 32 else Color(0.05, 0.05, 0.9))
+	var white := material(Color(0.8, 0.8, 0.8))
+	var striped := material(Color.WHITE, ImageTexture.create_from_image(stripes))
+	add_box(Vector3(12, 0.5, 12), Vector3(0, -0.25, 0), white)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(2, 4)
+	add_mesh(quad, Vector3(0, 2, -2), striped)
+	add_box(Vector3(0.5, 1, 0.5), Vector3(-1.2, 0.5, -0.5), white)
+	add_box(Vector3(4, 0.2, 2), Vector3(0, 2.6, 1), white)
+	add_sun(Vector3(-35, 10, 0))
+	environment.background_color = Color(0.1, 0.15, 0.3).linear_to_srgb()
+	environment.probe_gi_probe_spacing = 8.0
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.position = Vector3(0, 2, 6)
+	camera.rotation_degrees = Vector3(-15, 0, 0)
+	var direct := await capture(20)
+	environment.probe_gi_enabled = true
+	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
+	var reference := await capture(400)
+	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
+	var pixels := await capture(200)
+
+	# Average blocks, so noise doesn't matter.
+	var error := 0.0
+	var total := 0.0
+	var blocks := 0
+	for by in range(SIZE / 4, SIZE, 4):
+		for bx in range(0, SIZE, 4):
+			for c in 3:
+				var a := 0.0
+				var b := 0.0
+				for i in 16:
+					var index := ((by + i / 4) * SIZE + bx + i % 4) * 3 + c
+					a += pixels[index] - direct[index]
+					b += reference[index] - direct[index]
+				error += pow((a - b) / 16.0, 2.0)
+				total += b / 16.0
+				blocks += 1
+	check("Error of indirect light, relative to the reference", sqrt(error / blocks) / (total / blocks), 0.0, 0.12)

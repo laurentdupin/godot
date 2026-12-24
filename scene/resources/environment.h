@@ -74,6 +74,7 @@ public:
 		PROBE_GI_TRACING_AUTO,
 		PROBE_GI_TRACING_COMPUTE,
 		PROBE_GI_TRACING_HARDWARE,
+		PROBE_GI_TRACING_REFERENCE,
 	};
 
 	enum SDFGIYScale {
@@ -163,7 +164,7 @@ private:
 	int probe_gi_rays_per_probe = 64;
 	float probe_gi_energy = 1.0;
 	bool probe_gi_short_rays_enabled = false;
-	float probe_gi_short_rays_length = 2.0;
+	float probe_gi_short_rays_length = 0.0;
 	void _update_probe_gi();
 
 	// SDFGI

@@ -218,11 +218,11 @@
 			The number of rays traced from each probe every frame. Higher values reduce flickering, at a performance cost.
 		</member>
 		<member name="probe_gi_short_rays_enabled" type="bool" setter="set_probe_gi_short_rays_enabled" getter="is_probe_gi_short_rays_enabled" default="false">
-			If [code]true[/code], traces a short ray from each pixel to find the indirect light and shadows of nearby geometry, which the probes are too far apart to capture. The noise is removed by reusing the result of nearby pixels and previous frames, so indirect light may take slightly longer to react to changes.
+			If [code]true[/code], traces a ray from each pixel to find indirect light and shadows with much more detail than the probes, which are too far apart to capture it. This is by far the most accurate option. The noise is removed by reusing the result of nearby pixels and previous frames, so indirect light may take slightly longer to react to changes.
 			[b]Note:[/b] This requires hardware ray tracing, and has no effect when compute shaders are used (see [member probe_gi_tracing]). To reduce the performance cost, see [member ProjectSettings.rendering/global_illumination/gi/use_half_resolution].
 		</member>
-		<member name="probe_gi_short_rays_length" type="float" setter="set_probe_gi_short_rays_length" getter="get_probe_gi_short_rays_length" default="2.0">
-			The length of the rays traced from each pixel, in meters. Light from further away comes from the probes. Only effective if [member probe_gi_short_rays_enabled] is [code]true[/code].
+		<member name="probe_gi_short_rays_length" type="float" setter="set_probe_gi_short_rays_length" getter="get_probe_gi_short_rays_length" default="0.0">
+			The maximum length of the rays traced from each pixel, in meters. If [code]0.0[/code], they go on until they hit something, which is the most accurate. A limit improves performance slightly, but light from further away comes from the probes, which only know it as an average of many directions. Only effective if [member probe_gi_short_rays_enabled] is [code]true[/code].
 		</member>
 		<member name="probe_gi_tracing" type="int" setter="set_probe_gi_tracing" getter="get_probe_gi_tracing" enum="Environment.ProbeGITracing" default="0">
 			The method used to trace rays.
@@ -501,6 +501,9 @@
 		</constant>
 		<constant name="PROBE_GI_TRACING_HARDWARE" value="2" enum="ProbeGITracing">
 			Trace rays against the actual triangles using hardware ray tracing. If the GPU, driver or rendering API does not support it, compute shaders are used instead.
+		</constant>
+		<constant name="PROBE_GI_TRACING_REFERENCE" value="3" enum="ProbeGITracing">
+			Trace complete light paths from every pixel using hardware ray tracing, and average them over time as long as nothing changes. This is far too slow for real-time use, and is meant to check how accurate the other methods are. Only the diffuse light is exact.
 		</constant>
 		<constant name="SDFGI_Y_SCALE_50_PERCENT" value="0" enum="SDFGIYScale">
 			Use 50% scale for SDFGI on the Y (vertical) axis. SDFGI cells will be twice as short as they are wide. This allows providing increased GI detail and reduced light leaking with thin floors and ceilings. This is usually the best choice for scenes that don't feature much verticality.

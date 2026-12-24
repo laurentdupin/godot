@@ -1296,6 +1296,7 @@ void RenderForwardClustered::_update_probe_gi(RenderDataRD *p_render_data, Ref<R
 				}
 				RendererRD::ProbeGI::Surface surface;
 				surface.mesh_surface = surf->surface;
+				surface.material = surf->material ? surf->material->get_self() : RID();
 				surface.transform = inst->transform;
 				if (surf->shader->cull_mode == RSE::CULL_MODE_DISABLED) {
 					surface.flags |= RendererRD::ProbeGI::Surface::FLAG_TWO_SIDED;

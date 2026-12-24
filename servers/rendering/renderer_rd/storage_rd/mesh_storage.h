@@ -119,6 +119,7 @@ private:
 			RID blas;
 			uint64_t vertex_address = 0;
 			uint64_t index_address = 0;
+			uint64_t attribute_address = 0;
 
 			struct LOD {
 				float edge_length = 0.0;
@@ -484,6 +485,11 @@ public:
 		Transform3D transform; // From the acceleration structure to the mesh.
 		uint64_t vertex_address = 0;
 		uint64_t index_address = 0;
+		uint64_t attribute_address = 0; // 0 without UVs.
+		uint32_t attribute_stride = 0;
+		uint32_t uv_offset = 0;
+		Vector2 uv_scale; // Only when compressed.
+		bool has_color = false;
 		bool compressed = false;
 		bool index_16 = false;
 	};

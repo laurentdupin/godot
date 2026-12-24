@@ -5933,6 +5933,9 @@
 		<constant name="ENV_PROBE_GI_TRACING_HARDWARE" value="2" enum="EnvironmentProbeGITracing">
 			Trace rays against the actual triangles using hardware ray tracing. If the GPU, driver or rendering API does not support it, compute shaders are used instead.
 		</constant>
+		<constant name="ENV_PROBE_GI_TRACING_REFERENCE" value="3" enum="EnvironmentProbeGITracing">
+			Trace complete light paths from every pixel using hardware ray tracing, and average them over time as long as nothing changes. This is far too slow for real-time use, and is meant to check how accurate the other methods are. Only the diffuse light is exact.
+		</constant>
 		<constant name="ENV_SDFGI_RAY_COUNT_4" value="0" enum="EnvironmentSDFGIRayCount">
 			Throw 4 rays per frame when converging SDFGI. This has the lowest GPU requirements, but creates the most noisy result.
 		</constant>

@@ -38,7 +38,7 @@ layout(push_constant, std430) uniform Params {
 	bool last_pass;
 
 	float max_frames;
-	uint pad0;
+	uint frame;
 	uint pad1;
 	uint pad2;
 }
@@ -48,28 +48,16 @@ float luminance(vec3 color) {
 	return dot(color, vec3(0.2126, 0.7152, 0.0722));
 }
 
-vec2 oct_wrap(vec2 v) {
-	return (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
-}
+#include "probe_gi_surface_inc.glsl"
 
-// Linear depth and world space normal, so they can be compared with other frames.
-uint pack_surface(float depth, vec3 normal) {
-	normal /= abs(normal.x) + abs(normal.y) + abs(normal.z);
-	uvec2 n = uvec2(round(((normal.z >= 0.0 ? normal.xy : oct_wrap(normal.xy)) * 0.5 + 0.5) * 255.0));
-	return (packHalf2x16(vec2(min(depth, 65000.0), 0.0)) << 16) | (n.x << 8) | n.y;
-}
-
-float unpack_depth(uint surface) {
-	return unpackHalf2x16(surface >> 16).x;
-}
-
-vec3 unpack_normal(uint surface) {
-	vec2 f = vec2((surface >> 8) & 0xFF, surface & 0xFF) / 255.0 * 2.0 - 1.0;
-	vec3 n = vec3(f, 1.0 - abs(f.x) - abs(f.y));
-	if (n.z < 0.0) {
-		n.xy = oct_wrap(n.xy);
-	}
-	return normalize(n);
+// Many GPUs round down when storing 16 bit floats, which makes the light darker each time it's averaged with the next frame.
+// Round randomly to one of the closest values instead, so it's right on average.
+vec3 round_to_half(vec3 color, ivec2 pos) {
+	uint state = (uint(pos.x) * 1973u + uint(pos.y) * 9277u + params.frame * 26699u + uint(params.step_size) * 3571u) * 747796405u + 2891336453u;
+	state = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+	float random = float(((state >> 22u) ^ state) & 0xFFFFu) / 65536.0;
+	vec3 ulp = exp2(floor(log2(max(color, vec3(6.2e-5)))) - 10.0);
+	return floor(color / ulp + random) * ulp;
 }
 
 #ifdef MODE_TEMPORAL
@@ -151,7 +139,7 @@ void main() {
 		}
 	}
 
-	imageStore(dest, store_pos, vec4(color.rgb, frames + 1.0));
+	imageStore(dest, store_pos, vec4(round_to_half(color.rgb, store_pos), frames + 1.0));
 	imageStore(dest_moments, store_pos, vec4(moments, 0.0, 0.0));
 	imageStore(dest_surface, store_pos, uvec4(pack_surface(dot(vec4(0.0, 0.0, -1.0, 0.0), vertex), normal)));
 }
@@ -248,9 +236,9 @@ void main() {
 	if (params.last_pass) {
 		vec4 reflection = imageLoad(reflection_buffer, pos);
 		imageStore(reflection_buffer, pos, vec4(reflection.rgb * luminance(color), reflection.a));
-		imageStore(dest, pos, vec4(color, reflection.a));
+		imageStore(dest, pos, vec4(round_to_half(color, pos), reflection.a));
 	} else {
-		imageStore(dest, pos, vec4(color, center.a));
+		imageStore(dest, pos, vec4(round_to_half(color, pos), center.a));
 	}
 }
 

@@ -10,6 +10,7 @@
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
 #endif
 
 // Traces a short ray from each pixel, which finds the nearby light and shadows that the probes are too far apart to know about.
@@ -58,8 +59,49 @@ layout(push_constant, std430) uniform Params {
 	vec2 sky_border_size;
 	float sky_energy;
 	float ray_length;
+
+	// Rows of a matrix from world space to the screen of the previous frame.
+	vec4 previous_x;
+	vec4 previous_y;
+	vec4 previous_depth;
+	vec4 previous_w;
 }
 params;
+
+layout(set = 0, binding = 19) uniform texture2D history; // The light found in the previous frame.
+layout(set = 0, binding = 20) uniform utexture2D history_surface; // See probe_gi_surface_inc.glsl.
+
+#include "probe_gi_surface_inc.glsl"
+
+// Most of what the rays hit was visible in the previous frame, where the light is known much more precisely than in the probes.
+#define SCREEN_LIGHT
+bool screen_light(vec3 position, vec3 normal, out vec3 light) {
+	vec4 world = vec4(position, 1.0);
+	float w = dot(params.previous_w, world);
+	if (w <= 0.0) {
+		return false;
+	}
+	vec2 uv = vec2(dot(params.previous_x, world), dot(params.previous_y, world)) / w * 0.5 + 0.5;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) {
+		return false;
+	}
+	// The pixels of the half resolution buffers are where they were sampled, not at the center of the area they cover.
+	ivec2 pixel = ivec2(sc_half_res ? uv * vec2(scene_data.screen_size) * 0.5 + 0.25 : uv * vec2(scene_data.screen_size));
+	pixel = min(pixel, textureSize(history, 0) - 1);
+	uint surface = texelFetch(history_surface, pixel, 0).r;
+	vec4 color = texelFetch(history, pixel, 0);
+	if (surface == 0 || color.a <= 0.0) {
+		return false;
+	}
+	float depth = dot(params.previous_depth, world);
+	vec3 depth_normal = normalize(params.previous_depth.xyz);
+	float tolerance = depth * 0.003 / max(abs(dot(depth_normal, normal)), 0.1);
+	if (abs(unpack_depth(surface) - depth) > tolerance || dot(unpack_normal(surface), normal) < 0.7) {
+		return false; // Hidden behind something else.
+	}
+	light = color.rgb / max(probe_gi.energy, 1e-6);
+	return true;
+}
 
 #define MAX_LIGHT_SAMPLES 2
 #include "probe_gi_light_inc.glsl"
@@ -103,9 +145,18 @@ void main() {
 			vec3 direction = normalize(normal * 1.0001 + vec3(vec2(cos(phi), sin(phi)) * sqrt(1.0 - z * z), z));
 
 			// The depth may not be from the center of the pixel (because of MSAA or TAA), which can put the position below the surface.
-			vec3 origin = position + scene_data.cam_transform[3].xyz + (normal - view) * (0.001 + pixel_size * 0.75);
-			Hit hit = trace_ray(origin, direction, params.ray_length);
-			if (hit.hit) {
+			// Moving it far enough from the surface leaks light at a distance, so find the exact point with a ray instead.
+			vec3 origin = position + scene_data.cam_transform[3].xyz;
+			float margin = pixel_size * 4.0 / max(-dot(view, normal), 0.05) + 0.01;
+			Hit surface = trace_ray(origin - view * margin, view, margin * 2.0);
+			if (surface.hit) {
+				origin = surface.position + surface.normal * (0.001 + 0.00001 * length(surface.position));
+			} else {
+				// Not part of the ray traced scene.
+				origin += (normal - view) * (0.001 + pixel_size * 0.75);
+			}
+			Hit hit = trace_ray(origin, direction, min(params.ray_length, FAR));
+			if (hit.hit || params.ray_length >= FAR) {
 				noisy.rgb = hit_radiance(hit, direction);
 			} else {
 				vec3 unused;

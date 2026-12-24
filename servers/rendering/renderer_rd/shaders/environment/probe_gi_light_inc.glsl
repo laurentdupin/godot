@@ -28,6 +28,11 @@ struct Light {
 	float inv_spot_attenuation;
 	float radius;
 
+	float size; // Tangent of the angular radius for directional lights, radius of the light itself for others.
+	float pad0;
+	float pad1;
+	float pad2;
+
 	vec4 area_width;
 	vec4 area_height;
 };
@@ -44,16 +49,43 @@ layout(set = 0, binding = 10) uniform accelerationStructureEXT scene;
 struct Instance {
 	uvec2 vertex_address;
 	uvec2 index_address; // 0 if not indexed.
+
+	uvec2 attribute_address;
 	uint flags;
-	uint pad0;
-	uint pad1;
-	uint pad2;
+	uint attribute_stride; // The offset of the UVs is in the upper half.
+
+	vec2 uv_decompress; // 0 if not compressed.
+	uint albedo_texture; // NO_TEXTURE if there is none.
+	uint emission_texture;
+
+	vec3 albedo;
+	float layer_reflectance;
+
+	vec3 emission; // Includes the energy.
+	float emission_energy;
+
+	vec2 uv_scale;
+	vec2 uv_offset;
 };
+
+#define NO_TEXTURE 0xFFFFFFFF
 
 #define INSTANCE_FLAG_TWO_SIDED 1
 #define INSTANCE_FLAG_COMPRESSED 2 // 16 bit unorm positions.
 #define INSTANCE_FLAG_INDEX_16 4
 #define INSTANCE_FLAG_CULL_FRONT 8
+#define INSTANCE_FLAG_MATERIAL 16
+#define INSTANCE_FLAG_VERTEX_COLOR 32
+#define INSTANCE_FLAG_VERTEX_COLOR_SRGB 64
+#define INSTANCE_FLAG_EMISSION_ADD 128
+
+layout(set = 2, binding = 0) uniform texture2D material_textures[MAX_MATERIAL_TEXTURES];
+layout(set = 2, binding = 1) uniform sampler material_sampler;
+
+// How much a ray widens with distance. Decides the mipmaps of the materials it hits.
+#ifndef RAY_CONE
+#define RAY_CONE 0.1
+#endif
 
 layout(set = 0, binding = 11, std430) restrict readonly buffer Instances {
 	Instance data[];
@@ -77,6 +109,10 @@ layout(set = 1, binding = 1) uniform sampler sky_sampler;
 #define SKY_MODE_COLOR 1
 #define SKY_MODE_SKY 2
 
+#ifndef SKY_LOD
+#define SKY_LOD 2.0
+#endif
+
 #ifndef MAX_LIGHT_SAMPLES
 #define MAX_LIGHT_SAMPLES 8
 #endif
@@ -87,6 +123,12 @@ struct Hit {
 	float dist;
 	vec3 position;
 	vec3 normal; // Towards the ray origin.
+#ifdef TRACE_HARDWARE
+	uint instance;
+	uvec3 indices;
+	vec3 barycentrics;
+	float area; // Of the triangle.
+#endif
 };
 
 uint rng_state;
@@ -184,9 +226,15 @@ Hit trace_ray(vec3 origin, vec3 direction, float max_dist) {
 
 	Instance instance = instances.data[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)];
 	uint first = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true)) * 3;
-	vec3 a = fetch_vertex(instance, fetch_index(instance, first));
-	vec3 b = fetch_vertex(instance, fetch_index(instance, first + 1));
-	vec3 c = fetch_vertex(instance, fetch_index(instance, first + 2));
+	hit.instance = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
+	hit.indices = uvec3(fetch_index(instance, first), fetch_index(instance, first + 1), fetch_index(instance, first + 2));
+	vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+	hit.barycentrics = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics);
+	vec3 a = fetch_vertex(instance, hit.indices.x);
+	vec3 b = fetch_vertex(instance, hit.indices.y);
+	vec3 c = fetch_vertex(instance, hit.indices.z);
+	mat3 to_world = mat3(rayQueryGetIntersectionObjectToWorldEXT(query, true));
+	hit.area = length(cross(to_world * (b - a), to_world * (c - a))) * 0.5;
 
 	hit.hit = true;
 	hit.dist = rayQueryGetIntersectionTEXT(query, true);
@@ -201,6 +249,65 @@ Hit trace_ray(vec3 origin, vec3 direction, float max_dist) {
 		hit.back_face = back_face != bool(instance.flags & INSTANCE_FLAG_CULL_FRONT);
 	}
 	return hit;
+}
+
+vec2 fetch_uv(Instance instance, uint index) {
+	UintData attributes = UintData(instance.attribute_address);
+	uint offset = index * (instance.attribute_stride & 0xFFFF) + (instance.attribute_stride >> 16);
+	if (bool(instance.flags & INSTANCE_FLAG_COMPRESSED)) {
+		vec2 uv = unpackUnorm2x16(attributes.v[offset]);
+		return instance.uv_decompress == vec2(0.0) ? uv : (uv - 0.5) * instance.uv_decompress;
+	}
+	return uintBitsToFloat(uvec2(attributes.v[offset], attributes.v[offset + 1]));
+}
+
+vec3 sample_material(uint index, vec2 uv, float uv_footprint) {
+	vec2 size = vec2(textureSize(material_textures[nonuniformEXT(index)], 0));
+	float lod = log2(max(uv_footprint * sqrt(size.x * size.y), 1.0));
+	return textureLod(sampler2D(material_textures[nonuniformEXT(index)], material_sampler), uv, lod).rgb;
+}
+
+// The material of the exact point that was hit. Returns false if it's too complex, so it has to come from the voxels.
+bool fetch_triangle_material(Hit hit, out vec3 albedo, out vec3 emission) {
+	Instance instance = instances.data[hit.instance];
+	albedo = instance.albedo;
+	emission = instance.emission;
+	if (!bool(instance.flags & INSTANCE_FLAG_MATERIAL)) {
+		return false;
+	}
+
+	if (instance.albedo_texture != NO_TEXTURE || instance.emission_texture != NO_TEXTURE) {
+		vec2 a = fetch_uv(instance, hit.indices.x) * instance.uv_scale;
+		vec2 b = fetch_uv(instance, hit.indices.y) * instance.uv_scale;
+		vec2 c = fetch_uv(instance, hit.indices.z) * instance.uv_scale;
+		vec2 uv = a * hit.barycentrics.x + b * hit.barycentrics.y + c * hit.barycentrics.z + instance.uv_offset;
+		vec2 ab = b - a;
+		vec2 ac = c - a;
+		float footprint = hit.dist * RAY_CONE * sqrt(abs(ab.x * ac.y - ab.y * ac.x) * 0.5 / max(hit.area, 1e-12));
+		if (instance.albedo_texture != NO_TEXTURE) {
+			albedo *= sample_material(instance.albedo_texture, uv, footprint);
+		}
+		if (instance.emission_texture != NO_TEXTURE) {
+			vec3 texel = sample_material(instance.emission_texture, uv, footprint);
+			emission = bool(instance.flags & INSTANCE_FLAG_EMISSION_ADD) ? emission + texel * instance.emission_energy : emission * texel;
+		} else if (!bool(instance.flags & INSTANCE_FLAG_EMISSION_ADD)) {
+			emission = vec3(0.0); // The default texture is black.
+		}
+	}
+	if (bool(instance.flags & INSTANCE_FLAG_VERTEX_COLOR)) {
+		UintData attributes = UintData(instance.attribute_address);
+		uint stride = instance.attribute_stride & 0xFFFF;
+		vec3 color = unpackUnorm4x8(attributes.v[hit.indices.x * stride]).rgb * hit.barycentrics.x + unpackUnorm4x8(attributes.v[hit.indices.y * stride]).rgb * hit.barycentrics.y + unpackUnorm4x8(attributes.v[hit.indices.z * stride]).rgb * hit.barycentrics.z;
+		if (bool(instance.flags & INSTANCE_FLAG_VERTEX_COLOR_SRGB)) {
+			color = mix(pow((color + vec3(0.055)) * (1.0 / (1.0 + 0.055)), vec3(2.4)), color * (1.0 / 12.92), lessThan(color, vec3(0.04045)));
+		}
+		albedo *= color;
+	}
+
+	// Light bounces as if everything was diffuse, so include what the dielectric specular layer reflects.
+	albedo = clamp(albedo, vec3(0.0), vec3(1.0));
+	albedo += (vec3(1.0) - albedo) * instance.layer_reflectance;
+	return true;
 }
 
 bool trace_shadow_ray(vec3 origin, vec3 direction, float dist) {
@@ -308,6 +415,13 @@ float get_omni_attenuation(float dist, float inv_range, float decay) {
 	return nd * pow(max(dist, 0.0001), -decay);
 }
 
+// A random point of a disk that faces a direction.
+vec3 random_perpendicular(vec3 direction, float radius) {
+	vec3 tangent = normalize(cross(abs(direction.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), direction));
+	float phi = 6.28318530718 * rand();
+	return (tangent * cos(phi) + cross(direction, tangent) * sin(phi)) * (sqrt(rand()) * radius);
+}
+
 vec3 light_surface(Light light, vec3 position, vec3 normal) {
 	vec3 direction;
 	float dist = FAR;
@@ -315,11 +429,17 @@ vec3 light_surface(Light light, vec3 position, vec3 normal) {
 
 	if (light.type == LIGHT_TYPE_DIRECTIONAL) {
 		direction = -light.direction;
+		if (light.size > 0.0) {
+			// One random point of the disk for each ray.
+			direction = normalize(direction + random_perpendicular(direction, light.size));
+		}
 	} else {
 		vec3 light_position = light.position;
 		if (light.type == LIGHT_TYPE_AREA) {
 			// One random point for each ray. The noise averages out in the probes.
 			light_position += light.area_width.xyz * (rand() - 0.5) + light.area_height.xyz * (rand() - 0.5);
+		} else if (light.size > 0.0) {
+			light_position += random_perpendicular(normalize(position - light_position), light.size);
 		}
 		vec3 rel = light_position - position;
 		dist = max(length(rel), 0.001);
@@ -349,6 +469,17 @@ vec3 light_surface(Light light, vec3 position, vec3 normal) {
 	return light.color * light.energy * attenuation;
 }
 
+vec3 direct_light(vec3 position, vec3 normal) {
+	vec3 light = vec3(0.0);
+	uint samples = min(params.light_count, MAX_LIGHT_SAMPLES);
+	for (uint i = 0; i < samples; i++) {
+		// With many lights, pick a random one out of each group.
+		uint index = min(uint((float(i) + (params.light_count > samples ? rand() : 0.0)) * float(params.light_count) / float(samples)), params.light_count - 1);
+		light += light_surface(lights.data[index], position, normal);
+	}
+	return light * float(params.light_count) / float(max(samples, 1));
+}
+
 vec3 sky_light(vec3 direction) {
 	if (params.sky_mode == SKY_MODE_COLOR) {
 		return params.sky_color * params.sky_energy;
@@ -357,9 +488,9 @@ vec3 sky_light(vec3 direction) {
 		vec3 d = direction + 2.0 * cross(q.xyz, cross(q.xyz, direction) + q.w * direction);
 		vec2 uv = vec3_to_oct_with_border(d, params.sky_border_size);
 #ifdef USE_RADIANCE_OCTMAP_ARRAY
-		return textureLod(sampler2DArray(sky_radiance, sky_sampler), vec3(uv, 0.0), 2.0).rgb * params.sky_energy;
+		return textureLod(sampler2DArray(sky_radiance, sky_sampler), vec3(uv, 0.0), SKY_LOD).rgb * params.sky_energy;
 #else
-		return textureLod(sampler2D(sky_radiance, sky_sampler), uv, 2.0).rgb * params.sky_energy;
+		return textureLod(sampler2D(sky_radiance, sky_sampler), uv, SKY_LOD).rgb * params.sky_energy;
 #endif
 	}
 	return vec3(0.0);
@@ -374,24 +505,27 @@ vec3 hit_radiance(inout Hit hit, vec3 direction) {
 		vec3 albedo;
 		vec3 emission;
 		uint facing;
+#ifdef TRACE_HARDWARE
+		if (!fetch_triangle_material(hit, albedo, emission)) {
+			fetch_material(hit.position, hit.normal, albedo, emission, facing);
+		}
+#else
 		fetch_material(hit.position, hit.normal, albedo, emission, facing);
-
-#ifndef TRACE_HARDWARE
 		hit.back_face = facing != 0 && voxel_facing_dot(facing, -direction) < -0.2;
 #endif
 
-		vec3 light = vec3(0.0);
-		uint samples = min(params.light_count, MAX_LIGHT_SAMPLES);
-		for (uint i = 0; i < samples; i++) {
-			// With many lights, pick a random one out of each group.
-			uint index = min(uint((float(i) + (params.light_count > samples ? rand() : 0.0)) * float(params.light_count) / float(samples)), params.light_count - 1);
-			light += light_surface(lights.data[index], hit.position, hit.normal);
-		}
-		light *= float(params.light_count) / float(max(samples, 1));
+		vec3 light = direct_light(hit.position, hit.normal);
 
 		// The probes already contain the light of the previous bounces, so this converges to infinite bounces.
-		vec3 specular;
-		light += probe_gi_sample(params.cascade, hit.position, false, hit.normal, hit.normal, true, specular).rgb;
+		vec3 previous_bounces;
+#ifdef SCREEN_LIGHT
+		if (!screen_light(hit.position, hit.normal, previous_bounces))
+#endif
+		{
+			vec3 specular;
+			previous_bounces = probe_gi_sample(params.cascade, hit.position, false, hit.normal, hit.normal, true, specular).rgb;
+		}
+		light += previous_bounces;
 
 		radiance = hit.back_face ? vec3(0.0) : emission + albedo * light;
 	}

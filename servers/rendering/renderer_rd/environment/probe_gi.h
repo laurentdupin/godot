@@ -37,6 +37,7 @@
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_blend.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_denoise.glsl.gen.h"
+#include "servers/rendering/renderer_rd/shaders/environment/probe_gi_reference.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_resolve.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_short_rays.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_trace.glsl.gen.h"
@@ -60,6 +61,7 @@ public:
 		IRRADIANCE_OCT_SIZE = 6,
 		DISTANCE_OCT_SIZE = 14,
 		MAX_LIGHTS = 256,
+		MAX_MATERIAL_TEXTURES = 1024, // Materials with other textures use the voxels.
 		SHORT_RAYS_MAX_FRAMES = 16, // Same, but for the rays traced from the screen.
 		MAX_FRAMES = 32, // How many frames are averaged. More is smoother, but reacts slower to changes.
 	};
@@ -71,9 +73,14 @@ public:
 			FLAG_COMPRESSED = 2,
 			FLAG_INDEX_16 = 4,
 			FLAG_CULL_FRONT = 8,
+			FLAG_MATERIAL = 16, // The material below can be used, instead of the voxels.
+			FLAG_VERTEX_COLOR = 32,
+			FLAG_VERTEX_COLOR_SRGB = 64,
+			FLAG_EMISSION_ADD = 128,
 		};
 
 		void *mesh_surface = nullptr;
+		RID material;
 		Transform3D transform;
 		uint32_t flags = 0;
 	};
@@ -139,6 +146,21 @@ public:
 		RID instances_buffer;
 		uint32_t max_instances = 0;
 		uint64_t scene_hash = 0;
+		LocalVector<RID> material_textures;
+		RID materials_set; // Freed with its textures.
+
+		// Only with reference tracing. Averages every frame until something changes.
+		struct Reference {
+			RID accumulated;
+			Size2i size;
+			uint64_t hash = 0;
+			uint32_t frames = 0;
+
+			void free();
+		};
+		Reference references[RendererSceneRender::MAX_RENDER_VIEWS];
+		bool reference_tracing = false;
+		uint64_t lights_hash = 0;
 
 	public:
 		uint32_t get_cascade_count() const { return cascade_count; }
@@ -184,6 +206,9 @@ private:
 		float inv_spot_attenuation;
 		float radius;
 
+		float size; // Tangent of the angular radius for directional lights, radius of the light itself for others.
+		float pad[3];
+
 		float area_width[4];
 		float area_height[4];
 	};
@@ -191,8 +216,23 @@ private:
 	struct InstanceData {
 		uint64_t vertex_address;
 		uint64_t index_address;
+
+		uint64_t attribute_address;
 		uint32_t flags;
-		uint32_t pad[3];
+		uint32_t attribute_stride; // In 32 bit values. The offset of the UVs is in the upper half.
+
+		float uv_decompress[2];
+		uint32_t albedo_texture;
+		uint32_t emission_texture;
+
+		float albedo[3];
+		float layer_reflectance; // Of the dielectric specular layer, averaged over all directions.
+
+		float emission[3]; // Includes the energy.
+		float emission_energy;
+
+		float uv_scale[2];
+		float uv_offset[2];
 	};
 
 	struct TracePushConstant {
@@ -247,6 +287,28 @@ private:
 		float sky_border_size[2];
 		float sky_energy;
 		float ray_length;
+
+		// Rows of a matrix from world space to the screen of the previous frame.
+		float previous_x[4];
+		float previous_y[4];
+		float previous_depth[4]; // Linear.
+		float previous_w[4]; // All zero if there was no previous frame.
+	};
+
+	struct ReferencePushConstant {
+		uint32_t view_index;
+		uint32_t cascade;
+		uint32_t light_count;
+		uint32_t frame;
+
+		float sky_orientation[4];
+
+		float sky_color[3];
+		uint32_t sky_mode;
+
+		float sky_border_size[2];
+		float sky_energy;
+		uint32_t accumulated_frames;
 	};
 
 	struct DenoisePushConstant {
@@ -260,7 +322,8 @@ private:
 		uint32_t last_pass;
 
 		float max_frames;
-		uint32_t pad[3];
+		uint32_t frame;
+		uint32_t pad[2];
 	};
 
 	enum DenoiseMode {
@@ -298,6 +361,10 @@ private:
 	RID short_rays_shader_version;
 	PipelineDeferredRD short_rays_pipelines[2]; // Full and half resolution.
 
+	ProbeGiReferenceShaderRD reference_shader; // Only with hardware ray tracing.
+	RID reference_shader_version;
+	PipelineDeferredRD reference_pipelines[2]; // Full and half resolution.
+
 	ProbeGiDenoiseShaderRD denoise_shader;
 	RID denoise_shader_version;
 	PipelineDeferredRD denoise_pipelines[DENOISE_MODE_MAX][2]; // Full and half resolution.
@@ -308,7 +375,9 @@ private:
 
 	uint32_t _update_lights(Buffers *p_buffers, const RenderDataRD *p_render_data);
 	void _trace_short_rays(Buffers *p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution);
-	void _update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_surfaces);
+	void _trace_reference(Buffers *p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution);
+	void _update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_surfaces, float p_exposure_normalization);
+	RID _get_materials_set(Buffers *p_buffers, RID p_shader);
 
 public:
 	// True if the rays should be traced by the ray tracing hardware.

@@ -102,6 +102,8 @@ public:
 		virtual bool update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty) = 0;
 		virtual ~MaterialData();
 
+		RID get_self() const { return self; }
+
 		//to be used internally by update_parameters, in the most common configuration of material parameters
 		bool update_parameters_uniform_set(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty, const HashMap<StringName, ShaderLanguage::ShaderNode::Uniform> &p_uniforms, const uint32_t *p_uniform_offsets, const Vector<ShaderCompiler::GeneratedCode::Texture> &p_texture_uniforms, const HashMap<StringName, HashMap<int, RID>> &p_default_texture_params, uint32_t p_ubo_size, RID &r_uniform_set, RID p_shader, uint32_t p_shader_uniform_set, bool p_use_linear_color, bool p_3d_material);
 		void free_parameters_uniform_set(RID p_uniform_set);
@@ -271,6 +273,7 @@ private:
 		String code;
 		String path_hint;
 		ShaderType type;
+		uint32_t ray_tracing_flags = 0; // RayTracingMaterial::Flags, found the first time it's used.
 		HashMap<StringName, HashMap<int, RID>> default_texture_parameter;
 		HashSet<Material *> owners;
 		bool embedded = false;
@@ -497,6 +500,33 @@ public:
 
 	virtual void material_set_param(RID p_material, const StringName &p_param, const Variant &p_value) override;
 	virtual Variant material_get_param(RID p_material, const StringName &p_param) const override;
+
+	// What a ray needs to know about a material. Colors are linear.
+	struct RayTracingMaterial {
+		enum Flags {
+			FLAG_PARSED = 1,
+			FLAG_SUPPORTED = 2,
+			FLAG_EMISSION = 4,
+			FLAG_EMISSION_ADD = 8,
+			FLAG_VERTEX_COLOR = 16,
+			FLAG_VERTEX_COLOR_SRGB = 32,
+		};
+
+		uint32_t flags = 0;
+		Color albedo;
+		Color emission; // Includes the energy.
+		float emission_energy = 1.0;
+		RID albedo_texture; // RenderingDevice textures.
+		RID emission_texture;
+		Vector2 uv_scale = Vector2(1, 1);
+		Vector2 uv_offset;
+		float specular = 0.5;
+		float roughness = 1.0;
+		float metallic = 0.0;
+	};
+
+	// Shaders can't run when a ray hits something, so this only supports the ones made by BaseMaterial3D (without unusual features).
+	bool material_get_ray_tracing_data(RID p_material, RayTracingMaterial &r_data);
 
 	virtual void material_set_next_pass(RID p_material, RID p_next_material) override;
 	virtual void material_set_render_priority(RID p_material, int priority) override;

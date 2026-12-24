@@ -2246,6 +2246,7 @@ void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 	MutexLock lock(*shader->mutex);
 
 	shader->code = p_code;
+	shader->ray_tracing_flags = 0;
 	String mode_string = ShaderLanguage::get_shader_type(p_code);
 
 	ShaderType new_type;
@@ -2598,6 +2599,88 @@ Variant MaterialStorage::material_get_param(RID p_material, const StringName &p_
 	} else {
 		return Variant();
 	}
+}
+
+static uint32_t _parse_ray_tracing_flags(const String &p_code) {
+	typedef MaterialStorage::RayTracingMaterial Data;
+	// Check the lines that decide the color instead of who wrote the shader, as converted shaders can be edited.
+	if (!p_code.contains("\tvec2 base_uv = UV;\n") || !p_code.contains("\tUV = UV * uv1_scale.xy + uv1_offset.xy;\n") || !p_code.contains("\tvec4 albedo_tex = texture(texture_albedo, base_uv);\n") || !p_code.contains("\tALBEDO = albedo.rgb * albedo_tex.rgb;\n")) {
+		return Data::FLAG_PARSED;
+	}
+	const uint32_t vertex_color = p_code.contains("\talbedo_tex *= COLOR;\n") ? 1 : 0;
+	if (p_code.count("ALBEDO") != 1 || p_code.count("UV = ") != 1 || p_code.count("albedo_tex.rgb =") != 0 || p_code.count("albedo_tex *=") != (int)vertex_color || p_code.contains("unshaded")) {
+		return Data::FLAG_PARSED;
+	}
+	uint32_t flags = Data::FLAG_PARSED | Data::FLAG_SUPPORTED;
+	if (vertex_color) {
+		flags |= Data::FLAG_VERTEX_COLOR;
+		if (p_code.contains("COLOR.rgb = mix(")) {
+			flags |= Data::FLAG_VERTEX_COLOR_SRGB;
+		}
+	}
+	if (p_code.contains("EMISSION")) {
+		const bool add = p_code.contains("\tEMISSION = (emission.rgb + emission_tex) * emission_energy;\n");
+		const bool multiply = p_code.contains("\tEMISSION = (emission.rgb * emission_tex) * emission_energy;\n");
+		if (p_code.count("EMISSION") != 1 || add == multiply || !p_code.contains("\tvec3 emission_tex = texture(texture_emission, base_uv).rgb;\n")) {
+			return Data::FLAG_PARSED;
+		}
+		flags |= Data::FLAG_EMISSION | (add ? Data::FLAG_EMISSION_ADD : 0);
+	}
+	return flags;
+}
+
+bool MaterialStorage::material_get_ray_tracing_data(RID p_material, RayTracingMaterial &r_data) {
+	Material *material = material_owner.get_or_null(p_material);
+	if (material == nullptr || material->shader == nullptr || material->shader_type != SHADER_TYPE_3D) {
+		return false;
+	}
+	if (material->shader->ray_tracing_flags == 0) {
+		material->shader->ray_tracing_flags = _parse_ray_tracing_flags(material->shader->code);
+	}
+	r_data = RayTracingMaterial();
+	r_data.flags = material->shader->ray_tracing_flags;
+	if (!(r_data.flags & RayTracingMaterial::FLAG_SUPPORTED)) {
+		return false;
+	}
+
+	auto get_param = [&](const StringName &p_name) {
+		HashMap<StringName, Variant>::ConstIterator E = material->params.find(p_name);
+		return E ? E->value : (material->shader->data ? material->shader->data->get_default_parameter(p_name) : Variant());
+	};
+	auto get_texture = [&](const StringName &p_name, RID &r_texture) {
+		HashMap<StringName, Variant>::ConstIterator E = material->params.find(p_name);
+		if (!E || E->value.get_type() != Variant::RID) {
+			return true;
+		}
+		const RID texture = E->value;
+		if (texture.is_null()) {
+			return true;
+		}
+		if (!TextureStorage::get_singleton()->owns_texture(texture) || TextureStorage::get_singleton()->texture_get_type(texture) != TextureStorage::TYPE_2D) {
+			return false;
+		}
+		r_texture = TextureStorage::get_singleton()->texture_get_rd_texture(texture, true);
+		return r_texture.is_valid();
+	};
+
+	const Color albedo = get_param(SNAME("albedo"));
+	r_data.albedo = albedo.srgb_to_linear();
+	const Vector3 uv_scale = get_param(SNAME("uv1_scale"));
+	const Vector3 uv_offset = get_param(SNAME("uv1_offset"));
+	r_data.uv_scale = Vector2(uv_scale.x, uv_scale.y);
+	r_data.uv_offset = Vector2(uv_offset.x, uv_offset.y);
+	r_data.specular = get_param(SNAME("specular"));
+	r_data.roughness = get_param(SNAME("roughness"));
+	r_data.metallic = get_param(SNAME("metallic"));
+	if (r_data.flags & RayTracingMaterial::FLAG_EMISSION) {
+		const Color emission = get_param(SNAME("emission"));
+		r_data.emission_energy = get_param(SNAME("emission_energy"));
+		r_data.emission = emission.srgb_to_linear() * r_data.emission_energy;
+		if (!get_texture(SNAME("texture_emission"), r_data.emission_texture)) {
+			return false;
+		}
+	}
+	return get_texture(SNAME("texture_albedo"), r_data.albedo_texture);
 }
 
 void MaterialStorage::material_set_next_pass(RID p_material, RID p_next_material) {
