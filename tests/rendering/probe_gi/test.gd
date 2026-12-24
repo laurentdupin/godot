@@ -499,22 +499,22 @@ func test_narrow_streets() -> void:
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
 		var reference := await capture(400)
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
-		check("Error of the worst 5%% of tiles in %s" % streets, worst_tiles(await capture(200), reference), 0.0, 0.1)
+		check("Error that 95%% of the tiles stay below in %s" % streets, tile_error(await capture(200), reference), 0.0, 0.1)
 		# Without rays from the screen, only what is between the probes and visible is known.
 		environment.probe_gi_short_rays_enabled = false
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_COMPUTE
 		var pixels := await capture(200)
 		check("Brightness of %s without short rays, compute" % streets, average(pixels) / average(reference), 0.9, 1.1)
-		check("Error of the worst 5%% of tiles in %s without short rays, compute" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.2)
+		check("Error that 95%% of the tiles stay below in %s without short rays, compute" % streets, tile_error(pixels, reference), 0.0, 0.11 if sunny else 0.2)
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
 		pixels = await capture(200)
 		check("Brightness of %s without short rays, hardware" % streets, average(pixels) / average(reference), 0.9, 1.1)
-		check("Error of the worst 5%% of tiles in %s without short rays, hardware" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.2)
+		check("Error that 95%% of the tiles stay below in %s without short rays, hardware" % streets, tile_error(pixels, reference), 0.0, 0.11 if sunny else 0.2)
 	environment.probe_gi_short_rays_enabled = true
 
 
-# The relative error that 95% of the tiles don't reach.
-func worst_tiles(pixels: PackedFloat32Array, reference: PackedFloat32Array) -> float:
+# The relative error that 95% of the tiles stay below. Also prints how the errors are distributed, as it says nothing about the other 5%.
+func tile_error(pixels: PackedFloat32Array, reference: PackedFloat32Array) -> float:
 	var errors := PackedFloat32Array()
 	for by in range(0, SIZE, 8):
 		for bx in range(0, SIZE, 8):
@@ -526,4 +526,6 @@ func worst_tiles(pixels: PackedFloat32Array, reference: PackedFloat32Array) -> f
 				b += reference[index]
 			errors.push_back(absf(a / b - 1.0))
 	errors.sort()
-	return errors[errors.size() * 95 / 100]
+	var count := errors.size()
+	print("INFO: Tile errors: median %.4f, 95%% below %.4f, 99%% below %.4f, average of the worst 5%% %.4f" % [errors[count / 2], errors[count * 95 / 100], errors[count * 99 / 100], average(errors.slice(count * 95 / 100))])
+	return errors[count * 95 / 100]
