@@ -451,7 +451,7 @@ void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const Rende
 	const RID env = p_render_data->environment;
 
 	RD::get_singleton()->draw_command_begin_label("Probe GI Update");
-	RENDER_TIMESTAMP("Probe GI Trace");
+	RENDER_TIMESTAMP("Probe GI Scene");
 
 	const bool hardware = uses_hardware(scene_render->environment_get_probe_gi_tracing(env));
 	const uint32_t ray_count = CLAMP(scene_render->environment_get_probe_gi_rays_per_probe(env), 1, (int)MAX_RAYS_PER_PROBE);
@@ -617,6 +617,7 @@ void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const Rende
 			continue;
 		}
 		trace_push_constant.cascade = i;
+		RENDER_TIMESTAMP("Probe GI Trace");
 		RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
 		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, trace_pipelines[trace_mode].get_rid());
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, trace_set, 0);
@@ -628,6 +629,7 @@ void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const Rende
 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, ray_count, PROBE_COUNT, 1);
 		RD::get_singleton()->compute_list_end();
 
+		RENDER_TIMESTAMP("Probe GI Blend");
 		blend_push_constant.cascade = i;
 		compute_list = RD::get_singleton()->compute_list_begin();
 		for (int j = 0; j < BLEND_MODE_MAX; j++) {
@@ -770,6 +772,9 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 	history.valid = true;
 
 	{
+		RD::get_singleton()->compute_list_end();
+		RENDER_TIMESTAMP("Probe GI Temporal Denoise");
+		compute_list = RD::get_singleton()->compute_list_begin();
 		const RID shader_rd = denoise_shader.version_get_shader(denoise_shader_version, DENOISE_MODE_TEMPORAL);
 		const RID uniform_set = uniform_set_cache->get_cache(shader_rd, 0,
 				RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 0, p_scene_data_ubo),
@@ -788,6 +793,10 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, size.x, size.y, 1);
 		RD::get_singleton()->compute_list_add_barrier(compute_list);
 	}
+
+	RD::get_singleton()->compute_list_end();
+	RENDER_TIMESTAMP("Probe GI Spatial Denoise");
+	compute_list = RD::get_singleton()->compute_list_begin();
 
 	// The result of the first pass is what the next frame continues from.
 	const RID chain[] = { history.color[1], history.color[0], p_ambient, history.color[1], p_ambient };
