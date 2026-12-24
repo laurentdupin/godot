@@ -3022,7 +3022,13 @@ void fragment_shader(in SceneData scene_data) {
 
 	{
 		vec3 local_pos = (implementation_data.sdf_to_bounds * vec4(vertex, 1.0)).xyz;
-		ivec3 grid_pos = implementation_data.sdf_offset + ivec3(local_pos * vec3(implementation_data.sdf_size));
+		vec3 cam_normal = mat3(inv_view_matrix) * normalize(normal_interp);
+		vec3 local_voxel = local_pos * vec3(implementation_data.sdf_size);
+		if (implementation_data.sdf_behind_surfaces) {
+			// Many surfaces are exactly between two voxels (like a floor at 0), where the result would depend on the precision of the GPU.
+			local_voxel -= cam_normal * 0.01;
+		}
+		ivec3 grid_pos = implementation_data.sdf_offset + ivec3(local_voxel);
 
 		vec3 bounce_albedo = albedo;
 #if !defined(MODE_UNSHADED) && !defined(DIFFUSE_TOON)
@@ -3050,8 +3056,6 @@ void fragment_shader(in SceneData scene_data) {
 				vec3(-1, 0, 0),
 				vec3(0, -1, 0),
 				vec3(0, 0, -1));
-
-		vec3 cam_normal = mat3(inv_view_matrix) * normalize(normal_interp);
 
 		float closest_dist = -1e20;
 

@@ -3274,6 +3274,8 @@ void RenderForwardClustered::_render_sdfgi(Ref<RenderSceneBuffersRD> p_render_bu
 	Vector3 center = p_bounds.position + half_size;
 
 	//print_line("re-render " + p_from + " - " + p_size + " bounds " + p_bounds);
+	// SDFGI was tuned without this.
+	scene_state.ubo.sdf_behind_surfaces = p_render_buffers.is_valid() && p_render_buffers->has_custom_data(RB_SCOPE_PROBE_GI);
 	for (int i = 0; i < 3; i++) {
 		scene_state.ubo.sdf_offset[i] = p_from[i];
 		scene_state.ubo.sdf_size[i] = p_size[i];

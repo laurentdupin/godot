@@ -320,7 +320,7 @@ private:
 			float sdf_to_bounds[16];
 
 			int32_t sdf_offset[3];
-			uint32_t pad2;
+			uint32_t sdf_behind_surfaces;
 
 			int32_t sdf_size[3];
 			uint32_t gi_upscale_for_msaa;
