@@ -503,7 +503,7 @@
 			Trace rays against the actual triangles using hardware ray tracing. If the GPU, driver or rendering API does not support it, compute shaders are used instead.
 		</constant>
 		<constant name="PROBE_GI_TRACING_REFERENCE" value="3" enum="ProbeGITracing">
-			Trace complete light paths from every pixel using hardware ray tracing, and average them over time as long as nothing changes. This is far too slow for real-time use, and is meant to check how accurate the other methods are. Only the diffuse light is exact.
+			Trace complete light paths from every pixel using hardware ray tracing, and average them over time as long as nothing changes. This is far too slow for real-time use, and is meant to check how accurate the other methods are. Only diffuse light is traced, with up to 16 bounces. Materials that do not come from [BaseMaterial3D], or that use unusual features, are approximated with voxels. Objects that are not part of the ray traced scene, like transparent or skinned ones, are ignored.
 		</constant>
 		<constant name="SDFGI_Y_SCALE_50_PERCENT" value="0" enum="SDFGIYScale">
 			Use 50% scale for SDFGI on the Y (vertical) axis. SDFGI cells will be twice as short as they are wide. This allows providing increased GI detail and reduced light leaking with thin floors and ceilings. This is usually the best choice for scenes that don't feature much verticality.
