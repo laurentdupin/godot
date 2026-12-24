@@ -221,31 +221,44 @@ bool trace_screen(vec3 vertex, vec3 vertex_normal, vec3 direction, float pixel_s
 	vec4 surface = scene_data.inv_projection[params.view_index] * vec4(ndc, depth, 1.0);
 	float surface_pixel_size = abs(scene_data.inv_projection[params.view_index][1][1] / surface.w) * 2.0 / float(scene_data.screen_size.y);
 	surface /= surface.w;
-	vec3 surface_normal = texelFetch(normal_roughness_buffer, ivec2((ndc * 0.5 + 0.5) * vec2(scene_data.screen_size)), 0).xyz * 2.0 - 1.0;
+	vec4 normal_roughness = texelFetch(normal_roughness_buffer, ivec2((ndc * 0.5 + 0.5) * vec2(scene_data.screen_size)), 0);
+	vec3 normal = normal_roughness.xyz * 2.0 - 1.0;
 	vec2 uv;
-	if (dot(surface_normal, direction) <= 0.0 && dot(surface_normal, origin - surface.xyz) >= 0.0) {
-		if (!previous_uv(scene_data.cam_transform * surface, normalize(mat3(scene_data.cam_transform) * surface_normal), surface_pixel_size, uv)) {
+	vec3 material_position;
+	vec3 light_position;
+	if (dot(normal, direction) <= 0.0 && dot(normal, origin - surface.xyz) >= 0.0) {
+		normal = normalize(normal);
+		if (!previous_uv(scene_data.cam_transform * surface, mat3(scene_data.cam_transform) * normal, surface_pixel_size, uv)) {
 			return false; // Its light isn't known.
 		}
-		light = textureLod(sampler2D(last_frame, probe_gi_sampler), uv, 0.0).rgb;
-		return true;
+		float roughness = normal_roughness.a > 0.5 ? 1.0 - normal_roughness.a : normal_roughness.a; // See scene_forward_clustered.glsl.
+		roughness *= 255.0 / 127.0;
+		if (roughness > 0.6 + 0.2 * rand()) {
+			light = textureLod(sampler2D(last_frame, probe_gi_sampler), uv, 0.0).rgb;
+			return true;
+		}
+		// The picture includes reflections that only the camera sees, which can be much brighter than the diffuse light. So light it here.
+		material_position = surface.xyz;
+		light_position = surface.xyz + normal * surface_pixel_size * 1.5;
+	} else {
+		// The ray started behind the visible side or comes from the other one, so it hits something the camera can't see. The visible
+		// side can be much brighter, like the roof of a house in a dark street. Light it here, and assume that the indirect light is
+		// about the same as where the ray started.
+		if (!previous_uv(scene_data.cam_transform * vec4(vertex, 1.0), mat3(scene_data.cam_transform) * vertex_normal, pixel_size, uv)) {
+			return false;
+		}
+		normal = -direction;
+		material_position = origin + direction * blocked;
+		light_position = origin + direction * free; // The blocked position can be inside of the geometry.
 	}
 
-	// The ray started behind the visible side or comes from the other one, so it hits something the camera can't see. The visible side
-	// can be much brighter, like the roof of a house in a dark street. Light it here, and assume that the indirect light is about the
-	// same as where the ray started.
-	if (!previous_uv(scene_data.cam_transform * vec4(vertex, 1.0), mat3(scene_data.cam_transform) * vertex_normal, pixel_size, uv)) {
-		return false;
-	}
-	vec3 normal = -(mat3(scene_data.cam_transform) * direction);
+	normal = mat3(scene_data.cam_transform) * normal;
 	vec3 albedo;
 	vec3 emission;
 	uint facing;
-	fetch_material((scene_data.cam_transform * vec4(origin + direction * blocked, 1.0)).xyz, normal, albedo, emission, facing);
-	// The blocked position can be inside of the geometry, but the free one isn't.
-	vec3 free_position = (scene_data.cam_transform * vec4(origin + direction * free, 1.0)).xyz;
+	fetch_material((scene_data.cam_transform * vec4(material_position, 1.0)).xyz, normal, albedo, emission, facing);
 	light = textureLod(sampler2D(history, probe_gi_sampler), uv, 0.0).rgb / max(probe_gi.energy, 1e-6);
-	light = emission + albedo * (light + direct_light(free_position, normal));
+	light = emission + albedo * (light + direct_light((scene_data.cam_transform * vec4(light_position, 1.0)).xyz, normal));
 	return true;
 }
 

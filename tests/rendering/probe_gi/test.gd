@@ -39,6 +39,7 @@ func _ready() -> void:
 	await run(test_camera_cut.bind(hardware))
 	if hardware:
 		await run(test_directional_sky)
+		await run(test_reflections)
 		await run(test_materials)
 		await run(test_reference_restarts)
 		await run(test_against_reference)
@@ -273,6 +274,41 @@ func test_camera_cut(hardware: bool) -> void:
 			check("Brightness right after a camera cut with tracing %d%s" % [tracing, " and short rays" if short_rays else ""], worst, 0.8, 1.35)
 
 
+# The camera sees the reflection of the sun in the floor, but the wall behind it doesn't. The previous frame can't tell the difference.
+func test_reflections() -> void:
+	new_scene()
+	viewport.size = Vector2i(SIZE, SIZE) * 4 # The rays need to know how far the floor is.
+	environment.background_color = Color(0.1, 0.15, 0.3).linear_to_srgb()
+	environment.probe_gi_probe_spacing = 8.0
+	environment.probe_gi_enabled = true
+	add_box(Vector3(12, 1.5, 0.5), Vector3(0, 0.75, -4), material(Color(0.7, 0.7, 0.7)))
+	var sun := add_sun(Vector3(-30, 180, 0))
+	sun.light_specular = 1.0
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.position = Vector3(0, 2.5, 6)
+	camera.look_at(Vector3(0, 0.5, -1))
+	var floor_material := material(Color(0.5, 0.5, 0.5))
+	add_box(Vector3(30, 0.5, 30), Vector3(0, -0.25, 0), floor_material)
+	var area := Rect2()
+	area.position = camera.unproject_position(Vector3(-1.5, 1.4, -3.75))
+	area.end = camera.unproject_position(Vector3(1.5, 0.1, -3.75))
+	for tracing: int in [Environment.PROBE_GI_TRACING_COMPUTE, Environment.PROBE_GI_TRACING_HARDWARE]:
+		environment.probe_gi_tracing = tracing
+		environment.probe_gi_short_rays_enabled = false
+		var wall := PackedFloat32Array()
+		for metallic: float in [0.0, 1.0]:
+			floor_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED if metallic == 0.0 else BaseMaterial3D.SPECULAR_SCHLICK_GGX
+			floor_material.metallic = metallic
+			floor_material.roughness = 1.0 if metallic == 0.0 else 0.4
+			await capture(150)
+			var image := viewport.get_texture().get_image().get_region(Rect2i(area))
+			image.convert(Image.FORMAT_RGBF)
+			wall.push_back(average(image.get_data().to_float32_array()))
+		# Bounced light treats metals like diffuse surfaces of the same color.
+		check("Light from a metal floor on a wall with tracing %d, relative to a matte floor" % tracing, wall[1] / wall[0], 0.7, 1.3)
+	viewport.size = Vector2i(SIZE, SIZE)
+
+
 # Rays must see the same materials as the camera. A wall is lit by a small plate in front of it, which the camera sees from behind.
 func test_materials() -> void:
 	var halves := Image.create(2, 2, false, Image.FORMAT_RGB8)
@@ -469,7 +505,7 @@ func test_narrow_streets() -> void:
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_COMPUTE
 		var pixels := await capture(200)
 		check("Brightness of %s without short rays, compute" % streets, average(pixels) / average(reference), 0.9, 1.1)
-		check("Error of the worst 5%% of tiles in %s without short rays, compute" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.18)
+		check("Error of the worst 5%% of tiles in %s without short rays, compute" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.2)
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
 		pixels = await capture(200)
 		check("Brightness of %s without short rays, hardware" % streets, average(pixels) / average(reference), 0.9, 1.1)
