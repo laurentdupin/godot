@@ -356,7 +356,7 @@ void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_su
 		if (!rt_surface.has_color) {
 			data.flags &= ~Surface::FLAG_VERTEX_COLOR;
 		}
-		if (rt_surface.attribute_address == 0 && ((data.flags & Surface::FLAG_VERTEX_COLOR) || data.albedo_texture != UINT32_MAX || data.emission_texture != UINT32_MAX)) {
+		if (!rt_surface.has_uv && (data.albedo_texture != UINT32_MAX || data.emission_texture != UINT32_MAX)) {
 			data.albedo_texture = data.emission_texture = UINT32_MAX;
 			data.flags &= ~Surface::FLAG_MATERIAL;
 		}

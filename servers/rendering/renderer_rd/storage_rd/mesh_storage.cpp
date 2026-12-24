@@ -635,11 +635,12 @@ bool MeshStorage::mesh_surface_get_ray_tracing_data(void *p_surface, RayTracingS
 	r_data.blas = s->blas;
 	r_data.vertex_address = s->vertex_address;
 	r_data.index_address = s->index_address;
+	r_data.has_color = s->attribute_address != 0 && (s->format & RSE::ARRAY_FORMAT_COLOR);
+	r_data.has_uv = s->attribute_address != 0 && (s->format & RSE::ARRAY_FORMAT_TEX_UV);
 	r_data.attribute_address = 0;
-	if (s->attribute_address != 0 && (s->format & RSE::ARRAY_FORMAT_TEX_UV)) {
+	if (r_data.has_color || r_data.has_uv) {
 		r_data.attribute_address = s->attribute_address;
 		r_data.attribute_stride = s->attribute_buffer_size / s->vertex_count;
-		r_data.has_color = s->format & RSE::ARRAY_FORMAT_COLOR;
 		r_data.uv_offset = r_data.has_color ? sizeof(uint8_t) * 4 : 0;
 		r_data.uv_scale = Vector2(s->uv_scale.x, s->uv_scale.y);
 	}

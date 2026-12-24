@@ -39,6 +39,7 @@ func _ready() -> void:
 	await run(test_camera_cut.bind(hardware))
 	if hardware:
 		await run(test_directional_sky)
+		await run(test_materials)
 		await run(test_against_reference)
 		await run(test_narrow_streets)
 	else:
@@ -262,6 +263,70 @@ func test_camera_cut(hardware: bool) -> void:
 				if absf(value / settled - 1.0) > absf(worst - 1.0):
 					worst = value / settled
 			check("Brightness right after a camera cut with tracing %d%s" % [tracing, " and short rays" if short_rays else ""], worst, 0.8, 1.35)
+
+
+# Rays must see the same materials as the camera. A wall is lit by a small plate in front of it, which the camera sees from behind.
+func test_materials() -> void:
+	var halves := Image.create(2, 2, false, Image.FORMAT_RGB8)
+	halves.fill_rect(Rect2i(0, 0, 2, 1), Color.RED)
+	halves.fill_rect(Rect2i(0, 1, 2, 1), Color.GREEN)
+	var texture := ImageTexture.create_from_image(halves)
+	var no_uvs := QuadMesh.new().get_mesh_arrays()
+	no_uvs[Mesh.ARRAY_TEX_UV] = null
+	no_uvs[Mesh.ARRAY_TANGENT] = null
+	var with_uvs := QuadMesh.new().get_mesh_arrays()
+	var colors := PackedColorArray()
+	for vertex: Vector3 in no_uvs[Mesh.ARRAY_VERTEX]:
+		colors.push_back(Color.RED if vertex.y > 0.0 else Color.GREEN)
+	no_uvs[Mesh.ARRAY_COLOR] = colors
+	with_uvs[Mesh.ARRAY_COLOR] = colors
+
+	for test: String in ["texture", "vertex colors", "vertex colors without UVs", "compressed vertex colors without UVs"]:
+		new_scene()
+		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		camera.position = Vector3(0, 0, 5)
+		camera.rotation = Vector3.ZERO
+		camera.size = 1.0
+		environment.probe_gi_probe_spacing = 8.0 # The voxels are as large as the plate.
+		var wall := QuadMesh.new()
+		wall.size = Vector2(4, 4)
+		add_mesh(wall, Vector3.ZERO, material(Color(0.8, 0.8, 0.8)))
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, no_uvs if test.contains("without") else with_uvs, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if test.contains("compressed") else 0)
+		var emits := test.contains("emission")
+		var plate := material(Color.BLACK if emits else Color.WHITE, texture if test == "texture" or test.contains("albedo") else null)
+		plate.vertex_color_use_as_albedo = test.contains("vertex colors")
+		plate.emission_enabled = emits
+		plate.emission = Color.BLACK if test == "added emission texture" else Color.WHITE
+		plate.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY if test.contains("multiplied") else BaseMaterial3D.EMISSION_OP_ADD
+		plate.emission_texture = texture if test.contains("emission texture") else null
+		var instance := add_mesh(mesh, Vector3(0, 0, 0.15), plate)
+		instance.rotation_degrees = Vector3(0, 180, 0) # The camera doesn't see the back.
+		if not emits:
+			# From the wall to the plate. The wall doesn't get any direct light.
+			var light := add_sun(Vector3(0, 180, 0))
+			light.shadow_enabled = false
+		environment.probe_gi_enabled = true
+		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
+		var pixels := await capture(100)
+		var top := Color.BLACK
+		var bottom := Color.BLACK
+		for y in range(SIZE / 8, SIZE / 4):
+			for x in range(SIZE * 3 / 8, SIZE * 5 / 8):
+				var a := (y * SIZE + x) * 3
+				var b := ((SIZE - 1 - y) * SIZE + x) * 3
+				top += Color(pixels[a], pixels[a + 1], pixels[a + 2])
+				bottom += Color(pixels[b], pixels[b + 1], pixels[b + 2])
+		top /= SIZE * SIZE / 32.0
+		bottom /= SIZE * SIZE / 32.0
+		if test in ["multiplied emission", "multiplied emission with an albedo texture"]:
+			check("Light from %s without its texture" % test, maxf(top.g, bottom.r), 0.0, 0.001)
+		elif test in ["added emission", "added emission with an albedo texture"]:
+			check("Light from %s" % test, minf(top.g, bottom.r), 0.2, 1.0)
+		else:
+			check("Light from the red half with %s" % test, minf(top.r, bottom.g), 0.1, 1.0)
+			# The halves of the vertex colors blend into each other.
+			check("Color of the light with %s" % test, maxf(top.g / top.r, bottom.r / bottom.g), 0.0, 0.5 if test.contains("vertex") else 0.35)
 
 
 # Small colored details, contact shadows and several bounces.
