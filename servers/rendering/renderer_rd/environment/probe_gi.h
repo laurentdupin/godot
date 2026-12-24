@@ -36,6 +36,7 @@
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/pipeline_deferred_rd.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_blend.glsl.gen.h"
+#include "servers/rendering/renderer_rd/shaders/environment/probe_gi_correction.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_denoise.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_reference.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/environment/probe_gi_resolve.glsl.gen.h"
@@ -65,6 +66,9 @@ public:
 		MAX_LIGHTS = 256,
 		MAX_MATERIAL_TEXTURES = 1024, // Materials with other textures use the voxels.
 		SHORT_RAYS_MAX_FRAMES = 16, // Same, but for the light found from the screen.
+		CORRECTION_BLOCK_SIZE = 4, // Without short rays, one pixel of each block is traced to correct the others.
+		CORRECTION_MAX_FRAMES = 64,
+		CORRECTION_FILTER_PASSES = 3,
 		MAX_FRAMES = 32, // How many frames are averaged. More is smoother, but reacts slower to changes.
 	};
 
@@ -141,6 +145,19 @@ public:
 			Transform3D cam_transform;
 			uint64_t frame = 0;
 			bool valid = false;
+
+			// Only with hardware ray tracing and without short rays. See probe_gi_correction.glsl.
+			struct Correction {
+				RID exact_light[2]; // Swapped each frame.
+				RID rough_light[2];
+				RID surface[2];
+				RID filtered_exact_light[2]; // Swapped each pass.
+				RID filtered_rough_light[2];
+				Size2i size;
+
+				void free();
+			};
+			Correction correction;
 
 			void free();
 		};
@@ -361,9 +378,31 @@ private:
 	RID resolve_shader_version;
 	PipelineDeferredRD resolve_pipelines[TRACE_MODE_MAX][2]; // Full and half resolution.
 
+	enum ShortRaysMode {
+		SHORT_RAYS_MODE_ALL,
+		SHORT_RAYS_MODE_CORRECTION,
+		SHORT_RAYS_MODE_MAX,
+	};
+
 	ProbeGiShortRaysShaderRD short_rays_shader; // Only with hardware ray tracing.
 	RID short_rays_shader_version;
-	PipelineDeferredRD short_rays_pipelines[2]; // Full and half resolution.
+	PipelineDeferredRD short_rays_pipelines[SHORT_RAYS_MODE_MAX][2]; // Full and half resolution.
+
+	struct CorrectionPushConstant {
+		uint32_t view_index;
+		int32_t step_size;
+		uint32_t pad[2];
+	};
+
+	enum CorrectionMode {
+		CORRECTION_MODE_FILTER,
+		CORRECTION_MODE_APPLY,
+		CORRECTION_MODE_MAX,
+	};
+
+	ProbeGiCorrectionShaderRD correction_shader; // Only with hardware ray tracing.
+	RID correction_shader_version;
+	PipelineDeferredRD correction_pipelines[CORRECTION_MODE_MAX][2]; // Full and half resolution.
 
 	ProbeGiReferenceShaderRD reference_shader; // Only with hardware ray tracing.
 	RID reference_shader_version;

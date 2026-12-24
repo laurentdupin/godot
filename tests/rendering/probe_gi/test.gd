@@ -506,10 +506,11 @@ func test_narrow_streets() -> void:
 		var pixels := await capture(200)
 		check("Brightness of %s without short rays, compute" % streets, average(pixels) / average(reference), 0.9, 1.1)
 		check("Error that 95%% of the tiles stay below in %s without short rays, compute" % streets, tile_error(pixels, reference), 0.0, 0.11 if sunny else 0.2)
+		# A few exact rays correct the rest of the picture.
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
 		pixels = await capture(200)
 		check("Brightness of %s without short rays, hardware" % streets, average(pixels) / average(reference), 0.9, 1.1)
-		check("Error that 95%% of the tiles stay below in %s without short rays, hardware" % streets, tile_error(pixels, reference), 0.0, 0.11 if sunny else 0.2)
+		check("Error that 95%% of the tiles stay below in %s without short rays, hardware" % streets, tile_error(pixels, reference), 0.0, 0.07 if sunny else 0.125)
 	environment.probe_gi_short_rays_enabled = true
 
 

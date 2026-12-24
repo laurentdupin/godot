@@ -53,8 +53,21 @@ void ProbeGI::Buffers::History::free() {
 			}
 		}
 	}
+	correction.free();
 	size = Size2i();
 	valid = false;
+}
+
+void ProbeGI::Buffers::History::Correction::free() {
+	for (int i = 0; i < 2; i++) {
+		for (RID *rid : { &exact_light[i], &rough_light[i], &surface[i], &filtered_exact_light[i], &filtered_rough_light[i] }) {
+			if (rid->is_valid()) {
+				RD::get_singleton()->free_rid(*rid);
+				*rid = RID();
+			}
+		}
+	}
+	size = Size2i();
 }
 
 void ProbeGI::Buffers::Reference::free() {
@@ -683,6 +696,30 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 		}
 	}
 
+	Buffers::History::Correction &correction = history.correction;
+	const Size2i correction_size = p_buffers->hardware && !p_buffers->uses_short_rays() ? size / CORRECTION_BLOCK_SIZE : Size2i();
+	if (correction.size != correction_size) {
+		correction.free();
+		if (correction_size.x > 0 && correction_size.y > 0) {
+			correction.size = correction_size;
+			RD::TextureFormat tf;
+			tf.width = correction_size.x;
+			tf.height = correction_size.y;
+			tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+			for (int i = 0; i < 2; i++) {
+				tf.format = RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+				for (RID *rid : { &correction.exact_light[i], &correction.rough_light[i], &correction.filtered_exact_light[i], &correction.filtered_rough_light[i] }) {
+					*rid = RD::get_singleton()->texture_create(tf, RD::TextureView());
+					RD::get_singleton()->set_resource_name(*rid, "Probe GI Correction Light");
+				}
+				tf.format = RD::DATA_FORMAT_R32_UINT;
+				correction.surface[i] = RD::get_singleton()->texture_create(tf, RD::TextureView());
+				RD::get_singleton()->set_resource_name(correction.surface[i], "Probe GI Correction Surface");
+				RD::get_singleton()->texture_clear(correction.surface[i], Color(0, 0, 0, 0), 0, 1, 0, 1);
+			}
+		}
+	}
+
 	const int current = frame & 1;
 	const bool history_valid = history.valid && frame - history.frame <= 1;
 
@@ -691,7 +728,7 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 	{
 		const bool short_rays = p_buffers->uses_short_rays();
 		const TraceMode trace_mode = p_buffers->hardware ? TRACE_MODE_RAY_QUERY : TRACE_MODE_DISTANCE_FIELDS;
-		const RID shader_rd = short_rays ? short_rays_shader.version_get_shader(short_rays_shader_version, 0) : resolve_shader.version_get_shader(resolve_shader_version, trace_mode);
+		const RID shader_rd = short_rays ? short_rays_shader.version_get_shader(short_rays_shader_version, SHORT_RAYS_MODE_ALL) : resolve_shader.version_get_shader(resolve_shader_version, trace_mode);
 		LocalVector<RD::Uniform> uniforms;
 		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 0, p_buffers->data_ubo));
 		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, linear_sampler));
@@ -741,7 +778,7 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 			}
 		}
 
-		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, (short_rays ? short_rays_pipelines[pipeline] : resolve_pipelines[trace_mode][pipeline]).get_rid());
+		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, (short_rays ? short_rays_pipelines[SHORT_RAYS_MODE_ALL][pipeline] : resolve_pipelines[trace_mode][pipeline]).get_rid());
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache_vec(shader_rd, 0, uniforms), 0);
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(shader_rd, 1, RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 0, p_buffers->sky_texture), RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, linear_mipmap_sampler)), 1);
 		if (p_buffers->hardware) {
@@ -750,6 +787,71 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ScreenPushConstant));
 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, size.x, size.y, 1);
 		RD::get_singleton()->compute_list_add_barrier(compute_list);
+
+		if (correction.size != Size2i()) {
+			RD::get_singleton()->compute_list_end();
+			RENDER_TIMESTAMP("Probe GI Correction");
+			compute_list = RD::get_singleton()->compute_list_begin();
+
+			const RID trace_shader_rd = short_rays_shader.version_get_shader(short_rays_shader_version, SHORT_RAYS_MODE_CORRECTION);
+			LocalVector<RD::Uniform> trace_uniforms;
+			for (const RD::Uniform &uniform : uniforms) {
+				if (uniform.binding != 15 && uniform.binding != 16 && uniform.binding < 21) { // The same data, but other results.
+					trace_uniforms.push_back(uniform);
+				}
+			}
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 15, p_ambient));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 21, correction.exact_light[1 - current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 22, correction.rough_light[1 - current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 23, correction.surface[1 - current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 24, correction.exact_light[current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 25, correction.rough_light[current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 26, correction.surface[current]));
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, short_rays_pipelines[SHORT_RAYS_MODE_CORRECTION][pipeline].get_rid());
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache_vec(trace_shader_rd, 0, trace_uniforms), 0);
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(trace_shader_rd, 1, RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 0, p_buffers->sky_texture), RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, linear_mipmap_sampler)), 1);
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, _get_materials_set(p_buffers, trace_shader_rd), 2);
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ScreenPushConstant));
+			RD::get_singleton()->compute_list_dispatch_threads(compute_list, correction.size.x, correction.size.y, 1);
+			RD::get_singleton()->compute_list_add_barrier(compute_list);
+
+			CorrectionPushConstant correction_push_constant = {};
+			correction_push_constant.view_index = p_view;
+			RID exact_light = correction.exact_light[current];
+			RID rough_light = correction.rough_light[current];
+			const RID filter_shader_rd = correction_shader.version_get_shader(correction_shader_version, CORRECTION_MODE_FILTER);
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, correction_pipelines[CORRECTION_MODE_FILTER][pipeline].get_rid());
+			for (int i = 0; i < CORRECTION_FILTER_PASSES; i++) {
+				const RID uniform_set = uniform_set_cache->get_cache(filter_shader_rd, 0,
+						RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 0, p_scene_data_ubo),
+						RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 1, exact_light),
+						RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 2, rough_light),
+						RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 3, correction.surface[current]),
+						RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, correction.filtered_exact_light[i & 1]),
+						RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 5, correction.filtered_rough_light[i & 1]));
+				exact_light = correction.filtered_exact_light[i & 1];
+				rough_light = correction.filtered_rough_light[i & 1];
+				correction_push_constant.step_size = 1 << i;
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set, 0);
+				RD::get_singleton()->compute_list_set_push_constant(compute_list, &correction_push_constant, sizeof(CorrectionPushConstant));
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, correction.size.x, correction.size.y, 1);
+				RD::get_singleton()->compute_list_add_barrier(compute_list);
+			}
+
+			const RID apply_uniform_set = uniform_set_cache->get_cache(correction_shader.version_get_shader(correction_shader_version, CORRECTION_MODE_APPLY), 0,
+					RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 0, p_scene_data_ubo),
+					RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 1, exact_light),
+					RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 2, rough_light),
+					RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 3, correction.surface[current]),
+					RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 4, p_ambient),
+					RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 5, p_depth),
+					RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 6, p_normal_roughness));
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, correction_pipelines[CORRECTION_MODE_APPLY][pipeline].get_rid());
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, apply_uniform_set, 0);
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &correction_push_constant, sizeof(CorrectionPushConstant));
+			RD::get_singleton()->compute_list_dispatch_threads(compute_list, size.x, size.y, 1);
+			RD::get_singleton()->compute_list_add_barrier(compute_list);
+		}
 	}
 
 	DenoisePushConstant push_constant = {};
@@ -980,12 +1082,26 @@ void ProbeGI::init(SkyRD *p_sky) {
 	{
 		Vector<String> modes;
 		modes.push_back("\n#define TRACE_HARDWARE\n");
-		short_rays_shader.initialize(modes, defines);
-		short_rays_shader.set_variant_enabled(0, hardware_supported);
-		short_rays_shader_version = short_rays_shader.version_create();
 		reference_shader.initialize(modes, defines);
 		reference_shader.set_variant_enabled(0, hardware_supported);
 		reference_shader_version = reference_shader.version_create();
+
+		const String correction_defines = defines + "#define CORRECTION_BLOCK_SIZE " + itos(CORRECTION_BLOCK_SIZE) + "\n#define CORRECTION_MAX_FRAMES " + itos(CORRECTION_MAX_FRAMES) + "\n";
+		modes.push_back("\n#define TRACE_HARDWARE\n#define MODE_CORRECTION\n");
+		short_rays_shader.initialize(modes, correction_defines);
+		for (int i = 0; i < SHORT_RAYS_MODE_MAX; i++) {
+			short_rays_shader.set_variant_enabled(i, hardware_supported);
+		}
+		short_rays_shader_version = short_rays_shader.version_create();
+
+		modes.clear();
+		modes.push_back("\n#define MODE_FILTER\n");
+		modes.push_back("\n#define MODE_APPLY\n");
+		correction_shader.initialize(modes, correction_defines);
+		for (int i = 0; i < CORRECTION_MODE_MAX; i++) {
+			correction_shader.set_variant_enabled(i, hardware_supported);
+		}
+		correction_shader_version = correction_shader.version_create();
 
 		modes.clear();
 		modes.push_back("\n#define MODE_TEMPORAL\n");
@@ -999,7 +1115,12 @@ void ProbeGI::init(SkyRD *p_sky) {
 			half_resolution.constant_id = 0;
 			half_resolution.bool_value = i == 1;
 			if (hardware_supported) {
-				short_rays_pipelines[i].create_compute_pipeline(short_rays_shader.version_get_shader(short_rays_shader_version, 0), { half_resolution });
+				for (int j = 0; j < SHORT_RAYS_MODE_MAX; j++) {
+					short_rays_pipelines[j][i].create_compute_pipeline(short_rays_shader.version_get_shader(short_rays_shader_version, j), { half_resolution });
+				}
+				for (int j = 0; j < CORRECTION_MODE_MAX; j++) {
+					correction_pipelines[j][i].create_compute_pipeline(correction_shader.version_get_shader(correction_shader_version, j), { half_resolution });
+				}
 				reference_pipelines[i].create_compute_pipeline(reference_shader.version_get_shader(reference_shader_version, 0), { half_resolution });
 			}
 			for (int j = 0; j < DENOISE_MODE_MAX; j++) {
@@ -1021,8 +1142,15 @@ void ProbeGI::free() {
 			pipeline.free();
 		}
 	}
-	for (PipelineDeferredRD &pipeline : short_rays_pipelines) {
-		pipeline.free();
+	for (PipelineDeferredRD(&pipelines)[2] : short_rays_pipelines) {
+		for (PipelineDeferredRD &pipeline : pipelines) {
+			pipeline.free();
+		}
+	}
+	for (PipelineDeferredRD(&pipelines)[2] : correction_pipelines) {
+		for (PipelineDeferredRD &pipeline : pipelines) {
+			pipeline.free();
+		}
 	}
 	for (PipelineDeferredRD &pipeline : reference_pipelines) {
 		pipeline.free();
@@ -1034,6 +1162,7 @@ void ProbeGI::free() {
 	}
 	if (trace_shader_version.is_valid()) {
 		short_rays_shader.version_free(short_rays_shader_version);
+		correction_shader.version_free(correction_shader_version);
 		reference_shader.version_free(reference_shader_version);
 		denoise_shader.version_free(denoise_shader_version);
 		trace_shader.version_free(trace_shader_version);

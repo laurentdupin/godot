@@ -19,6 +19,7 @@
 // most far away, where they can be further apart than whole buildings. So each pixel follows a random direction through the
 // depth buffer first. If something is there, the light is what the previous frame shows at that point. Otherwise it's what
 // arrives at the probes from that direction. The result is noisy, see probe_gi_denoise.glsl.
+// With hardware ray tracing, what is still wrong is corrected by probe_gi_correction.glsl.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 

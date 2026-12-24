@@ -15,6 +15,9 @@
 
 // Traces a short ray from each pixel, which finds the nearby light and shadows that the probes are too far apart to know about.
 // Past the end of the ray, the light comes from the probes. The result is noisy, see probe_gi_denoise.glsl.
+//
+// With MODE_CORRECTION, only one pixel of each block is traced, to know how wrong the light found without rays is.
+// See probe_gi_correction.glsl.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -29,8 +32,14 @@ layout(constant_id = 0) const bool sc_half_res = false;
 #include "probe_gi_voxel_inc.glsl"
 
 layout(set = 0, binding = 14) uniform texture2D normal_roughness_buffer;
+#ifdef MODE_CORRECTION
+layout(set = 0, binding = 15) uniform texture2D noisy_buffer;
+#else
 layout(rgba16f, set = 0, binding = 15) uniform restrict writeonly image2D noisy_buffer;
+#endif
+#ifndef MODE_CORRECTION
 layout(rgba16f, set = 0, binding = 16) uniform restrict writeonly image2D reflection_buffer;
+#endif
 
 layout(set = 0, binding = 17, std140) uniform SceneData { // Same as in gi.glsl.
 	mat4x4 inv_projection[2];
@@ -70,6 +79,15 @@ params;
 
 layout(set = 0, binding = 19) uniform texture2D history; // The light found in the previous frame.
 layout(set = 0, binding = 20) uniform utexture2D history_surface; // See probe_gi_surface_inc.glsl.
+
+#ifdef MODE_CORRECTION
+layout(set = 0, binding = 21) uniform texture2D previous_exact_light; // A is how many frames were averaged.
+layout(set = 0, binding = 22) uniform texture2D previous_rough_light;
+layout(set = 0, binding = 23) uniform utexture2D previous_surface;
+layout(rgba16f, set = 0, binding = 24) uniform restrict writeonly image2D dest_exact_light;
+layout(rgba16f, set = 0, binding = 25) uniform restrict writeonly image2D dest_rough_light;
+layout(r32ui, set = 0, binding = 26) uniform restrict writeonly uimage2D dest_surface;
+#endif
 
 #include "probe_gi_surface_inc.glsl"
 
@@ -155,8 +173,64 @@ vec3 trace_bounces(Hit hit, vec3 origin, vec3 direction) {
 	}
 }
 
+#ifdef MODE_CORRECTION
+// Averages the light with the previous frames.
+void store_correction(ivec2 texel, vec3 position, vec3 normal, float pixel_size, vec3 view, vec3 exact, vec3 rough) {
+	vec4 world = vec4(position, 1.0);
+	float w = dot(params.previous_w, world);
+	vec4 history_exact = vec4(0.0);
+	vec3 history_rough = vec3(0.0);
+	float total = 0.0;
+	if (w > 0.0) {
+		vec2 pixel = (vec2(dot(params.previous_x, world), dot(params.previous_y, world)) / w * 0.5 + 0.5) * vec2(scene_data.screen_size) - 0.5;
+		pixel = ((sc_half_res ? pixel * 0.5 : pixel) - float(CORRECTION_BLOCK_SIZE / 2)) / float(CORRECTION_BLOCK_SIZE);
+		ivec2 base = ivec2(floor(pixel));
+		vec2 alpha = pixel - vec2(base);
+		float depth = dot(params.previous_depth, world);
+		// Neighbor texels of a surface seen from the side have very different depths.
+		float tolerance = (depth * 0.003 + pixel_size * float(CORRECTION_BLOCK_SIZE) * (sc_half_res ? 2.0 : 1.0)) / max(-dot(view, normal), 0.1);
+		for (int i = 0; i < 4; i++) {
+			ivec2 offset = (ivec2(i) >> ivec2(0, 1)) & 1;
+			ivec2 p = base + offset;
+			if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, textureSize(previous_surface, 0)))) {
+				continue;
+			}
+			uint surface = texelFetch(previous_surface, p, 0).r;
+			if (surface == 0 || abs(unpack_depth(surface) - depth) > tolerance || dot(unpack_normal(surface), normal) < 0.8) {
+				continue; // Another surface was here.
+			}
+			vec2 weights = mix(1.0 - alpha, alpha, vec2(offset));
+			float weight = weights.x * weights.y;
+			history_exact += texelFetch(previous_exact_light, p, 0) * weight;
+			history_rough += texelFetch(previous_rough_light, p, 0).rgb * weight;
+			total += weight;
+		}
+	}
+	float frames = 1.0;
+	if (total > 0.01) {
+		frames = min(history_exact.a / total + 1.0, float(CORRECTION_MAX_FRAMES));
+		exact = mix(history_exact.rgb / total, exact, 1.0 / frames);
+		rough = mix(history_rough / total, rough, 1.0 / frames);
+	}
+	imageStore(dest_exact_light, texel, vec4(exact, frames));
+	imageStore(dest_rough_light, texel, vec4(rough, 1.0));
+	imageStore(dest_surface, texel, uvec4(pack_surface(dot(position - scene_data.cam_transform[3].xyz, -scene_data.cam_transform[2].xyz), normal)));
+}
+#endif
+
 void main() {
+#ifdef MODE_CORRECTION
+	ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(texel, imageSize(dest_surface)))) {
+		return;
+	}
+	imageStore(dest_exact_light, texel, vec4(0.0));
+	imageStore(dest_rough_light, texel, vec4(0.0));
+	imageStore(dest_surface, texel, uvec4(0));
+	ivec2 store_pos = texel * CORRECTION_BLOCK_SIZE + CORRECTION_BLOCK_SIZE / 2;
+#else
 	ivec2 store_pos = ivec2(gl_GlobalInvocationID.xy);
+#endif
 	ivec2 pos = sc_half_res ? store_pos << 1 : store_pos;
 	if (any(greaterThanEqual(pos, scene_data.screen_size))) {
 		return;
@@ -183,9 +257,15 @@ void main() {
 		vec2 u = fract(vec2(rand(), rand()) + float(params.frame & 4095) * vec2(0.75487766625, 0.56984029100));
 		rng_state += params.frame * 26699u;
 
+#ifdef MODE_CORRECTION
+		const float ray_length = FAR;
+		vec4 estimate = texelFetch(noisy_buffer, store_pos, 0);
+#else
+		const float ray_length = params.ray_length;
 		// Only used for its alpha and to relate the diffuse and specular light, so it doesn't need to be exact.
 		vec3 specular;
 		vec4 estimate = probe_gi_sample(0, position, true, normal, reflect(view, normal), false, specular);
+#endif
 
 		if (estimate.a > 0.0) {
 			// Evenly distributed, but more of them where they contribute more.
@@ -204,23 +284,29 @@ void main() {
 				// Not part of the ray traced scene.
 				origin += (normal - view) * (0.001 + pixel_size * 0.75);
 			}
-			Hit hit = trace_ray(origin, direction, min(params.ray_length, FAR));
-			if (hit.hit || params.ray_length >= FAR) {
+			Hit hit = trace_ray(origin, direction, min(ray_length, FAR));
+			if (hit.hit || ray_length >= FAR) {
 				noisy.rgb = trace_bounces(hit, origin, direction);
 			} else {
 				vec3 unused;
-				vec4 far = probe_gi_sample(0, origin + direction * params.ray_length, false, direction, direction, true, unused);
+				vec4 far = probe_gi_sample(0, origin + direction * ray_length, false, direction, direction, true, unused);
 				noisy.rgb = far.a > 0.0 ? far.rgb / far.a : estimate.rgb / estimate.a;
 			}
 			noisy.rgb = min(noisy.rgb * probe_gi.energy, vec3(1000.0));
 			noisy.a = 1.0;
 
+#ifdef MODE_CORRECTION
+			store_correction(texel, position + scene_data.cam_transform[3].xyz, normal, pixel_size, view, noisy.rgb, estimate.rgb);
+#else
 			// The denoised diffuse light is multiplied back at the end.
 			reflection.rgb = min(specular / max(dot(estimate.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-6), vec3(8.0));
 			reflection.a = estimate.a;
+#endif
 		}
 	}
 
+#ifndef MODE_CORRECTION
 	imageStore(noisy_buffer, store_pos, noisy);
 	imageStore(reflection_buffer, store_pos, reflection);
+#endif
 }
