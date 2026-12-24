@@ -317,6 +317,7 @@ void HCSRNewestText::cache_font_metrics(const Ref<Font> &font, int weight) {
 			metrics.descent /= 1024;
 			metrics.line_gap /= 1024;
 			metrics.x_height /= 1024;
+			metrics.maximum_width /= 1024;
 			metrics.decoration.underline_offset /= 1024;
 			metrics.decoration.underline_thickness /= 1024;
 			metrics.decoration.normalized_ascent /= 1024;
@@ -423,6 +424,7 @@ int HCSRNewestText::shape(const hcsr_shape_request_t &request, hcsr_shape_result
 				run_metrics.descent = metrics->descent * actual_size;
 				run_metrics.line_gap = metrics->line_gap * actual_size;
 				run_metrics.x_height = metrics->x_height * actual_size;
+				run_metrics.maximum_width = metrics->maximum_width * actual_size;
 				ascent = MAX(ascent, metrics->ascent * actual_size);
 				descent = MAX(descent, metrics->descent * actual_size);
 				gap = MAX(gap, metrics->line_gap * actual_size);
