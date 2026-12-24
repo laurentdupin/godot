@@ -69,12 +69,6 @@ params;
 #define RAY_CONE 0.01
 #include "probe_gi_light_inc.glsl"
 
-vec3 random_diffuse_direction(vec3 normal) {
-	float phi = 6.28318530718 * rand();
-	float z = rand() * 2.0 - 1.0;
-	return normalize(normal * 1.0001 + vec3(vec2(cos(phi), sin(phi)) * sqrt(1.0 - z * z), z));
-}
-
 // The light that arrives at a surface, divided by PI.
 vec3 trace_path(vec3 position, vec3 normal, vec3 surface_normal) {
 	vec3 light = vec3(0.0);

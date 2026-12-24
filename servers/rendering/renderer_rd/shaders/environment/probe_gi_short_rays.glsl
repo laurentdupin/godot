@@ -74,7 +74,6 @@ layout(set = 0, binding = 20) uniform utexture2D history_surface; // See probe_g
 #include "probe_gi_surface_inc.glsl"
 
 // Most of what the rays hit was visible in the previous frame, where the light is known much more precisely than in the probes.
-#define SCREEN_LIGHT
 bool screen_light(vec3 position, vec3 normal, out vec3 light) {
 	vec4 world = vec4(position, 1.0);
 	float w = dot(params.previous_w, world);
@@ -105,6 +104,56 @@ bool screen_light(vec3 position, vec3 normal, out vec3 light) {
 
 #define MAX_LIGHT_SAMPLES 2
 #include "probe_gi_light_inc.glsl"
+
+#define MAX_BOUNCES 4
+
+// The distance between the probes that are used at a position.
+float probe_spacing(vec3 position) {
+	for (uint i = params.cascade; i < probe_gi.cascade_count; i++) {
+		float spacing = probe_gi.cascades[i].spacing;
+		if (probe_gi_cascade_weight(position - probe_gi.cascades[i].origin, spacing) > 0.0) {
+			return spacing;
+		}
+	}
+	return 0.0;
+}
+
+// The light that a ray brings back, including previous bounces.
+vec3 trace_bounces(Hit hit, vec3 origin, vec3 direction) {
+	vec3 light = vec3(0.0);
+	vec3 throughput = vec3(1.0);
+	for (int i = 1;; i++) {
+		if (!hit.hit) {
+			return light + throughput * sky_light(direction);
+		} else if (hit.back_face) {
+			return light;
+		}
+
+		vec3 albedo;
+		vec3 emission;
+		uint facing;
+		if (!fetch_triangle_material(hit, albedo, emission)) {
+			fetch_material(hit.position, hit.normal, albedo, emission, facing);
+		}
+		light += throughput * emission;
+		throughput *= albedo;
+		light += throughput * direct_light(hit.position, hit.normal);
+
+		vec3 previous_bounces;
+		if (screen_light(hit.position, hit.normal, previous_bounces)) {
+			return light + throughput * previous_bounces;
+		}
+		// The probes don't know how dark it is between surfaces that are closer to each other than the probes.
+		// Keep following the light there, like in narrow streets.
+		if (i == MAX_BOUNCES || distance(hit.position, origin) > probe_spacing(hit.position)) {
+			vec3 specular;
+			return light + throughput * probe_gi_sample(params.cascade, hit.position, false, hit.normal, hit.normal, true, specular).rgb;
+		}
+		origin = hit.position;
+		direction = random_diffuse_direction(hit.normal);
+		hit = trace_ray(origin + hit.normal * (0.001 + 0.00001 * length(origin)), direction, FAR);
+	}
+}
 
 void main() {
 	ivec2 store_pos = ivec2(gl_GlobalInvocationID.xy);
@@ -157,7 +206,7 @@ void main() {
 			}
 			Hit hit = trace_ray(origin, direction, min(params.ray_length, FAR));
 			if (hit.hit || params.ray_length >= FAR) {
-				noisy.rgb = hit_radiance(hit, direction);
+				noisy.rgb = trace_bounces(hit, origin, direction);
 			} else {
 				vec3 unused;
 				vec4 far = probe_gi_sample(0, origin + direction * params.ray_length, false, direction, direction, true, unused);

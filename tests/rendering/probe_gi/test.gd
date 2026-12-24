@@ -38,6 +38,7 @@ func _ready() -> void:
 	if device.has_feature(RenderingDevice.SUPPORTS_RAY_QUERY):
 		await test_directional_sky()
 		await test_against_reference()
+		await test_narrow_streets()
 	else:
 		print("SKIP: The GPU has no hardware ray tracing.")
 	print("PROBE GI TEST: ", "PASSED" if failures == 0 else "%d FAILED" % failures)
@@ -254,3 +255,36 @@ func test_against_reference() -> void:
 				total += b / 16.0
 				blocks += 1
 	check("Error of indirect light, relative to the reference", sqrt(error / blocks) / (total / blocks), 0.0, 0.12)
+
+
+# Light bounces several times between walls that are closer to each other than the probes, which can't tell how dark it gets.
+# Each tile of a grid is compared, because an average over the picture hides dark areas that are too bright.
+func test_narrow_streets() -> void:
+	new_scene()
+	var grey := material(Color(0.4, 0.4, 0.4))
+	add_box(Vector3(60, 0.5, 60), Vector3(0, -0.25, 0), grey)
+	for x in range(-3, 4):
+		for z in range(-3, 4):
+			add_box(Vector3(3, 5 + posmod(x * 3 + z * 5, 4), 3), Vector3(x * 4, 2.5, z * 4), grey)
+	environment.background_color = Color.WHITE
+	environment.probe_gi_probe_spacing = 8.0
+	environment.probe_gi_enabled = true
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.position = Vector3(2, 24, 12)
+	camera.rotation_degrees = Vector3(-65, 0, 0)
+	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
+	var reference := await capture(400)
+	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
+	var pixels := await capture(200)
+	var errors := PackedFloat32Array()
+	for by in range(0, SIZE, 8):
+		for bx in range(0, SIZE, 8):
+			var a := 0.0
+			var b := 0.0
+			for i in 64:
+				var index := ((by + i / 8) * SIZE + bx + i % 8) * 3
+				a += pixels[index]
+				b += reference[index]
+			errors.push_back(absf(a / b - 1.0))
+	errors.sort()
+	check("Error of the worst 5% of tiles in narrow streets", errors[errors.size() * 95 / 100], 0.0, 0.1)

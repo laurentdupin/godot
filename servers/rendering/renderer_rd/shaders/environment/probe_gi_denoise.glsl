@@ -183,7 +183,8 @@ void main() {
 	// The view ray of a pixel is linear in screen space.
 	vec3 position_x = view_position(pos + ivec2(1, 0), depth) - position;
 	vec3 position_y = view_position(pos + ivec2(0, 1), depth) - position;
-	float plane_scale = 1.0 / (depth * 0.004);
+	// Details that are larger than a pixel must not be mixed, no matter how far they are.
+	float plane_scale = 1.0 / (length(position_y) * (sc_half_res ? 0.5 : 1.0) + depth * 0.0005);
 
 	// How much the light should vary because of the noise. Look at the neighbors too, or bright outliers would be kept.
 	vec2 moments = vec2(0.0);

@@ -496,6 +496,13 @@ vec3 sky_light(vec3 direction) {
 	return vec3(0.0);
 }
 
+// More of them where they contribute more to the diffuse light.
+vec3 random_diffuse_direction(vec3 normal) {
+	float phi = 6.28318530718 * rand();
+	float z = rand() * 2.0 - 1.0;
+	return normalize(normal * 1.0001 + vec3(vec2(cos(phi), sin(phi)) * sqrt(1.0 - z * z), z));
+}
+
 // The light that a ray brings back. Can mark the hit as a back face.
 vec3 hit_radiance(inout Hit hit, vec3 direction) {
 	vec3 radiance = vec3(0.0);
@@ -517,15 +524,8 @@ vec3 hit_radiance(inout Hit hit, vec3 direction) {
 		vec3 light = direct_light(hit.position, hit.normal);
 
 		// The probes already contain the light of the previous bounces, so this converges to infinite bounces.
-		vec3 previous_bounces;
-#ifdef SCREEN_LIGHT
-		if (!screen_light(hit.position, hit.normal, previous_bounces))
-#endif
-		{
-			vec3 specular;
-			previous_bounces = probe_gi_sample(params.cascade, hit.position, false, hit.normal, hit.normal, true, specular).rgb;
-		}
-		light += previous_bounces;
+		vec3 specular;
+		light += probe_gi_sample(params.cascade, hit.position, false, hit.normal, hit.normal, true, specular).rgb;
 
 		radiance = hit.back_face ? vec3(0.0) : emission + albedo * light;
 	}
