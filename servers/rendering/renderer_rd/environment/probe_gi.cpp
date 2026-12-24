@@ -711,9 +711,8 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 		push_constant.sky_energy = p_buffers->sky_energy;
 		push_constant.ray_length = p_buffers->short_ray_length;
 		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 19, history.color[0]));
-		if (short_rays) {
-			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 20, history.surface[1 - current]));
-		} else {
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 20, history.surface[1 - current]));
+		if (!short_rays) {
 			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 21, p_buffers->radiance));
 			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 22, p_last_frame.is_valid() ? p_last_frame : TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_BLACK)));
 		}

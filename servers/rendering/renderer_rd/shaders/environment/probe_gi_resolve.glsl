@@ -70,13 +70,16 @@ layout(push_constant, std430) uniform Params {
 	// Rows of a matrix from world space to the screen of the previous frame.
 	vec4 previous_x;
 	vec4 previous_y;
-	vec4 previous_depth; // Not used.
+	vec4 previous_depth;
 	vec4 previous_w;
 }
 params;
 
 layout(set = 0, binding = 19) uniform texture2D history; // The light found in the previous frame.
+layout(set = 0, binding = 20) uniform utexture2D history_surface; // See probe_gi_surface_inc.glsl.
 layout(set = 0, binding = 22) uniform texture2D last_frame; // The whole picture, including direct light.
+
+#include "probe_gi_surface_inc.glsl"
 
 #define MAX_LIGHT_SAMPLES 2
 #ifndef TRACE_HARDWARE
@@ -95,11 +98,25 @@ float probe_spacing(vec3 position) {
 	return 0.0;
 }
 
-// Where a position in world space was in the previous frame. Returns false if it was not visible.
-bool previous_uv(vec4 position, out vec2 uv) {
+// Where a surface in world space was in the previous frame. Returns false if it was not visible.
+bool previous_uv(vec4 position, vec3 normal, float pixel_size, out vec2 uv) {
 	float w = dot(params.previous_w, position);
 	uv = vec2(dot(params.previous_x, position), dot(params.previous_y, position)) / max(w, 1e-6) * 0.5 + 0.5;
-	return w > 0.0 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
+	if (w <= 0.0 || any(lessThanEqual(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) {
+		return false;
+	}
+	// The pixels of the half resolution buffers are where they were sampled, not at the center of the area they cover.
+	ivec2 pixel = ivec2(sc_half_res ? uv * vec2(scene_data.screen_size) * 0.5 + 0.25 : uv * vec2(scene_data.screen_size));
+	uint surface = texelFetch(history_surface, min(pixel, textureSize(history_surface, 0) - 1), 0).r;
+	if (surface == 0) {
+		return false;
+	}
+	// The previous depth is from another point of the pixel, which matters more when the surface is seen from the side.
+	float depth = dot(params.previous_depth, position);
+	float slope = max(abs(dot(normalize(params.previous_depth.xyz), normal)), 0.1);
+	float tolerance = (depth * 0.003 + pixel_size * (sc_half_res ? 3.0 : 1.5)) / slope;
+	// Something else can have been there, like what hid this surface before the camera moved.
+	return abs(unpack_depth(surface) - depth) <= tolerance && dot(unpack_normal(surface), normal) >= 0.7;
 }
 
 #define SCREEN_STEPS 20
@@ -173,9 +190,10 @@ bool screen_shadow(vec3 position, vec3 direction, float dist) {
 }
 #endif
 
-// Follows a ray through the depth buffer, in view space. Returns if something blocks it, and the light that comes from there.
-bool trace_screen(vec3 origin, vec3 direction, float pixel_size, float max_distance, out vec3 light) {
+// Follows a ray from a surface through the depth buffer, in view space. Returns if something blocks it, and the light that comes from there.
+bool trace_screen(vec3 vertex, vec3 vertex_normal, vec3 direction, float pixel_size, float max_distance, out vec3 light) {
 	light = vec3(0.0);
+	vec3 origin = vertex + vertex_normal * pixel_size * 1.5;
 	ScreenRay ray = screen_ray(origin, direction, pixel_size);
 	float free;
 	float blocked;
@@ -201,11 +219,12 @@ bool trace_screen(vec3 origin, vec3 direction, float pixel_size, float max_dista
 	}
 
 	vec4 surface = scene_data.inv_projection[params.view_index] * vec4(ndc, depth, 1.0);
+	float surface_pixel_size = abs(scene_data.inv_projection[params.view_index][1][1] / surface.w) * 2.0 / float(scene_data.screen_size.y);
 	surface /= surface.w;
 	vec3 surface_normal = texelFetch(normal_roughness_buffer, ivec2((ndc * 0.5 + 0.5) * vec2(scene_data.screen_size)), 0).xyz * 2.0 - 1.0;
 	vec2 uv;
 	if (dot(surface_normal, direction) <= 0.0 && dot(surface_normal, origin - surface.xyz) >= 0.0) {
-		if (!previous_uv(scene_data.cam_transform * surface, uv)) {
+		if (!previous_uv(scene_data.cam_transform * surface, normalize(mat3(scene_data.cam_transform) * surface_normal), surface_pixel_size, uv)) {
 			return false; // Its light isn't known.
 		}
 		light = textureLod(sampler2D(last_frame, probe_gi_sampler), uv, 0.0).rgb;
@@ -215,7 +234,7 @@ bool trace_screen(vec3 origin, vec3 direction, float pixel_size, float max_dista
 	// The ray started behind the visible side or comes from the other one, so it hits something the camera can't see. The visible side
 	// can be much brighter, like the roof of a house in a dark street. Light it here, and assume that the indirect light is about the
 	// same as where the ray started.
-	if (!previous_uv(scene_data.cam_transform * vec4(origin, 1.0), uv)) {
+	if (!previous_uv(scene_data.cam_transform * vec4(vertex, 1.0), mat3(scene_data.cam_transform) * vertex_normal, pixel_size, uv)) {
 		return false;
 	}
 	vec3 normal = -(mat3(scene_data.cam_transform) * direction);
@@ -268,7 +287,7 @@ void main() {
 		float spacing = probe_spacing(position);
 		vec3 light;
 		screen_projection = inverse(scene_data.inv_projection[params.view_index]);
-		bool blocked = trace_screen(vertex.xyz + view_normal * pixel_size * 1.5, view_direction, pixel_size, spacing, light);
+		bool blocked = trace_screen(vertex.xyz, view_normal, view_direction, pixel_size, spacing, light);
 
 		// The position comes from the depth buffer, so it's less precise further away.
 		position += (normal - view) * (length(position) * 0.002 + spacing * 0.005);

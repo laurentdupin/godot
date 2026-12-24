@@ -2,6 +2,7 @@ extends Node
 # Compares lighting with exact results. Needs a GPU, so it's not part of the unit tests:
 #     godot --path tests/rendering/probe_gi --rendering-driver vulkan
 # The exit code is the number of failed tests. Without hardware ray tracing, the tests that need it are skipped.
+# Add the names of some tests after -- to only run these.
 
 const SIZE := 128
 
@@ -32,17 +33,24 @@ func _ready() -> void:
 	camera.far = 200.0
 	viewport.add_child(camera)
 
-	await test_sun_penumbra()
-	await test_closed_room()
-	var device := RenderingServer.get_rendering_device()
-	if device.has_feature(RenderingDevice.SUPPORTS_RAY_QUERY):
-		await test_directional_sky()
-		await test_against_reference()
-		await test_narrow_streets()
+	var hardware := RenderingServer.get_rendering_device().has_feature(RenderingDevice.SUPPORTS_RAY_QUERY)
+	await run(test_sun_penumbra)
+	await run(test_closed_room)
+	await run(test_camera_cut.bind(hardware))
+	if hardware:
+		await run(test_directional_sky)
+		await run(test_against_reference)
+		await run(test_narrow_streets)
 	else:
 		print("SKIP: The GPU has no hardware ray tracing.")
 	print("PROBE GI TEST: ", "PASSED" if failures == 0 else "%d FAILED" % failures)
 	get_tree().quit(failures)
+
+
+func run(test: Callable) -> void:
+	var names := OS.get_cmdline_user_args()
+	if names.is_empty() or String(test.get_method()).trim_prefix("test_") in names:
+		await test.call()
 
 
 func check(name: String, value: float, minimum: float, maximum: float) -> void:
@@ -58,6 +66,7 @@ func new_scene() -> void:
 	scene = Node3D.new()
 	viewport.add_child(scene)
 	environment.probe_gi_enabled = false
+	environment.probe_gi_short_rays_enabled = true
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color.BLACK
 
@@ -210,6 +219,51 @@ func test_directional_sky() -> void:
 	check("Brightness of a sphere under half a sky", total / count, 0.495, 0.505)
 
 
+# After the camera jumps, the previous frame shows something else at the same place of the screen. Its light must not be used.
+func test_camera_cut(hardware: bool) -> void:
+	new_scene()
+	var grey := material(Color(0.4, 0.4, 0.4))
+	add_box(Vector3(60, 0.5, 60), Vector3(0, -0.25, 0), grey)
+	for x in range(-3, 4):
+		for z in range(-3, 4):
+			add_box(Vector3(3, 5, 3), Vector3(x * 4, 2.5, z * 4), grey)
+	environment.background_color = Color(0.2, 0.2, 0.2).linear_to_srgb()
+	environment.probe_gi_probe_spacing = 8.0
+	environment.probe_gi_enabled = true
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.rotation_degrees = Vector3(-65, 0, 0)
+	# Covers the whole screen before the jump.
+	var bright := material(Color.BLACK)
+	bright.emission_enabled = true
+	bright.emission = Color.WHITE
+	bright.emission_energy_multiplier = 20.0
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1, 1)
+	var card := add_mesh(quad, Vector3.ZERO, bright)
+	card.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	var before := Vector3(2, 28, 13)
+	card.basis = camera.basis
+	card.position = before - camera.basis.z * 0.2
+	for tracing: int in [Environment.PROBE_GI_TRACING_COMPUTE, Environment.PROBE_GI_TRACING_HARDWARE]:
+		for short_rays: bool in [false, true]:
+			if tracing == Environment.PROBE_GI_TRACING_HARDWARE and not hardware or tracing == Environment.PROBE_GI_TRACING_COMPUTE and short_rays:
+				continue
+			environment.probe_gi_tracing = tracing
+			environment.probe_gi_short_rays_enabled = short_rays
+			camera.position = before
+			await capture(150)
+			camera.position = Vector3(2, 24, 12)
+			var brightness := PackedFloat32Array()
+			for i in 6:
+				brightness.push_back(average(await capture(1)))
+			var settled := average(await capture(150))
+			var worst := 1.0
+			for value in brightness:
+				if absf(value / settled - 1.0) > absf(worst - 1.0):
+					worst = value / settled
+			check("Brightness right after a camera cut with tracing %d%s" % [tracing, " and short rays" if short_rays else ""], worst, 0.8, 1.35)
+
+
 # Small colored details, contact shadows and several bounces.
 func test_against_reference() -> void:
 	new_scene()
@@ -289,11 +343,11 @@ func test_narrow_streets() -> void:
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_COMPUTE
 		var pixels := await capture(200)
 		check("Brightness of %s without short rays, compute" % streets, average(pixels) / average(reference), 0.9, 1.1)
-		check("Error of the worst 5%% of tiles in %s without short rays, compute" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.32)
+		check("Error of the worst 5%% of tiles in %s without short rays, compute" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.18)
 		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
 		pixels = await capture(200)
 		check("Brightness of %s without short rays, hardware" % streets, average(pixels) / average(reference), 0.9, 1.1)
-		check("Error of the worst 5%% of tiles in %s without short rays, hardware" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.24)
+		check("Error of the worst 5%% of tiles in %s without short rays, hardware" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.2)
 	environment.probe_gi_short_rays_enabled = true
 
 
