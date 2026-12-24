@@ -272,17 +272,28 @@ func test_narrow_streets() -> void:
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	camera.position = Vector3(2, 24, 12)
 	camera.rotation_degrees = Vector3(-65, 0, 0)
-	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
-	var reference := await capture(400)
-	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
-	check("Error of the worst 5% of tiles in narrow streets", worst_tiles(await capture(200), reference), 0.0, 0.1)
-	# Without rays from the screen, only what is between the probes and visible is known.
-	environment.probe_gi_short_rays_enabled = false
-	for tracing: int in [Environment.PROBE_GI_TRACING_COMPUTE, Environment.PROBE_GI_TRACING_HARDWARE]:
-		environment.probe_gi_tracing = tracing
+	for sunny: bool in [false, true]:
+		var streets := "narrow streets"
+		if sunny:
+			# The roofs are much brighter than the streets behind them.
+			streets = "sunny narrow streets"
+			environment.background_color = Color(0.1, 0.15, 0.3).linear_to_srgb()
+			add_sun(Vector3(-35, 30, 0))
+		environment.probe_gi_short_rays_enabled = true
+		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
+		var reference := await capture(400)
+		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
+		check("Error of the worst 5%% of tiles in %s" % streets, worst_tiles(await capture(200), reference), 0.0, 0.1)
+		# Without rays from the screen, only what is between the probes and visible is known.
+		environment.probe_gi_short_rays_enabled = false
+		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_COMPUTE
 		var pixels := await capture(200)
-		check("Brightness of narrow streets without short rays, tracing %d" % tracing, average(pixels) / average(reference), 0.9, 1.1)
-		check("Error of the worst 5%% of tiles without short rays, tracing %d" % tracing, worst_tiles(pixels, reference), 0.0, 0.5)
+		check("Brightness of %s without short rays, compute" % streets, average(pixels) / average(reference), 0.9, 1.1)
+		check("Error of the worst 5%% of tiles in %s without short rays, compute" % streets, worst_tiles(pixels, reference), 0.0, 0.14 if sunny else 0.32)
+		environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
+		pixels = await capture(200)
+		check("Brightness of %s without short rays, hardware" % streets, average(pixels) / average(reference), 0.9, 1.1)
+		check("Error of the worst 5%% of tiles in %s without short rays, hardware" % streets, worst_tiles(pixels, reference), 0.0, 0.11 if sunny else 0.24)
 	environment.probe_gi_short_rays_enabled = true
 
 

@@ -99,64 +99,117 @@ bool previous_uv(vec4 position, out vec2 uv) {
 	return w > 0.0 && all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
 }
 
-#define SCREEN_STEPS 12
+#define SCREEN_STEPS 20
+#define SCREEN_REFINE_STEPS 4
 
-// Follows a ray through the depth buffer, in view space. Returns if something blocks it, and the light that comes from there.
-bool trace_screen(mat4 projection, vec3 origin, vec3 direction, float pixel_size, float max_distance, out vec3 light) {
-	light = vec3(0.0);
-	float growth = pow(max(max_distance / pixel_size, 1.0), 1.0 / float(SCREEN_STEPS));
-	// The steps grow with the distance, and start at a random point so nothing is always skipped.
-	float t = pixel_size * pow(growth, rand());
-	vec4 clip_origin = projection * vec4(origin, 1.0);
-	vec4 clip_direction = projection * vec4(direction, 0.0);
-	mat4 inv_projection = scene_data.inv_projection[params.view_index];
-	for (int i = 0; i < SCREEN_STEPS; i++, t *= growth) {
-		vec3 position = origin + direction * t;
-		vec4 clip = clip_origin + clip_direction * t;
-		if (clip.w <= 0.0) {
-			return false;
-		}
-		vec2 ndc = clip.xy / clip.w;
-		if (any(greaterThanEqual(abs(ndc), vec2(1.0)))) {
-			return false;
-		}
-		ivec2 pixel = ivec2((ndc * 0.5 + 0.5) * vec2(scene_data.screen_size));
-		float depth = texelFetch(depth_buffer, pixel, 0).r;
-		if (depth <= 0.0) {
-			continue;
-		}
+mat4 screen_projection; // From view space to the depth buffer.
+
+struct ScreenRay {
+	vec3 origin; // In view space, like the direction.
+	vec3 direction;
+	vec4 clip_origin;
+	vec4 clip_direction;
+	float pixel_size; // At the origin.
+};
+
+ScreenRay screen_ray(vec3 origin, vec3 direction, float pixel_size) {
+	return ScreenRay(origin, direction, screen_projection * vec4(origin, 1.0), screen_projection * vec4(direction, 0.0), pixel_size);
+}
+
+// How far a point of the ray is behind what the camera sees there. Negative if it's in front. Returns false if it's not on the screen.
+bool screen_ray_behind(ScreenRay ray, float t, out vec2 ndc, out float depth, out float behind) {
+	vec4 clip = ray.clip_origin + ray.clip_direction * t;
+	ndc = clip.xy / clip.w;
+	if (clip.w <= 0.0 || any(greaterThanEqual(abs(ndc), vec2(1.0)))) {
+		return false;
+	}
+	depth = texelFetch(depth_buffer, ivec2((ndc * 0.5 + 0.5) * vec2(scene_data.screen_size)), 0).r;
+	behind = -FAR;
+	if (depth > 0.0) {
 		// Only the depth decides how far it is.
+		mat4 inv_projection = scene_data.inv_projection[params.view_index];
 		float surface_z = (inv_projection[2].z * depth + inv_projection[3].z) / (inv_projection[2].w * depth + inv_projection[3].w);
-		float behind = surface_z - position.z;
+		behind = surface_z - (ray.origin.z + ray.direction.z * t);
+	}
+	return true;
+}
+
+// Follows a ray until something blocks it. That happened between the free and the blocked distance.
+bool march_screen(ScreenRay ray, float max_distance, int steps, out float free, out float blocked, out vec2 ndc, out float depth) {
+	// The steps grow with the distance, and start at a random point so nothing is always skipped.
+	float growth = pow(max(max_distance / ray.pixel_size, 1.0), 1.0 / float(steps));
+	free = 0.0;
+	blocked = ray.pixel_size * pow(growth, rand());
+	for (int i = 0; i < steps; i++) {
+		float behind;
+		if (!screen_ray_behind(ray, blocked, ndc, depth, behind)) {
+			return false;
+		}
 		// The thickness of what is there is unknown. Assume that larger things are thicker.
-		if (behind > pixel_size * 0.2 && behind < max(t, pixel_size * 2.0)) {
-			vec2 uv;
-			if (dot(texelFetch(normal_roughness_buffer, pixel, 0).xyz * 2.0 - 1.0, direction) > 0.0) {
-				// The ray comes from the other side, which the camera can't see. The visible side can be much brighter, like the roof of
-				// a house in a dark street. Light it here, and assume that the indirect light is about the same as where the ray started.
-				if (!previous_uv(scene_data.cam_transform * vec4(origin, 1.0), uv)) {
-					return false;
-				}
-				vec3 normal = -(mat3(scene_data.cam_transform) * direction);
-				vec3 albedo;
-				vec3 emission;
-				uint facing;
-				fetch_material((scene_data.cam_transform * vec4(position, 1.0)).xyz, normal, albedo, emission, facing);
-				// This position can be inside of the geometry, but the previous one isn't.
-				vec3 free_position = (scene_data.cam_transform * vec4(origin + direction * (i > 0 ? t / growth : 0.0), 1.0)).xyz;
-				light = textureLod(sampler2D(history, probe_gi_sampler), uv, 0.0).rgb / max(probe_gi.energy, 1e-6);
-				light = emission + albedo * (light + direct_light(free_position, normal));
-				return true;
-			}
-			position.z += behind;
-			if (!previous_uv(scene_data.cam_transform * vec4(position, 1.0), uv)) {
-				return false; // Its light isn't known.
-			}
-			light = textureLod(sampler2D(last_frame, probe_gi_sampler), uv, 0.0).rgb;
+		if (behind > ray.pixel_size * 0.2 && behind < max(blocked, ray.pixel_size * 2.0)) {
 			return true;
 		}
+		free = blocked;
+		blocked *= growth;
 	}
 	return false;
+}
+
+// Follows a ray through the depth buffer, in view space. Returns if something blocks it, and the light that comes from there.
+bool trace_screen(vec3 origin, vec3 direction, float pixel_size, float max_distance, out vec3 light) {
+	light = vec3(0.0);
+	ScreenRay ray = screen_ray(origin, direction, pixel_size);
+	float free;
+	float blocked;
+	vec2 ndc;
+	float depth;
+	if (!march_screen(ray, max_distance, SCREEN_STEPS, free, blocked, ndc, depth)) {
+		return false;
+	}
+
+	// The steps are large, so find where the ray went behind it.
+	for (int i = 0; i < SCREEN_REFINE_STEPS && free > 0.0; i++) {
+		float middle = (free + blocked) * 0.5;
+		vec2 middle_ndc;
+		float middle_depth;
+		float behind;
+		if (screen_ray_behind(ray, middle, middle_ndc, middle_depth, behind) && behind > pixel_size * 0.2) {
+			blocked = middle;
+			ndc = middle_ndc;
+			depth = middle_depth;
+		} else {
+			free = middle;
+		}
+	}
+
+	vec4 surface = scene_data.inv_projection[params.view_index] * vec4(ndc, depth, 1.0);
+	surface /= surface.w;
+	vec3 surface_normal = texelFetch(normal_roughness_buffer, ivec2((ndc * 0.5 + 0.5) * vec2(scene_data.screen_size)), 0).xyz * 2.0 - 1.0;
+	vec2 uv;
+	if (dot(surface_normal, direction) <= 0.0 && dot(surface_normal, origin - surface.xyz) >= 0.0) {
+		if (!previous_uv(scene_data.cam_transform * surface, uv)) {
+			return false; // Its light isn't known.
+		}
+		light = textureLod(sampler2D(last_frame, probe_gi_sampler), uv, 0.0).rgb;
+		return true;
+	}
+
+	// The ray started behind the visible side or comes from the other one, so it hits something the camera can't see. The visible side
+	// can be much brighter, like the roof of a house in a dark street. Light it here, and assume that the indirect light is about the
+	// same as where the ray started.
+	if (!previous_uv(scene_data.cam_transform * vec4(origin, 1.0), uv)) {
+		return false;
+	}
+	vec3 normal = -(mat3(scene_data.cam_transform) * direction);
+	vec3 albedo;
+	vec3 emission;
+	uint facing;
+	fetch_material((scene_data.cam_transform * vec4(origin + direction * blocked, 1.0)).xyz, normal, albedo, emission, facing);
+	// The blocked position can be inside of the geometry, but the free one isn't.
+	vec3 free_position = (scene_data.cam_transform * vec4(origin + direction * free, 1.0)).xyz;
+	light = textureLod(sampler2D(history, probe_gi_sampler), uv, 0.0).rgb / max(probe_gi.energy, 1e-6);
+	light = emission + albedo * (light + direct_light(free_position, normal));
+	return true;
 }
 
 void main() {
@@ -196,7 +249,8 @@ void main() {
 		// Further away than the next probe, the probes know better.
 		float spacing = probe_spacing(position);
 		vec3 light;
-		bool blocked = trace_screen(inverse(scene_data.inv_projection[params.view_index]), vertex.xyz + view_normal * pixel_size * 1.5, view_direction, pixel_size, spacing, light);
+		screen_projection = inverse(scene_data.inv_projection[params.view_index]);
+		bool blocked = trace_screen(vertex.xyz + view_normal * pixel_size * 1.5, view_direction, pixel_size, spacing, light);
 
 		// The position comes from the depth buffer, so it's less precise further away.
 		position += (normal - view) * (length(position) * 0.002 + spacing * 0.005);
