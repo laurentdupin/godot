@@ -19,7 +19,9 @@ The scene builds at runtime from a fixed seed. Forward+ selects hardware ProbeGI
 | C | Toggle clouds and their shadows |
 | Esc | Exit |
 
-For a repeatable still, freeze the weather and allow 96 frames of lighting history to accumulate.
+The interactive window starts at 1280 × 720. Resizing it changes the render resolution and horizontal field of view while preserving the vertical field of view.
+
+For a repeatable still, capture mode uses a fixed resolution, freezes the weather and allows 96 frames of lighting history to accumulate.
 
 ```powershell
 bin/godot.windows.editor.x86_64.console.exe --path tests/rendering/wind_hills --rendering-driver vulkan -- capture 4k

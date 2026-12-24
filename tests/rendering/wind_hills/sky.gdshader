@@ -10,7 +10,7 @@ void sky() {
 	if (d.y > 0.018 && !AT_CUBEMAP_PASS && cover > 0.0) {
 		float begin = (BASE - POSITION.y) / d.y;
 		float ds = (TOP - BASE) / (40.0 * d.y);
-		float jitter = fract(52.982 * fract(dot(SCREEN_UV * vec2(1920.0,1080.0), vec2(0.06711,0.00584))));
+		float jitter = fract(52.982 * fract(dot(FRAGCOORD.xy, vec2(0.06711,0.00584))));
 		vec3 p = POSITION + d * (begin + ds * jitter);
 		vec3 light = vec3(0.0);
 		float trans = 1.0;

@@ -29,8 +29,12 @@ func make_material(shader: Shader) -> ShaderMaterial:
 
 
 func _ready() -> void:
-	if args.has("4k"):
-		get_window().content_scale_size = Vector2i(3840, 2160)
+	if args.has("capture"):
+		# Only benchmark captures use a fixed render target.
+		var window := get_window()
+		window.content_scale_size = Vector2i(3840, 2160) if args.has("4k") else Vector2i(1920, 1080)
+		window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+		window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
 	rng.seed = 419
 	noise.seed = 765
 	noise.frequency = 0.064
