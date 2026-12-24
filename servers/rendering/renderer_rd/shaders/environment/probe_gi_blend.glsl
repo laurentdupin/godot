@@ -20,6 +20,9 @@ layout(rgba16f, set = 0, binding = 3) uniform restrict image2DArray offsets;
 #elif defined(MODE_IRRADIANCE)
 #define OCT_SIZE IRRADIANCE_OCT_SIZE
 layout(rgba16f, set = 0, binding = 3) uniform restrict image2DArray atlas;
+#elif defined(MODE_RADIANCE)
+#define OCT_SIZE RADIANCE_OCT_SIZE
+layout(rgba16f, set = 0, binding = 3) uniform restrict image2DArray atlas;
 #else
 #define OCT_SIZE DISTANCE_OCT_SIZE
 layout(rg16f, set = 0, binding = 3) uniform restrict image2DArray atlas;
@@ -34,6 +37,8 @@ layout(push_constant, std430) uniform Params {
 	uint pad;
 }
 params;
+
+#define RADIANCE_SHARPNESS 32.0
 
 #ifdef MODE_OFFSETS
 
@@ -98,7 +103,16 @@ void main() {
 
 #else
 
+// Every texel needs all of them, so split the work of finding them.
+shared vec3 ray_directions[MAX_RAYS_PER_PROBE];
+
 void main() {
+	for (uint i = gl_LocalInvocationIndex; i < params.ray_count; i += gl_WorkGroupSize.x * gl_WorkGroupSize.y) {
+		ray_directions[i] = probe_gi_ray_direction(i, params.ray_count, params.rotation);
+	}
+	memoryBarrierShared();
+	barrier();
+
 	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
 	const int tile_size = OCT_SIZE + 2;
 	ivec2 tile = pos / tile_size;
@@ -126,14 +140,24 @@ void main() {
 	vec4 total = vec4(0.0);
 	uint back_faces = 0;
 	for (uint i = 0; i < params.ray_count; i++) {
+		float cos_angle = max(dot(direction, ray_directions[i]), 0.0);
+#ifndef MODE_IRRADIANCE
+		if (cos_angle < 0.8) {
+			continue; // Contributes less than a thousandth of the closest rays.
+		}
+#endif
 		vec4 ray = rays.data[first_ray + i];
-		float cos_angle = max(dot(direction, probe_gi_ray_direction(i, params.ray_count, params.rotation)), 0.0);
 #ifdef MODE_IRRADIANCE
 		if (ray.a < 0.0) {
 			back_faces++;
 			continue;
 		}
 		total += vec4(ray.rgb, 1.0) * cos_angle;
+#elif defined(MODE_RADIANCE)
+		if (ray.a < 0.0) {
+			continue;
+		}
+		total += vec4(ray.rgb, 1.0) * pow(cos_angle, RADIANCE_SHARPNESS);
 #else
 		float dist = min(ray.a < 0.0 ? -ray.a * 0.2 : ray.a, max_distance);
 		total += vec4(dist, dist * dist, 0.0, 1.0) * pow(cos_angle, 50.0);
@@ -150,6 +174,22 @@ void main() {
 	// A plain average until there is enough history, so new probes converge quickly.
 	float frames = min(prev.a + 1.0, params.max_frames);
 	imageStore(atlas, store_pos, vec4(mix(prev.rgb, total.rgb / total.a, 1.0 / frames), frames));
+#elif defined(MODE_RADIANCE)
+	// Few rays go in a similar direction, so count how much each frame knows about it.
+	if (prev.a <= 0.0) {
+		// Start from the average light instead of black, but let it barely matter.
+		vec4 average = vec4(0.0);
+		for (uint i = 0; i < params.ray_count; i++) {
+			vec4 ray = rays.data[first_ray + i];
+			average += ray.a < 0.0 ? vec4(0.0) : vec4(ray.rgb, 1.0);
+		}
+		prev = vec4(average.rgb / max(average.a, 1.0), average.a > 0.0 ? 0.05 : 0.0);
+	}
+	float weight = min(prev.a + total.a, params.max_frames * float(params.ray_count) / (2.0 * (RADIANCE_SHARPNESS + 1.0)));
+	if (total.a > 1e-6) {
+		prev.rgb = mix(prev.rgb, total.rgb / total.a, min(total.a / weight, 1.0));
+	}
+	imageStore(atlas, store_pos, vec4(prev.rgb, weight));
 #else
 	if (total.a < 1e-6) {
 		if (is_new) {

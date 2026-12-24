@@ -60,9 +60,11 @@ public:
 		PROBE_COUNT = PROBE_AXIS * PROBE_AXIS * PROBE_AXIS,
 		IRRADIANCE_OCT_SIZE = 6,
 		DISTANCE_OCT_SIZE = 14,
+		RADIANCE_OCT_SIZE = 10,
+		MAX_RAYS_PER_PROBE = 512, // Same as the limit in Environment.
 		MAX_LIGHTS = 256,
 		MAX_MATERIAL_TEXTURES = 1024, // Materials with other textures use the voxels.
-		SHORT_RAYS_MAX_FRAMES = 16, // Same, but for the rays traced from the screen.
+		SHORT_RAYS_MAX_FRAMES = 16, // Same, but for the light found from the screen.
 		MAX_FRAMES = 32, // How many frames are averaged. More is smoother, but reacts slower to changes.
 	};
 
@@ -110,6 +112,7 @@ public:
 
 		RID irradiance;
 		RID distance;
+		RID radiance; // Only without short rays.
 		RID offsets;
 		RID data_ubo;
 		RID lights_buffer;
@@ -127,7 +130,7 @@ public:
 		float sky_border_size[2] = {};
 		float sky_energy = 0.0;
 
-		// The light found by the short rays in the previous frames.
+		// The light found from the screen in the previous frames.
 		struct History {
 			RID color[2]; // The first one is kept, the other one is only used while denoising.
 			RID moments[2]; // Swapped each frame.
@@ -164,6 +167,9 @@ public:
 
 	public:
 		uint32_t get_cascade_count() const { return cascade_count; }
+		// True if the picture of the previous frame is used to find the light near each pixel.
+		bool uses_last_frame() const { return !reference_tracing && !uses_short_rays(); }
+		bool uses_short_rays() const { return hardware && short_ray_length > 0.0; }
 		ProbeGI *get_probe_gi() const { return probe_gi; }
 
 		virtual void configure(RenderSceneBuffersRD *p_render_buffers) override {}
@@ -268,12 +274,7 @@ private:
 		uint32_t pad;
 	};
 
-	struct ResolvePushConstant {
-		uint32_t view_index;
-		uint32_t pad[3];
-	};
-
-	struct ShortRaysPushConstant {
+	struct ScreenPushConstant { // For the short rays and the resolve shader.
 		uint32_t view_index;
 		uint32_t cascade;
 		uint32_t light_count;
@@ -342,6 +343,7 @@ private:
 		BLEND_MODE_IRRADIANCE,
 		BLEND_MODE_DISTANCE,
 		BLEND_MODE_OFFSETS,
+		BLEND_MODE_RADIANCE, // Only without short rays.
 		BLEND_MODE_MAX,
 	};
 
@@ -374,7 +376,8 @@ private:
 	bool sky_use_octmap_array = false;
 
 	uint32_t _update_lights(Buffers *p_buffers, const RenderDataRD *p_render_data);
-	void _trace_short_rays(Buffers *p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution);
+	// Finds the light of each pixel, with rays or in the depth buffer and the probes, and removes the noise.
+	void _light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, RID p_last_frame, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution);
 	void _trace_reference(Buffers *p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution);
 	void _update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_surfaces, float p_exposure_normalization);
 	RID _get_materials_set(Buffers *p_buffers, RID p_shader);
@@ -388,7 +391,8 @@ public:
 	void store_cascade(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, uint32_t p_cascade);
 	// Trace the rays and update the probes. The surfaces are only needed by the hardware tracing.
 	void update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const RenderDataRD *p_render_data, SkyRD::Sky *p_sky, const LocalVector<Surface> &p_surfaces);
-	void resolve(Ref<Buffers> p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution);
+	// The last frame is only needed if the buffers use it, and can be invalid if there is none.
+	void resolve(Ref<Buffers> p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, RID p_last_frame, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution);
 
 	void init(SkyRD *p_sky);
 	void free();

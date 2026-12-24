@@ -1280,6 +1280,14 @@ void RenderForwardClustered::_setup_lightmaps(const RenderDataRD *p_render_data,
 
 /* SDFGI */
 
+bool RenderForwardClustered::_probe_gi_uses_last_frame(Ref<RenderSceneBuffersRD> p_render_buffers) const {
+	if (p_render_buffers.is_null() || ss_effects == nullptr || !p_render_buffers->has_custom_data(RB_SCOPE_PROBE_GI) || !p_render_buffers->has_custom_data(RB_SCOPE_FORWARD_CLUSTERED)) {
+		return false;
+	}
+	Ref<RendererRD::ProbeGI::Buffers> buffers = p_render_buffers->get_custom_data(RB_SCOPE_PROBE_GI);
+	return buffers->uses_last_frame();
+}
+
 void RenderForwardClustered::_update_probe_gi(RenderDataRD *p_render_data, Ref<RendererRD::GI::SDFGI> p_sdfgi) {
 	thread_local LocalVector<RendererRD::ProbeGI::Surface> surfaces;
 	surfaces.clear();
@@ -1740,7 +1748,7 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 		// This should allow most of the processing to happen in parallel even if we're doing
 		// drawcalls per eye/view. It will all sync up at the barrier.
 
-		if (p_use_ssil || p_use_ssr) {
+		if (p_use_ssil || p_use_ssr || (render_gi && _probe_gi_uses_last_frame(rb))) {
 			ss_effects->allocate_last_frame_buffer(rb, p_use_ssil, p_use_ssr);
 		}
 
@@ -2600,9 +2608,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		RD::get_singleton()->draw_command_end_label();
 	}
 
-	RD::get_singleton()->draw_command_begin_label("Copy Framebuffer for SSIL/SSR");
-	if (using_ssil || using_ssr) {
-		RENDER_TIMESTAMP("Copy Final Framebuffer (SSIL/SSR)");
+	RD::get_singleton()->draw_command_begin_label("Copy Framebuffer for SSIL/SSR/Probe GI");
+	if (using_ssil || using_ssr || (using_sdfgi && _probe_gi_uses_last_frame(rb))) {
+		RENDER_TIMESTAMP("Copy Final Framebuffer (SSIL/SSR/Probe GI)");
 		_copy_framebuffer_to_ss_effects(rb, using_ssil, using_ssr);
 	}
 	RD::get_singleton()->draw_command_end_label();

@@ -82,6 +82,12 @@ layout(set = 0, binding = 2) uniform texture2DArray probe_gi_irradiance; // RGB 
 layout(set = 0, binding = 3) uniform texture2DArray probe_gi_distance; // Mean distance and mean squared distance.
 layout(set = 0, binding = 13) uniform texture2DArray probe_gi_offsets; // XYZ is how far the probe was moved out of geometry, in spacings.
 
+#ifdef PROBE_GI_RADIANCE
+layout(set = 0, binding = 21) uniform texture2DArray probe_gi_radiance; // RGB is the light that arrives from each direction. A is 0 if it's not known yet.
+vec3 probe_gi_direction; // Set it before calling probe_gi_sample().
+vec3 probe_gi_estimate; // The irradiance / PI for the normal, premultiplied by alpha. Set by probe_gi_sample().
+#endif
+
 vec4 probe_gi_fetch(texture2DArray tex, ivec2 tile, int oct_size, vec3 direction, uint cascade) {
 	vec2 texel = vec2(tile * (oct_size + 2) + 1) + probe_gi_oct_encode(direction) * float(oct_size);
 	return textureLod(sampler2DArray(tex, probe_gi_sampler), vec3(texel / vec2((oct_size + 2) * ivec2(PROBE_AXIS * PROBE_AXIS, PROBE_AXIS)), float(cascade)), 0.0);
@@ -102,6 +108,9 @@ float rand();
 // With PROBE_GI_VISIBILITY_EXACT that test is trusted. Otherwise the distances stored in the probes are used as well.
 // If no probe is visible, the fallback is an estimate from the distances stored in the probes (which is all there is without it).
 // Without test_visibility only the estimate is used.
+//
+// With PROBE_GI_RADIANCE the result is the light that arrives from probe_gi_direction instead, unless it's an estimate.
+// Its average over many random directions around the normal is the same. The specular light is always an estimate.
 vec4 probe_gi_sample_cascade(uint cascade, vec3 position, vec3 normal, vec3 specular_direction, bool test_visibility, inout vec3 specular, out vec4 fallback) {
 	vec3 total_specular = vec3(0.0);
 	float spacing = probe_gi.cascades[cascade].spacing;
@@ -114,6 +123,9 @@ vec4 probe_gi_sample_cascade(uint cascade, vec3 position, vec3 normal, vec3 spec
 	float weights[8];
 	vec3 colors[8];
 	vec3 positions[8];
+#ifdef PROBE_GI_RADIANCE
+	ivec2 tiles[8];
+#endif
 	float weight_sum = 0.0;
 #endif
 
@@ -165,8 +177,11 @@ vec4 probe_gi_sample_cascade(uint cascade, vec3 position, vec3 normal, vec3 spec
 
 #ifdef PROBE_GI_VISIBILITY
 		fallback += vec4(irradiance.rgb, 1.0) * weight;
+#if defined(PROBE_GI_RADIANCE) && defined(PROBE_GI_SPECULAR)
+		total_specular += probe_gi_fetch(probe_gi_irradiance, tile, IRRADIANCE_OCT_SIZE, specular_direction, cascade).rgb * weight;
+#endif
 		if (!test_visibility) {
-#ifdef PROBE_GI_SPECULAR
+#if defined(PROBE_GI_SPECULAR) && !defined(PROBE_GI_RADIANCE)
 			total_specular += probe_gi_fetch(probe_gi_irradiance, tile, IRRADIANCE_OCT_SIZE, specular_direction, cascade).rgb * weight;
 #endif
 			continue;
@@ -178,6 +193,9 @@ vec4 probe_gi_sample_cascade(uint cascade, vec3 position, vec3 normal, vec3 spec
 		weights[i] = visible_weight;
 		colors[i] = irradiance.rgb;
 		positions[i] = probe_position;
+#ifdef PROBE_GI_RADIANCE
+		tiles[i] = tile;
+#endif
 		weight_sum += visible_weight;
 		continue;
 #else
@@ -221,6 +239,12 @@ vec4 probe_gi_sample_cascade(uint cascade, vec3 position, vec3 normal, vec3 spec
 		}
 		if (probe_gi_visible(cascade, position + probe_gi.cascades[cascade].origin, normal, positions[chosen] + probe_gi.cascades[cascade].origin)) {
 			total = vec4(colors[chosen], 1.0);
+#ifdef PROBE_GI_RADIANCE
+			vec4 radiance = probe_gi_fetch(probe_gi_radiance, tiles[chosen], RADIANCE_OCT_SIZE, probe_gi_direction, cascade);
+			if (radiance.a > 0.0) {
+				total.rgb = radiance.rgb;
+			}
+#endif
 			break;
 		}
 		weight_sum -= weights[chosen];
@@ -228,8 +252,12 @@ vec4 probe_gi_sample_cascade(uint cascade, vec3 position, vec3 normal, vec3 spec
 	}
 #endif
 
-	fallback = fallback.a > 0.0 ? vec4(fallback.rgb / fallback.a, 1.0) : vec4(0.0);
+#ifdef PROBE_GI_RADIANCE
+	specular = total_specular / max(fallback.a, 1e-20);
+#else
 	specular = total_specular / max(total.a, 1e-20);
+#endif
+	fallback = fallback.a > 0.0 ? vec4(fallback.rgb / fallback.a, 1.0) : vec4(0.0);
 	return total.a > 0.0 ? vec4(total.rgb / total.a, 1.0) : vec4(0.0);
 }
 
@@ -244,6 +272,9 @@ vec4 probe_gi_sample(uint first_cascade, vec3 position, bool from_camera, vec3 n
 	vec4 result = vec4(0.0);
 	specular = vec3(0.0);
 	vec4 fallback = vec4(0.0);
+#ifdef PROBE_GI_RADIANCE
+	probe_gi_estimate = vec3(0.0);
+#endif
 	for (uint i = first_cascade; i < probe_gi.cascade_count && result.a < 0.999; i++) {
 		vec3 local = position - (from_camera ? probe_gi.cascades[i].origin_from_camera : probe_gi.cascades[i].origin);
 		float weight = probe_gi_cascade_weight(local, probe_gi.cascades[i].spacing);
@@ -254,13 +285,18 @@ vec4 probe_gi_sample(uint first_cascade, vec3 position, bool from_camera, vec3 n
 			result += probe_gi_sample_cascade(i, local, normal, specular_direction, test_visibility, cascade_specular, cascade_fallback) * weight;
 			specular += cascade_specular * weight;
 			fallback += cascade_fallback * (1.0 - fallback.a);
+#ifdef PROBE_GI_RADIANCE
+			probe_gi_estimate += cascade_fallback.rgb * weight;
+#endif
 		}
 	}
 #ifdef PROBE_GI_VISIBILITY
 	// No visible probe at any scale, like in a narrow gap.
 	fallback *= 1.0 - result.a;
 	result += fallback;
+#ifndef PROBE_GI_RADIANCE
 	specular += fallback.rgb;
+#endif
 #endif
 	return result;
 }

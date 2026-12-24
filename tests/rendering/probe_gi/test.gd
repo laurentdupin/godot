@@ -275,7 +275,19 @@ func test_narrow_streets() -> void:
 	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
 	var reference := await capture(400)
 	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_HARDWARE
-	var pixels := await capture(200)
+	check("Error of the worst 5% of tiles in narrow streets", worst_tiles(await capture(200), reference), 0.0, 0.1)
+	# Without rays from the screen, only what is between the probes and visible is known.
+	environment.probe_gi_short_rays_enabled = false
+	for tracing: int in [Environment.PROBE_GI_TRACING_COMPUTE, Environment.PROBE_GI_TRACING_HARDWARE]:
+		environment.probe_gi_tracing = tracing
+		var pixels := await capture(200)
+		check("Brightness of narrow streets without short rays, tracing %d" % tracing, average(pixels) / average(reference), 0.9, 1.1)
+		check("Error of the worst 5%% of tiles without short rays, tracing %d" % tracing, worst_tiles(pixels, reference), 0.0, 0.5)
+	environment.probe_gi_short_rays_enabled = true
+
+
+# The relative error that 95% of the tiles don't reach.
+func worst_tiles(pixels: PackedFloat32Array, reference: PackedFloat32Array) -> float:
 	var errors := PackedFloat32Array()
 	for by in range(0, SIZE, 8):
 		for bx in range(0, SIZE, 8):
@@ -287,4 +299,4 @@ func test_narrow_streets() -> void:
 				b += reference[index]
 			errors.push_back(absf(a / b - 1.0))
 	errors.sort()
-	check("Error of the worst 5% of tiles in narrow streets", errors[errors.size() * 95 / 100], 0.0, 0.1)
+	return errors[errors.size() * 95 / 100]

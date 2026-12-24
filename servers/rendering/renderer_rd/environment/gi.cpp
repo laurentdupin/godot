@@ -34,6 +34,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/math/geometry_3d.h"
+#include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
@@ -4045,8 +4046,10 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		Ref<ProbeGI::Buffers> probe_gi = p_render_buffers->get_custom_data(RB_SCOPE_PROBE_GI);
 		Projection correction;
 		correction.set_depth_correction(true);
+		const bool has_last_frame = probe_gi->uses_last_frame() && p_render_buffers->has_texture(RB_SCOPE_SSLF, RB_LAST_FRAME);
 		for (uint32_t v = 0; v < p_view_count; v++) {
-			probe_gi->get_probe_gi()->resolve(probe_gi, p_render_buffers->get_depth_texture(v), p_normal_roughness_slices[v], p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_AMBIENT, v, 0), p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0), rbgi->scene_data_ubo, internal_size, v, correction * p_projections[v], p_cam_transform, rbgi->using_half_size_gi);
+			const RID last_frame = has_last_frame ? p_render_buffers->get_texture_slice(RB_SCOPE_SSLF, RB_LAST_FRAME, v, 0) : RID();
+			probe_gi->get_probe_gi()->resolve(probe_gi, p_render_buffers->get_depth_texture(v), p_normal_roughness_slices[v], p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_AMBIENT, v, 0), p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0), rbgi->scene_data_ubo, last_frame, internal_size, v, correction * p_projections[v], p_cam_transform, rbgi->using_half_size_gi);
 		}
 		RD::get_singleton()->draw_command_end_label();
 		return;

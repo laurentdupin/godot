@@ -778,6 +778,7 @@ private:
 
 	/* SDFGI */
 	void _update_sdfgi(RenderDataRD *p_render_data);
+	bool _probe_gi_uses_last_frame(Ref<RenderSceneBuffersRD> p_render_buffers) const;
 	void _update_probe_gi(RenderDataRD *p_render_data, Ref<RendererRD::GI::SDFGI> p_sdfgi);
 
 	/* Volumetric fog */
