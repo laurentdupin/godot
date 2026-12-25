@@ -43,8 +43,26 @@ func _ready() -> void:
 			check("Flicker of %s at scale %.2f" % [mode, scale], error(await capture(1, 0.0), still) / baseline, 0.0, 0.35)
 			check("Error of %s at scale %.2f compared to bilinear, moving" % [mode, scale], error(await capture(60, SPEED), reference) / baseline, 0.0, 1.0)
 
+	for mode: String in modes:
+		if names.is_empty() or mode in names:
+			viewport.scaling_3d_mode = modes[mode]
+			await check_changes(mode)
+
 	print("UPSCALER TEST: ", "PASSED" if failures == 0 else "%d FAILED" % failures)
 	get_tree().quit(failures)
+
+
+func check_changes(mode: String) -> void:
+	await capture(4, 0.0)
+	# A window that is resized gets a new size in each frame.
+	var slowest := 0
+	for i in 8:
+		viewport.size.x = SIZE - i - 1
+		var start := Time.get_ticks_msec()
+		await capture_frames(2, 0.0)
+		slowest = maxi(slowest, Time.get_ticks_msec() - start)
+	viewport.size.x = SIZE
+	check("Milliseconds to resize %s" % mode, slowest, 0, 450)
 
 
 func make_scene() -> void:
@@ -72,12 +90,16 @@ func make_scene() -> void:
 
 
 # The camera always ends at the same position.
-func capture(frames: int, speed: float) -> PackedFloat32Array:
+func capture_frames(frames: int, speed: float) -> void:
 	for i in frames:
 		var left := frames - 1 - i
 		camera.position.x = -speed * left
 		camera.position.y = -speed * 0.7 * left
 		await RenderingServer.frame_post_draw
+
+
+func capture(frames: int, speed: float) -> PackedFloat32Array:
+	await capture_frames(frames, speed)
 	var image := viewport.get_texture().get_image()
 	if OS.has_environment("UPSCALER_TEST_IMAGES"):
 		var copy: Image = image.duplicate()

@@ -20,6 +20,8 @@ struct UpscaleAPI {
 	void *(*create)(const UpscaleFrame *, char *, uint32_t);
 	int (*record)(void *, const UpscaleFrame *);
 	void (*destroy)(void *);
+	// Before the device is destroyed. What takes long to start is kept until then, as contexts are created again for each size.
+	void (*shutdown)();
 };
 using GetUpscaleAPI = const UpscaleAPI *(*)(uint32_t, uint32_t);
-constexpr uint32_t UPSCALE_ABI = 1;
+constexpr uint32_t UPSCALE_ABI = 2;

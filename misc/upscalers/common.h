@@ -18,6 +18,8 @@ struct Context {
 	VkInstance instance;
 	VkPhysicalDeviceProperties gpu = {};
 
+	static void shutdown() {}
+
 	explicit Context(const UpscaleFrame &frame) :
 			device((VkDevice)frame.device), physical((VkPhysicalDevice)frame.physical), instance((VkInstance)frame.instance) {
 		vkGetPhysicalDeviceProperties(physical, &gpu);
@@ -46,6 +48,9 @@ const UpscaleAPI *get_api(uint32_t version, uint32_t size) {
 			// A resize can retire resources still referenced by earlier submissions.
 			vkDeviceWaitIdle(provider->device);
 			delete provider;
+		},
+		[]() {
+			Provider::shutdown();
 		}
 	};
 	return version == UPSCALE_ABI && size == sizeof(UpscaleFrame) ? &api : nullptr;

@@ -6,8 +6,8 @@ struct Dlss : Context {
 	using Context::Context;
 	NVSDK_NGX_Parameter *params = nullptr;
 	NVSDK_NGX_Handle *feature = nullptr;
-	bool initialized = false;
-	inline static unsigned contexts = 0;
+	// Starting NGX takes most of a second, so it isn't stopped with the last context.
+	inline static VkDevice ngx_device = VK_NULL_HANDLE;
 	NVSDK_NGX_DLSS_Create_Params desc = {};
 
 	bool init(const UpscaleFrame &f, char *message, uint32_t capacity) {
@@ -15,7 +15,7 @@ struct Dlss : Context {
 			snprintf(message, capacity, "DLSS requires an NVIDIA RTX device");
 			return false;
 		}
-		if (!contexts) {
+		if (!ngx_device) {
 			wchar_t data[MAX_PATH] = {};
 			if (!GetEnvironmentVariableW(L"LOCALAPPDATA", data, MAX_PATH)) {
 				snprintf(message, capacity, "LOCALAPPDATA is not set");
@@ -30,9 +30,8 @@ struct Dlss : Context {
 				snprintf(message, capacity, "NGX init failed (0x%x)", status);
 				return false;
 			}
+			ngx_device = device;
 		}
-		initialized = true;
-		contexts++;
 		int supported = 0;
 		if (NVSDK_NGX_FAILED(NVSDK_NGX_VULKAN_GetCapabilityParameters(&params)) ||
 				NVSDK_NGX_FAILED(params->Get(NVSDK_NGX_Parameter_SuperSampling_Available, &supported)) || !supported) {
@@ -98,8 +97,12 @@ struct Dlss : Context {
 		if (params) {
 			NVSDK_NGX_VULKAN_DestroyParameters(params);
 		}
-		if (initialized && --contexts == 0) {
-			NVSDK_NGX_VULKAN_Shutdown1(device);
+	}
+
+	static void shutdown() {
+		if (ngx_device) {
+			NVSDK_NGX_VULKAN_Shutdown1(ngx_device);
+			ngx_device = VK_NULL_HANDLE;
 		}
 	}
 };

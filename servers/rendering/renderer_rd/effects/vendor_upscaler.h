@@ -10,7 +10,14 @@
 namespace RendererRD {
 
 class VendorUpscaler : public RefCounted {
-	void *library = nullptr;
+	struct Library {
+		void *handle = nullptr;
+		const UpscaleAPI *api = nullptr;
+	};
+	// Loaded once, until shutdown().
+	inline static Library libraries[RSE::VIEWPORT_SCALING_3D_MODE_MAX];
+	inline static int contexts = 0;
+
 	const UpscaleAPI *api = nullptr;
 	void *context = nullptr;
 	bool failed = false;
@@ -51,23 +58,26 @@ class VendorUpscaler : public RefCounted {
 			reason = "It requires Vulkan";
 			return;
 		}
-		if (!FileAccess::exists(path) || os->open_dynamic_library(path, library) != OK) {
-			reason = "Can't load " + path;
-			return;
+		Library &library = libraries[p_mode];
+		if (!library.handle) {
+			if (!FileAccess::exists(path) || os->open_dynamic_library(path, library.handle) != OK) {
+				reason = "Can't load " + path;
+				return;
+			}
+			void *symbol = nullptr;
+			if (os->get_dynamic_library_symbol_handle(library.handle, "godot_upscale_api", symbol, true) == OK) {
+				library.api = reinterpret_cast<GetUpscaleAPI>(symbol)(UPSCALE_ABI, sizeof(UpscaleFrame));
+			}
 		}
-		void *symbol = nullptr;
-		if (os->get_dynamic_library_symbol_handle(library, "godot_upscale_api", symbol, true) != OK) {
-			reason = "Not an upscaler: " + path;
-			return;
-		}
-		api = reinterpret_cast<GetUpscaleAPI>(symbol)(UPSCALE_ABI, sizeof(UpscaleFrame));
+		api = library.api;
 		if (api) {
 			char message[512] = {};
 			context = api->create(&p_frame, message, sizeof(message));
+			contexts += context != nullptr;
 			reason = String::utf8(message);
 			print_verbose(vformat("Upscaler %s: %s", provider, reason));
 		} else {
-			reason = "It was built for another version of the engine: " + path;
+			reason = "It isn't an upscaler for this version of the engine: " + path;
 		}
 	}
 
@@ -84,9 +94,21 @@ public:
 	~VendorUpscaler() {
 		if (context) {
 			api->destroy(context);
+			contexts--;
 		}
-		if (library) {
-			OS::get_singleton()->close_dynamic_library(library);
+	}
+
+	// Once there are no upscalers left, before the device is destroyed.
+	static void shutdown() {
+		ERR_FAIL_COND_MSG(contexts != 0, "Upscalers are still in use.");
+		for (Library &library : libraries) {
+			if (library.api) {
+				library.api->shutdown();
+			}
+			if (library.handle) {
+				OS::get_singleton()->close_dynamic_library(library.handle);
+			}
+			library = Library();
 		}
 	}
 
