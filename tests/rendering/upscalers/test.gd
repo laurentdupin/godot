@@ -1,6 +1,6 @@
 # Compares each temporal upscaler with a supersampled picture. The ones that this device doesn't support use FSR 2, so they are tested too.
 #
-#     godot --path tests/rendering/upscalers --rendering-driver vulkan [-- fsr2 fsr4 dlss45 xess]
+#     godot --path tests/rendering/upscalers --rendering-driver vulkan --gpu-validation [-- fsr2 fsr4 dlss45 xess]
 # The exit code is the number of failed tests.
 extends Node
 
@@ -10,9 +10,33 @@ const SPEED := 0.02 # Per frame.
 var viewport: SubViewport
 var camera: Camera3D
 var failures := 0
+var validation := ValidationLogger.new()
+var inspector := OutputInspector.new()
+
+
+# Counts the errors about the images of the engine. The SDKs have errors about their own images.
+class ValidationLogger extends Logger:
+	var errors := 0
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		var text := code + rationale
+		if "VALIDATION" in text and "RenderBuffer" in text:
+			errors += 1
+
+
+# Gets how the picture that the upscaler writes can be used.
+class OutputInspector extends CompositorEffect:
+	var usage := 0
+
+	func _render_callback(_type: int, data: RenderData) -> void:
+		var buffers: RenderSceneBuffersRD = data.get_render_scene_buffers()
+		if buffers.has_texture("render_buffers", "color_upscaled"):
+			usage = buffers.get_texture_format("render_buffers", "color_upscaled").usage_bits
 
 
 func _ready() -> void:
+	OS.add_logger(validation)
+	inspector.effect_callback_type = CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
 	viewport = SubViewport.new()
 	viewport.size = Vector2i(SIZE, SIZE)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -54,6 +78,12 @@ func _ready() -> void:
 
 func check_changes(mode: String) -> void:
 	await capture(4, 0.0)
+	validation.errors = 0
+	# Skipped frames reset the history.
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	await capture(3, 0.0)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	await capture(4, 0.0)
 	# A window that is resized gets a new size in each frame.
 	var slowest := 0
 	for i in 8:
@@ -63,6 +93,10 @@ func check_changes(mode: String) -> void:
 		slowest = maxi(slowest, Time.get_ticks_msec() - start)
 	viewport.size.x = SIZE
 	check("Milliseconds to resize %s" % mode, slowest, 0, 450)
+	check("Validation errors of %s" % mode, validation.errors, 0, 0)
+	# DLSS sometimes clears its output, too rarely to wait for the validation error.
+	var clearable := inspector.usage & RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
+	check("Output of %s can be cleared" % mode, 1 if clearable else 0, 1, 1)
 
 
 func make_scene() -> void:
@@ -72,6 +106,8 @@ func make_scene() -> void:
 	camera = Camera3D.new()
 	camera.environment = environment
 	camera.position = Vector3(0, 0, 6)
+	camera.compositor = Compositor.new()
+	camera.compositor.compositor_effects = [inspector]
 	viewport.add_child(camera)
 	var random := RandomNumberGenerator.new()
 	random.seed = 1
