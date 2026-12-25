@@ -3893,6 +3893,10 @@ bool BindingsGenerator::_populate_object_type_interfaces() {
 		TypeInterface itype = TypeInterface::create_object_type(type_cname, pascal_to_pascal_case(type_cname), api_type);
 
 		itype.base_name = ClassDB::get_parent_class(type_cname);
+		// C# doesn't have the classes that aren't exposed, such as TextFile.
+		while (itype.base_name != StringName() && !ClassDB::is_class_exposed(itype.base_name)) {
+			itype.base_name = ClassDB::get_parent_class(itype.base_name);
+		}
 		itype.is_singleton = Engine::get_singleton()->has_singleton(type_cname);
 		itype.is_instantiable = class_info->creation_func && !itype.is_singleton;
 		itype.is_ref_counted = ClassDB::is_parent_class(type_cname, name_cache.type_RefCounted);

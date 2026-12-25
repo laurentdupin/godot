@@ -110,6 +110,24 @@ class NewestRendererPlatformTests(unittest.TestCase):
                                 build.validate_settings(settings, platform)
 
 
+class MonoGlueTests(unittest.TestCase):
+    def test_old_glue_does_not_hide_a_failure(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(build, "GODOT_ROOT", Path(directory)):
+            settings = build.BuildSettings()
+            editor = Path(directory) / "bin" / (build.editor_binary_name(settings, "linuxbsd"))
+            editor.parent.mkdir()
+            editor.touch()
+            for project in ("GodotSharp", "GodotSharpEditor"):
+                old = Path(directory) / "modules/mono/glue/GodotSharp" / project / "Generated/GeneratedIncludes.props"
+                old.parent.mkdir(parents=True)
+                old.touch()
+            # The editor prints the errors and still returns 0.
+            with patch.object(build.subprocess, "run", return_value=build.subprocess.CompletedProcess([], 0)) as run:
+                with self.assertRaisesRegex(RuntimeError, "glue generation failed"):
+                    build.build_managed_editor_assemblies(settings, "linuxbsd")
+            self.assertEqual(run.call_count, 1)
+
+
 class EnvironmentTests(unittest.TestCase):
     def test_windows_builds_ignore_msystem_unless_mingw(self):
         with patch.object(build.sys, "platform", "win32"), patch.dict(os.environ, {"MSYSTEM": "MINGW64"}):

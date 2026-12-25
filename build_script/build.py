@@ -492,8 +492,13 @@ def build_managed_editor_assemblies(settings: BuildSettings, godot_platform: str
         str(glue_directory),
     ]
     print(f"\nMono glue command: {format_command(glue_command)}\n", flush=True)
+    # The editor exits normally even if it fails, and files from an older build would hide that.
+    generated = [glue_directory / "GodotSharp" / project / "Generated/GeneratedIncludes.props"
+                 for project in ("GodotSharp", "GodotSharpEditor")]
+    for path in generated:
+        path.unlink(missing_ok=True)
     completed = subprocess.run(glue_command, cwd=GODOT_ROOT, check=False)
-    if completed.returncode != 0:
+    if completed.returncode != 0 or not all(path.is_file() for path in generated):
         raise RuntimeError("Godot Mono glue generation failed.")
 
     build_script = GODOT_ROOT / "modules" / "mono" / "build_scripts" / "build_assemblies.py"
