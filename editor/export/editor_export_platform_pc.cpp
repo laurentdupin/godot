@@ -65,7 +65,7 @@ void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) c
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/embed_pck"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/runtime_manifest"), false));
-	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "binary_format/export_upscalers", PROPERTY_HINT_ENUM, "Auto,Yes,No"), 0));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "binary_format/export_upscalers", PROPERTY_HINT_ENUM, "Only the One in Project Settings,All,None"), 0));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "texture_format/s3tc_bptc"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "texture_format/etc2_astc"), false));
