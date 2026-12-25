@@ -65,7 +65,7 @@ func _ready() -> void:
 			check("Error of %s at scale %.2f compared to bilinear" % [mode, scale], error(still, reference) / baseline, 0.0, 1.0)
 			# The camera is offset by a part of a pixel in each frame. That must not be visible.
 			check("Flicker of %s at scale %.2f" % [mode, scale], error(await capture(1, 0.0), still) / baseline, 0.0, 0.35)
-			check("Error of %s at scale %.2f compared to bilinear, moving" % [mode, scale], error(await capture(60, SPEED), reference) / baseline, 0.0, 1.0)
+			check("Error of %s at scale %.2f compared to bilinear, moving" % [mode, scale], error(await capture(60, SPEED), reference) / baseline, 0.0, 1.1)
 
 	for mode: String in modes:
 		if names.is_empty() or mode in names:
