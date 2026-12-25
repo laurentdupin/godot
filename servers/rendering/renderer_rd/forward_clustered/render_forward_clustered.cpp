@@ -1649,9 +1649,7 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 
 	if (rb.is_valid() && p_use_gi && rb->has_custom_data(RB_SCOPE_SDFGI)) {
 		Ref<RendererRD::GI::SDFGI> sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
-		if (rb->has_custom_data(RB_SCOPE_PROBE_GI)) {
-			_update_probe_gi(p_render_data, sdfgi);
-		} else {
+		if (!rb->has_custom_data(RB_SCOPE_PROBE_GI)) {
 			sdfgi->store_probes();
 		}
 	}
@@ -1735,11 +1733,21 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 		_render_shadow_process();
 	}
 
+	const bool using_probe_gi = render_gi && rb->has_custom_data(RB_SCOPE_SDFGI) && rb->has_custom_data(RB_SCOPE_PROBE_GI);
+	// Without hardware ray tracing, Probe GI uses the shadow maps.
+	const bool gi_uses_shadows = using_probe_gi && !probe_gi.uses_hardware(environment_get_probe_gi_tracing(p_render_data->environment));
+	if (render_shadows && gi_uses_shadows) {
+		_render_shadow_end();
+	}
+	if (using_probe_gi) {
+		_update_probe_gi(p_render_data, rb->get_custom_data(RB_SCOPE_SDFGI));
+	}
+
 	if (render_gi) {
 		gi.process_gi(rb, p_normal_roughness_slices, p_voxel_gi_buffer_slices, p_render_data->environment, p_render_data->scene_data->view_count, p_render_data->scene_data->view_projection, p_render_data->scene_data->view_eye_offset, p_render_data->scene_data->cam_transform, *p_render_data->voxel_gi_instances);
 	}
 
-	if (render_shadows) {
+	if (render_shadows && !gi_uses_shadows) {
 		_render_shadow_end();
 	}
 

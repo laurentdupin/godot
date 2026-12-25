@@ -44,6 +44,7 @@ func _ready() -> void:
 		await run(test_reference_restarts)
 		await run(test_against_reference)
 		await run(test_narrow_streets)
+		await run(test_slatted_roof)
 	else:
 		print("SKIP: The GPU has no hardware ray tracing.")
 	print("PROBE GI TEST: ", "PASSED" if failures == 0 else "%d FAILED" % failures)
@@ -511,6 +512,33 @@ func test_narrow_streets() -> void:
 		pixels = await capture(200)
 		check("Brightness of %s without short rays, hardware" % streets, average(pixels) / average(reference), 0.9, 1.1)
 		check("Error that 95%% of the tiles stay below in %s without short rays, hardware" % streets, tile_error(pixels, reference), 0.0, 0.07 if sunny else 0.125)
+	environment.probe_gi_short_rays_enabled = true
+
+
+# The sun shines between slats that are much thinner than the voxels, on a floor that lights the wall. The camera doesn't see that floor.
+func test_slatted_roof() -> void:
+	new_scene()
+	var grey := material(Color(0.6, 0.6, 0.6))
+	add_box(Vector3(60, 0.5, 60), Vector3(0, -0.25, 0), grey)
+	add_box(Vector3(24, 6, 1), Vector3(0, 3, -6), grey)
+	for x in range(-10, 11):
+		add_box(Vector3(0.15, 0.15, 12), Vector3(x * 1.2, 6, 0), grey)
+	add_box(Vector3(24, 3, 0.5), Vector3(0, 1.5, 6), grey)
+	environment.background_color = Color(0.05, 0.05, 0.05).linear_to_srgb()
+	environment.probe_gi_probe_spacing = 8.0
+	environment.probe_gi_enabled = true
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.position = Vector3(0, 2.5, 14)
+	camera.rotation_degrees = Vector3(5, 0, 0)
+	# From behind the wall, so it's only lit by the floor.
+	add_sun(Vector3(-60, 180, 0))
+	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_REFERENCE
+	var reference := await capture(400)
+	environment.probe_gi_short_rays_enabled = false
+	environment.probe_gi_tracing = Environment.PROBE_GI_TRACING_COMPUTE
+	var pixels := await capture(200)
+	check("Brightness below a slatted roof without short rays, compute", average(pixels) / average(reference), 0.9, 1.1)
+	check("Error that 95% of the tiles stay below, below a slatted roof without short rays, compute", tile_error(pixels, reference), 0.0, 0.28)
 	environment.probe_gi_short_rays_enabled = true
 
 

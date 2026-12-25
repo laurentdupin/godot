@@ -19,7 +19,10 @@
 // most far away, where they can be further apart than whole buildings. So each pixel follows a random direction through the
 // depth buffer first. If something is there, the light is what the previous frame shows at that point. Otherwise it's what
 // arrives at the probes from that direction. The result is noisy, see probe_gi_denoise.glsl.
-// With hardware ray tracing, what is still wrong is corrected by probe_gi_correction.glsl.
+// What is still wrong is corrected by probe_gi_correction.glsl.
+//
+// With MODE_CORRECTION, only one pixel of each block is traced, but more precisely and further away with the voxels. That's too slow
+// and noisy for every pixel. It's not used with hardware ray tracing, see probe_gi_short_rays.glsl.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -37,8 +40,12 @@ layout(constant_id = 0) const bool sc_half_res = false;
 #include "probe_gi_voxel_inc.glsl"
 
 layout(set = 0, binding = 14) uniform texture2D normal_roughness_buffer;
+#ifdef MODE_CORRECTION
+layout(set = 0, binding = 15) uniform texture2D ambient_buffer;
+#else
 layout(rgba16f, set = 0, binding = 15) uniform restrict writeonly image2D ambient_buffer;
 layout(rgba16f, set = 0, binding = 16) uniform restrict writeonly image2D reflection_buffer;
+#endif
 
 layout(set = 0, binding = 17, std140) uniform SceneData { // Same as in gi.glsl.
 	mat4x4 inv_projection[2];
@@ -85,6 +92,8 @@ layout(set = 0, binding = 22) uniform texture2D last_frame; // The whole picture
 #define MAX_LIGHT_SAMPLES 2
 #ifndef TRACE_HARDWARE
 #define SCREEN_SHADOWS // The voxels are too large for the shadows between them.
+#define SHADOW_MAPS // They are even better, where there are any.
+#include "probe_gi_shadow_map_inc.glsl"
 #endif
 #include "probe_gi_light_inc.glsl"
 
@@ -120,7 +129,11 @@ bool previous_uv(vec4 position, vec3 normal, float pixel_size, out vec2 uv) {
 	return abs(unpack_depth(surface) - depth) <= tolerance && dot(unpack_normal(surface), normal) >= 0.7;
 }
 
+#ifdef MODE_CORRECTION
+#define SCREEN_STEPS 64
+#else
 #define SCREEN_STEPS 20
+#endif
 #define SCREEN_SHADOW_STEPS 12
 #define SCREEN_REFINE_STEPS 4
 
@@ -156,12 +169,20 @@ bool screen_ray_behind(ScreenRay ray, float t, out vec2 ndc, out float depth, ou
 	return true;
 }
 
+#ifdef MODE_CORRECTION
+float known = 0.0; // Until where the last ray was certainly free, as what is behind something is not known.
+#endif
+
 // Follows a ray until something blocks it. That happened between the free and the blocked distance.
 bool march_screen(ScreenRay ray, float max_distance, int steps, out float free, out float blocked, out vec2 ndc, out float depth) {
 	// The steps grow with the distance, and start at a random point so nothing is always skipped.
 	float growth = pow(max(max_distance / ray.pixel_size, 1.0), 1.0 / float(steps));
 	free = 0.0;
 	blocked = ray.pixel_size * pow(growth, rand());
+#ifdef MODE_CORRECTION
+	bool visible = true;
+	known = 0.0;
+#endif
 	for (int i = 0; i < steps; i++) {
 		float behind;
 		if (!screen_ray_behind(ray, blocked, ndc, depth, behind)) {
@@ -171,6 +192,10 @@ bool march_screen(ScreenRay ray, float max_distance, int steps, out float free, 
 		if (behind > ray.pixel_size * 0.2 && behind < max(blocked, ray.pixel_size * 2.0)) {
 			return true;
 		}
+#ifdef MODE_CORRECTION
+		visible = visible && behind <= ray.pixel_size * 0.2;
+		known = visible ? blocked : known;
+#endif
 		free = blocked;
 		blocked *= growth;
 	}
@@ -189,6 +214,22 @@ bool screen_shadow(vec3 position, vec3 direction, float dist) {
 	float depth;
 	return march_screen(ray, min(dist, probe_spacing(relative)), SCREEN_SHADOW_STEPS, free, blocked, ndc, depth);
 }
+#endif
+
+#ifdef MODE_CORRECTION
+// Follows a ray further away, from a distance where it's known to be free.
+vec3 trace_voxels(vec3 origin, vec3 normal, vec3 direction, float dist) {
+	float cell_size = probe_gi.cascades[min(voxel_cascade(0, origin), probe_gi.cascade_count - 1)].cell_size;
+	// Leave the voxels of the surface where it started.
+	Hit hit = trace_ray(origin + direction * max(dist, cell_size * 2.0) + normal * cell_size, direction, FAR);
+	if (hit.hit) {
+		probe_gi_direction = random_diffuse_direction(hit.normal);
+	}
+	vec3 light = hit_radiance(hit, direction);
+	return light;
+}
+
+#include "probe_gi_store_correction_inc.glsl"
 #endif
 
 // Follows a ray from a surface through the depth buffer, in view space. Returns if something blocks it, and the light that comes from there.
@@ -248,11 +289,18 @@ bool trace_screen(vec3 vertex, vec3 vertex_normal, vec3 direction, float pixel_s
 		if (!previous_uv(scene_data.cam_transform * vec4(vertex, 1.0), mat3(scene_data.cam_transform) * vertex_normal, pixel_size, uv)) {
 			return false;
 		}
+#ifdef MODE_CORRECTION
+		normal = random_diffuse_direction(-direction); // Rays rarely hit surfaces that are seen from the side.
+#else
 		normal = -direction;
+#endif
 		material_position = origin + direction * blocked;
 		light_position = origin + direction * free; // The blocked position can be inside of the geometry.
 	}
 
+#ifdef SHADOW_MAPS
+	shadow_bias = surface_pixel_size;
+#endif
 	normal = mat3(scene_data.cam_transform) * normal;
 	vec3 albedo;
 	vec3 emission;
@@ -264,7 +312,18 @@ bool trace_screen(vec3 vertex, vec3 vertex_normal, vec3 direction, float pixel_s
 }
 
 void main() {
+#ifdef MODE_CORRECTION
+	ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(texel, imageSize(dest_surface)))) {
+		return;
+	}
+	imageStore(dest_exact_light, texel, vec4(0.0));
+	imageStore(dest_rough_light, texel, vec4(0.0));
+	imageStore(dest_surface, texel, uvec4(0));
+	ivec2 store_pos = texel * CORRECTION_BLOCK_SIZE + CORRECTION_BLOCK_SIZE / 2;
+#else
 	ivec2 store_pos = ivec2(gl_GlobalInvocationID.xy);
+#endif
 	ivec2 pos = sc_half_res ? store_pos << 1 : store_pos;
 	if (any(greaterThanEqual(pos, scene_data.screen_size))) {
 		return;
@@ -303,6 +362,16 @@ void main() {
 		screen_projection = inverse(scene_data.inv_projection[params.view_index]);
 		bool blocked = trace_screen(vertex.xyz, view_normal, view_direction, pixel_size, spacing, light);
 
+#ifdef MODE_CORRECTION
+		vec4 rough = texelFetch(ambient_buffer, store_pos, 0);
+		if (rough.a > 0.0) {
+			vec3 world = (scene_data.cam_transform * vec4(vertex.xyz, 1.0)).xyz;
+			if (!blocked) {
+				light = trace_voxels(world, normal, to_world * view_direction, known);
+			}
+			store_correction(texel, world, normal, pixel_size, view, min(light * probe_gi.energy, vec3(1000.0)), rough.rgb);
+		}
+#else
 		// The position comes from the depth buffer, so it's less precise further away.
 		position += (normal - view) * (length(position) * 0.002 + spacing * 0.005);
 		// No traced reflections yet, the specular light is only right for rough surfaces.
@@ -317,8 +386,11 @@ void main() {
 			reflection.rgb = min(specular / max(dot(probe_gi_estimate, vec3(0.2126, 0.7152, 0.0722)), 1e-6), vec3(8.0));
 			reflection.a = probes.a;
 		}
+#endif
 	}
 
+#ifndef MODE_CORRECTION
 	imageStore(ambient_buffer, store_pos, noisy);
 	imageStore(reflection_buffer, store_pos, reflection);
+#endif
 }

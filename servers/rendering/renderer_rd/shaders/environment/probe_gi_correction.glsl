@@ -6,7 +6,8 @@
 
 #extension GL_EXT_samplerless_texture_functions : require
 
-// Corrects the light found by probe_gi_resolve.glsl, with the few pixels that probe_gi_short_rays.glsl traced exactly (MODE_CORRECTION).
+// Corrects the light found by probe_gi_resolve.glsl, with the few pixels that were traced exactly (MODE_CORRECTION of
+// probe_gi_short_rays.glsl), or as well as possible without hardware ray tracing (MODE_CORRECTION of probe_gi_resolve.glsl).
 //
 // Each texel of the correction has two averages for the same directions: the exact light, and what was found without rays. Their
 // ratio changes much more slowly than the light, so it can be averaged over a larger area (MODE_FILTER, several times with increasing

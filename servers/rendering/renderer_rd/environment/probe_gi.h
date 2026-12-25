@@ -64,6 +64,7 @@ public:
 		RADIANCE_OCT_SIZE = 10,
 		MAX_RAYS_PER_PROBE = 512, // Same as the limit in Environment.
 		MAX_LIGHTS = 256,
+		MAX_SHADOW_MAPS = 4,
 		MAX_MATERIAL_TEXTURES = 1024, // Materials with other textures use the voxels.
 		SHORT_RAYS_MAX_FRAMES = 16, // Same, but for the light found from the screen.
 		CORRECTION_BLOCK_SIZE = 4, // Without short rays, one pixel of each block is traced to correct the others.
@@ -120,6 +121,9 @@ public:
 		RID offsets;
 		RID data_ubo;
 		RID lights_buffer;
+		RID shadow_maps_ubo;
+		LocalVector<RID> shadow_map_lights; // Light instances.
+		RID shadow_atlas;
 		RID rays_buffer;
 		uint32_t rays_per_probe = 0;
 
@@ -146,7 +150,7 @@ public:
 			uint64_t frame = 0;
 			bool valid = false;
 
-			// Only with hardware ray tracing and without short rays. See probe_gi_correction.glsl.
+			// Only without short rays. See probe_gi_correction.glsl.
 			struct Correction {
 				RID exact_light[2]; // Swapped each frame.
 				RID rough_light[2];
@@ -216,6 +220,14 @@ private:
 		uint32_t pad;
 	};
 
+	// The shadow maps of directional lights, which are exact for everything in the view.
+	struct ShadowMapsUBO {
+		float view_projection[16]; // From world space.
+		float view_depth[4];
+		float splits[MAX_SHADOW_MAPS][4]; // Until what depth each one is used. 0 if there is none.
+		float matrices[MAX_SHADOW_MAPS * 4][16]; // From world space to the atlas.
+	};
+
 	struct Light {
 		float color[3];
 		float energy;
@@ -232,7 +244,8 @@ private:
 		float radius;
 
 		float size; // Tangent of the angular radius for directional lights, radius of the light itself for others.
-		float pad[3];
+		int32_t shadow_map; // Index in ShadowMapsUBO, or -1.
+		float pad[2];
 
 		float area_width[4];
 		float area_height[4];
@@ -374,9 +387,16 @@ private:
 	RID blend_shader_version;
 	PipelineDeferredRD blend_pipelines[BLEND_MODE_MAX];
 
+	enum ResolveMode {
+		RESOLVE_MODE_DISTANCE_FIELDS, // Same order as TraceMode.
+		RESOLVE_MODE_RAY_QUERY,
+		RESOLVE_MODE_CORRECTION, // Only with distance fields.
+		RESOLVE_MODE_MAX,
+	};
+
 	ProbeGiResolveShaderRD resolve_shader;
 	RID resolve_shader_version;
-	PipelineDeferredRD resolve_pipelines[TRACE_MODE_MAX][2]; // Full and half resolution.
+	PipelineDeferredRD resolve_pipelines[RESOLVE_MODE_MAX][2]; // Full and half resolution.
 
 	enum ShortRaysMode {
 		SHORT_RAYS_MODE_ALL,
@@ -400,7 +420,7 @@ private:
 		CORRECTION_MODE_MAX,
 	};
 
-	ProbeGiCorrectionShaderRD correction_shader; // Only with hardware ray tracing.
+	ProbeGiCorrectionShaderRD correction_shader;
 	RID correction_shader_version;
 	PipelineDeferredRD correction_pipelines[CORRECTION_MODE_MAX][2]; // Full and half resolution.
 
@@ -416,6 +436,7 @@ private:
 	bool hardware_supported = false;
 	bool sky_use_octmap_array = false;
 
+	RID _update_shadow_maps(Buffers *p_buffers, const RenderDataRD *p_render_data);
 	uint32_t _update_lights(Buffers *p_buffers, const RenderDataRD *p_render_data);
 	// Finds the light of each pixel, with rays or in the depth buffer and the probes, and removes the noise.
 	void _light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughness, RID p_ambient, RID p_reflection, RID p_scene_data_ubo, RID p_last_frame, const Size2i &p_size, uint32_t p_view, const Projection &p_projection, const Transform3D &p_cam_transform, bool p_half_resolution);

@@ -89,7 +89,7 @@ ProbeGI::Buffers::~Buffers() {
 	if (materials_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(materials_set)) {
 		RD::get_singleton()->free_rid(materials_set);
 	}
-	RID rids[] = { voxel_sdf, voxel_albedo, voxel_emission, voxel_emission_aniso, voxel_facing, irradiance, distance, radiance, offsets, data_ubo, lights_buffer, rays_buffer, tlas, instances_buffer };
+	RID rids[] = { voxel_sdf, voxel_albedo, voxel_emission, voxel_emission_aniso, voxel_facing, irradiance, distance, radiance, offsets, data_ubo, lights_buffer, shadow_maps_ubo, rays_buffer, tlas, instances_buffer };
 	for (const RID &rid : rids) {
 		if (rid.is_valid()) {
 			RD::get_singleton()->free_rid(rid);
@@ -159,6 +159,7 @@ Ref<ProbeGI::Buffers> ProbeGI::create_buffers(uint32_t p_cascade_count) {
 	buffers->offsets = create_texture(tf, "Probe GI Offsets");
 
 	buffers->data_ubo = RD::get_singleton()->uniform_buffer_create(sizeof(DataUBO));
+	buffers->shadow_maps_ubo = RD::get_singleton()->uniform_buffer_create(sizeof(ShadowMapsUBO));
 	buffers->lights_buffer = RD::get_singleton()->storage_buffer_create(sizeof(Light) * MAX_LIGHTS);
 
 	return buffers;
@@ -191,6 +192,7 @@ uint32_t ProbeGI::_update_lights(Buffers *p_buffers, const RenderDataRD *p_rende
 
 	thread_local LocalVector<Light> lights;
 	lights.clear();
+	p_buffers->shadow_map_lights.clear();
 
 	auto add_light = [&](RID p_light_instance) {
 		if (lights.size() == MAX_LIGHTS) {
@@ -259,7 +261,12 @@ uint32_t ProbeGI::_update_lights(Buffers *p_buffers, const RenderDataRD *p_rende
 			}
 		}
 
+		light.shadow_map = -1;
 		if (light.energy != 0.0) {
+			if (type == RSE::LIGHT_DIRECTIONAL && light.has_shadow && p_buffers->shadow_map_lights.size() < MAX_SHADOW_MAPS) {
+				light.shadow_map = p_buffers->shadow_map_lights.size();
+				p_buffers->shadow_map_lights.push_back(p_light_instance);
+			}
 			lights.push_back(light);
 		}
 	};
@@ -280,6 +287,41 @@ uint32_t ProbeGI::_update_lights(Buffers *p_buffers, const RenderDataRD *p_rende
 		RD::get_singleton()->buffer_update(p_buffers->lights_buffer, 0, lights.size() * sizeof(Light), lights.ptr());
 	}
 	return lights.size();
+}
+
+RID ProbeGI::_update_shadow_maps(Buffers *p_buffers, const RenderDataRD *p_render_data) {
+	LightStorage *light_storage = LightStorage::get_singleton();
+	const RID shadow_atlas = light_storage->directional_shadow_get_texture();
+
+	ShadowMapsUBO shadow_maps = {};
+	const Transform3D to_view = p_render_data->scene_data->cam_transform.affine_inverse();
+	MaterialStorage::store_camera(p_render_data->scene_data->cam_projection * Projection(to_view), shadow_maps.view_projection);
+	for (int i = 0; i < 3; i++) {
+		shadow_maps.view_depth[i] = -to_view.basis.rows[2][i]; // Forward is -Z.
+	}
+	shadow_maps.view_depth[3] = -to_view.origin.z;
+	for (uint32_t i = 0; i < p_buffers->shadow_map_lights.size() && shadow_atlas.is_valid(); i++) {
+		const RID light_instance = p_buffers->shadow_map_lights[i];
+		if (!light_storage->owns_light_instance(light_instance) || light_storage->light_instance_get_shadow_pass(light_instance) != RendererSceneRenderRD::get_singleton()->get_scene_pass()) {
+			continue; // Not drawn in this frame.
+		}
+		const RSE::LightDirectionalShadowMode mode = light_storage->light_directional_get_shadow_mode(light_storage->light_instance_get_base_light(light_instance));
+		const int split_count = mode == RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL ? 1 : (mode == RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_2_SPLITS ? 2 : 4);
+		for (int j = 0; j < split_count; j++) {
+			// Same as in LightStorage::update_light_buffers(), but from world space.
+			Projection depth_correction;
+			depth_correction.set_depth_correction(false, true, false);
+			Projection bias;
+			bias.set_light_bias();
+			Projection atlas_rect;
+			atlas_rect.set_light_atlas_rect(light_storage->light_instance_get_directional_shadow_atlas_rect(light_instance, j));
+			const Projection matrix = atlas_rect * bias * depth_correction * light_storage->light_instance_get_shadow_camera(light_instance, j) * Projection(light_storage->light_instance_get_shadow_transform(light_instance, j).affine_inverse());
+			MaterialStorage::store_camera(matrix, shadow_maps.matrices[i * 4 + j]);
+			shadow_maps.splits[i][j] = light_storage->light_instance_get_directional_shadow_split(light_instance, j);
+		}
+	}
+	RD::get_singleton()->buffer_update(p_buffers->shadow_maps_ubo, 0, sizeof(ShadowMapsUBO), &shadow_maps);
+	return shadow_atlas.is_valid() ? shadow_atlas : TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_DEPTH);
 }
 
 void ProbeGI::_update_scene(Buffers *p_buffers, const LocalVector<Surface> &p_surfaces, float p_exposure_normalization) {
@@ -528,6 +570,9 @@ void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const Rende
 	memset(&trace_push_constant, 0, sizeof(TracePushConstant));
 	trace_push_constant.ray_count = ray_count;
 	trace_push_constant.light_count = _update_lights(p_buffers.ptr(), p_render_data);
+	if (!hardware) {
+		p_buffers->shadow_atlas = _update_shadow_maps(p_buffers.ptr(), p_render_data);
+	}
 	trace_push_constant.frame = RSG::rasterizer->get_frame_number();
 
 	// Sky.
@@ -613,6 +658,10 @@ void ProbeGI::update(Ref<Buffers> p_buffers, Ref<GI::SDFGI> p_sdfgi, const Rende
 		trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_ACCELERATION_STRUCTURE, 10, p_buffers->tlas));
 		trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 11, p_buffers->instances_buffer));
 	}
+	if (!hardware) {
+		trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 23, p_buffers->shadow_atlas));
+		trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 24, p_buffers->shadow_maps_ubo));
+	}
 	const RID trace_set = uniform_set_cache->get_cache_vec(trace_shader_rd, 0, trace_uniforms);
 	const RID sky_set = uniform_set_cache->get_cache(trace_shader_rd, 1, RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 0, sky_texture), RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, linear_mipmap_sampler));
 
@@ -697,7 +746,7 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 	}
 
 	Buffers::History::Correction &correction = history.correction;
-	const Size2i correction_size = p_buffers->hardware && !p_buffers->uses_short_rays() ? size / CORRECTION_BLOCK_SIZE : Size2i();
+	const Size2i correction_size = !p_buffers->uses_short_rays() ? size / CORRECTION_BLOCK_SIZE : Size2i();
 	if (correction.size != correction_size) {
 		correction.free();
 		if (correction_size.x > 0 && correction_size.y > 0) {
@@ -767,6 +816,10 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 21, p_buffers->radiance));
 			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 22, p_last_frame.is_valid() ? p_last_frame : TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_BLACK)));
 		}
+		if (!p_buffers->hardware) {
+			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 23, p_buffers->shadow_atlas));
+			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 24, p_buffers->shadow_maps_ubo));
+		}
 		if (history_valid && (short_rays || p_last_frame.is_valid())) {
 			const Transform3D to_previous = history.cam_transform.affine_inverse();
 			const Projection to_clip = history.projection * Projection(to_previous);
@@ -793,24 +846,27 @@ void ProbeGI::_light_screen(Buffers *p_buffers, RID p_depth, RID p_normal_roughn
 			RENDER_TIMESTAMP("Probe GI Correction");
 			compute_list = RD::get_singleton()->compute_list_begin();
 
-			const RID trace_shader_rd = short_rays_shader.version_get_shader(short_rays_shader_version, SHORT_RAYS_MODE_CORRECTION);
+			// Without hardware ray tracing, the voxels are not exact either. But they know what the screen doesn't.
+			const RID trace_shader_rd = p_buffers->hardware ? short_rays_shader.version_get_shader(short_rays_shader_version, SHORT_RAYS_MODE_CORRECTION) : resolve_shader.version_get_shader(resolve_shader_version, RESOLVE_MODE_CORRECTION);
 			LocalVector<RD::Uniform> trace_uniforms;
 			for (const RD::Uniform &uniform : uniforms) {
-				if (uniform.binding != 15 && uniform.binding != 16 && uniform.binding < 21) { // The same data, but other results.
+				if (uniform.binding != 15 && uniform.binding != 16 && (uniform.binding < 21 || !p_buffers->hardware)) { // The same data, but other results.
 					trace_uniforms.push_back(uniform);
 				}
 			}
 			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 15, p_ambient));
-			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 21, correction.exact_light[1 - current]));
-			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 22, correction.rough_light[1 - current]));
-			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 23, correction.surface[1 - current]));
-			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 24, correction.exact_light[current]));
-			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 25, correction.rough_light[current]));
-			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 26, correction.surface[current]));
-			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, short_rays_pipelines[SHORT_RAYS_MODE_CORRECTION][pipeline].get_rid());
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 25, correction.exact_light[1 - current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 26, correction.rough_light[1 - current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 27, correction.surface[1 - current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 28, correction.exact_light[current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 29, correction.rough_light[current]));
+			trace_uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_IMAGE, 30, correction.surface[current]));
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, (p_buffers->hardware ? short_rays_pipelines[SHORT_RAYS_MODE_CORRECTION] : resolve_pipelines[RESOLVE_MODE_CORRECTION])[pipeline].get_rid());
 			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache_vec(trace_shader_rd, 0, trace_uniforms), 0);
 			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, uniform_set_cache->get_cache(trace_shader_rd, 1, RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 0, p_buffers->sky_texture), RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 1, linear_mipmap_sampler)), 1);
-			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, _get_materials_set(p_buffers, trace_shader_rd), 2);
+			if (p_buffers->hardware) {
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, _get_materials_set(p_buffers, trace_shader_rd), 2);
+			}
 			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ScreenPushConstant));
 			RD::get_singleton()->compute_list_dispatch_threads(compute_list, correction.size.x, correction.size.y, 1);
 			RD::get_singleton()->compute_list_add_barrier(compute_list);
@@ -1028,12 +1084,14 @@ void ProbeGI::init(SkyRD *p_sky) {
 	defines += "#define IRRADIANCE_OCT_SIZE " + itos(IRRADIANCE_OCT_SIZE) + "\n";
 	defines += "#define DISTANCE_OCT_SIZE " + itos(DISTANCE_OCT_SIZE) + "\n";
 	defines += "#define RADIANCE_OCT_SIZE " + itos(RADIANCE_OCT_SIZE) + "\n";
+	defines += "#define MAX_SHADOW_MAPS " + itos(MAX_SHADOW_MAPS) + "\n";
 	defines += "#define MAX_RAYS_PER_PROBE " + itos(MAX_RAYS_PER_PROBE) + "\n";
 	defines += "#define MAX_MATERIAL_TEXTURES " + itos(MAX_MATERIAL_TEXTURES) + "\n";
 	if (sky_use_octmap_array) {
 		defines += "#define USE_RADIANCE_OCTMAP_ARRAY\n";
 	}
 
+	const String correction_defines = defines + "#define CORRECTION_BLOCK_SIZE " + itos(CORRECTION_BLOCK_SIZE) + "\n#define CORRECTION_MAX_FRAMES " + itos(CORRECTION_MAX_FRAMES) + "\n";
 	{
 		Vector<String> modes;
 		modes.push_back("");
@@ -1063,10 +1121,11 @@ void ProbeGI::init(SkyRD *p_sky) {
 		Vector<String> modes;
 		modes.push_back("");
 		modes.push_back("\n#define TRACE_HARDWARE\n");
-		resolve_shader.initialize(modes, defines);
-		resolve_shader.set_variant_enabled(TRACE_MODE_RAY_QUERY, hardware_supported);
+		modes.push_back("\n#define MODE_CORRECTION\n");
+		resolve_shader.initialize(modes, correction_defines);
+		resolve_shader.set_variant_enabled(RESOLVE_MODE_RAY_QUERY, hardware_supported);
 		resolve_shader_version = resolve_shader.version_create();
-		for (int i = 0; i < TRACE_MODE_MAX; i++) {
+		for (int i = 0; i < RESOLVE_MODE_MAX; i++) {
 			if (!resolve_shader.is_variant_enabled(i)) {
 				continue;
 			}
@@ -1086,7 +1145,6 @@ void ProbeGI::init(SkyRD *p_sky) {
 		reference_shader.set_variant_enabled(0, hardware_supported);
 		reference_shader_version = reference_shader.version_create();
 
-		const String correction_defines = defines + "#define CORRECTION_BLOCK_SIZE " + itos(CORRECTION_BLOCK_SIZE) + "\n#define CORRECTION_MAX_FRAMES " + itos(CORRECTION_MAX_FRAMES) + "\n";
 		modes.push_back("\n#define TRACE_HARDWARE\n#define MODE_CORRECTION\n");
 		short_rays_shader.initialize(modes, correction_defines);
 		for (int i = 0; i < SHORT_RAYS_MODE_MAX; i++) {
@@ -1099,7 +1157,7 @@ void ProbeGI::init(SkyRD *p_sky) {
 		modes.push_back("\n#define MODE_APPLY\n");
 		correction_shader.initialize(modes, correction_defines);
 		for (int i = 0; i < CORRECTION_MODE_MAX; i++) {
-			correction_shader.set_variant_enabled(i, hardware_supported);
+			correction_shader.set_variant_enabled(i, true);
 		}
 		correction_shader_version = correction_shader.version_create();
 
@@ -1118,10 +1176,10 @@ void ProbeGI::init(SkyRD *p_sky) {
 				for (int j = 0; j < SHORT_RAYS_MODE_MAX; j++) {
 					short_rays_pipelines[j][i].create_compute_pipeline(short_rays_shader.version_get_shader(short_rays_shader_version, j), { half_resolution });
 				}
-				for (int j = 0; j < CORRECTION_MODE_MAX; j++) {
-					correction_pipelines[j][i].create_compute_pipeline(correction_shader.version_get_shader(correction_shader_version, j), { half_resolution });
-				}
 				reference_pipelines[i].create_compute_pipeline(reference_shader.version_get_shader(reference_shader_version, 0), { half_resolution });
+			}
+			for (int j = 0; j < CORRECTION_MODE_MAX; j++) {
+				correction_pipelines[j][i].create_compute_pipeline(correction_shader.version_get_shader(correction_shader_version, j), { half_resolution });
 			}
 			for (int j = 0; j < DENOISE_MODE_MAX; j++) {
 				denoise_pipelines[j][i].create_compute_pipeline(denoise_shader.version_get_shader(denoise_shader_version, j), { half_resolution });

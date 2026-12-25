@@ -29,9 +29,9 @@ struct Light {
 	float radius;
 
 	float size; // Tangent of the angular radius for directional lights, radius of the light itself for others.
+	int shadow_map; // -1 if there is none.
 	float pad0;
 	float pad1;
-	float pad2;
 
 	vec4 area_width;
 	vec4 area_height;
@@ -465,6 +465,12 @@ vec3 light_surface(Light light, vec3 position, vec3 normal) {
 	}
 
 	attenuation *= max(dot(normal, direction), 0.0);
+#ifdef SHADOW_MAPS
+	bool lit;
+	if (attenuation >= 0.00001 && light.has_shadow && light.shadow_map >= 0 && sample_shadow_map(light.shadow_map, position, normal, direction, lit)) {
+		return lit ? light.color * light.energy * attenuation : vec3(0.0);
+	}
+#endif
 	if (attenuation < 0.00001 || (light.has_shadow && trace_shadow(position, normal, direction, dist))) {
 		return vec3(0.0);
 	}
@@ -528,6 +534,9 @@ vec3 hit_radiance(inout Hit hit, vec3 direction) {
 		hit.back_face = facing != 0 && voxel_facing_dot(facing, -direction) < -0.2;
 #endif
 
+#ifdef SHADOW_MAPS
+		shadow_bias = probe_gi.cascades[min(voxel_cascade(params.cascade, hit.position), probe_gi.cascade_count - 1)].cell_size;
+#endif
 		vec3 light = direct_light(hit.position, hit.normal);
 
 		// The probes already contain the light of the previous bounces, so this converges to infinite bounces.

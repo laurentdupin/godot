@@ -51,6 +51,10 @@ layout(push_constant, std430) uniform Params {
 }
 params;
 
+#ifndef TRACE_HARDWARE
+#define SHADOW_MAPS // Voxels are much thicker than what they contain.
+#include "probe_gi_shadow_map_inc.glsl"
+#endif
 #include "probe_gi_light_inc.glsl"
 
 void main() {
