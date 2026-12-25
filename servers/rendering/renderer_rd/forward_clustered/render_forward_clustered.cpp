@@ -2640,6 +2640,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	}
 
 	if (rb_data.is_valid() && (using_upscaling || using_taa)) {
+		const bool reset_history = rb->take_scaling_3d_history_reset();
 		if (scale_type == SCALE_VENDOR) {
 			RENDER_TIMESTAMP("Vendor temporal upscaling");
 			const Size2i input = rb->get_internal_size();
@@ -2652,8 +2653,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			}
 			auto *upscaler = static_cast<RendererRD::VendorUpscaler *>(rb_data->vendor_context.ptr());
 			// The history is only kept for one view.
-			if (rb->get_view_count() != 1 || !upscaler->upscale(rb->get_scaling_3d_mode(), rb->get_internal_texture(0), rb->get_depth_texture(0), rb->get_velocity_buffer(false, 0), rb->get_upscaled_texture(0), input, target, jitter, p_render_data->scene_data->z_near, p_render_data->scene_data->z_far, fovy, time_step, RSG::rasterizer->get_frame_number())) {
+			if (rb->get_view_count() != 1 || !upscaler->upscale(rb->get_scaling_3d_mode(), rb->get_internal_texture(0), rb->get_depth_texture(0), rb->get_velocity_buffer(false, 0), rb->get_upscaled_texture(0), input, target, jitter, p_render_data->scene_data->z_near, p_render_data->scene_data->z_far, fovy, time_step, RSG::rasterizer->get_frame_number(), reset_history)) {
 				// The picture is jittered, so it needs another temporal upscaler.
+				rb->set_vendor_upscaler_unavailable(true);
 				scale_type = SCALE_FSR2;
 			}
 		}
@@ -2691,7 +2693,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 				params.fovy = fovy;
 				params.jitter = jitter;
 				params.delta_time = float(time_step);
-				params.reset_accumulation = false; // FIXME: The engine does not provide a way to reset the accumulation.
+				params.reset_accumulation = reset_history;
 
 				Projection correction;
 				correction.set_depth_correction(true, true, false);
@@ -2708,7 +2710,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			RD::get_singleton()->draw_command_end_label();
 		} else if (scale_type == SCALE_MFX) {
 #ifdef METAL_MFXTEMPORAL_ENABLED
-			bool reset = rb_data->ensure_mfx_temporal(mfx_temporal_effect);
+			bool reset = rb_data->ensure_mfx_temporal(mfx_temporal_effect) || reset_history;
 
 			RID exposure;
 			if (RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_render_data->camera_attributes)) {

@@ -114,4 +114,8 @@ public:
 	virtual void set_texture_mipmap_bias(float p_texture_mipmap_bias) = 0;
 	virtual void set_anisotropic_filtering_level(RSE::ViewportAnisotropicFiltering p_anisotropic_filtering_level) = 0;
 	virtual void set_use_debanding(bool p_use_debanding) = 0;
+
+	// FSR 4, DLSS and XeSS are only started when they are drawn.
+	virtual bool is_vendor_upscaler_unavailable() const { return false; }
+	virtual void reset_scaling_3d_history() {}
 };

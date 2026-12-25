@@ -2875,6 +2875,9 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("viewport_set_canvas_cull_mask", "viewport", "canvas_cull_mask"), &RenderingServer::viewport_set_canvas_cull_mask);
 
 	ClassDB::bind_method(D_METHOD("viewport_set_scaling_3d_mode", "viewport", "scaling_3d_mode"), &RenderingServer::viewport_set_scaling_3d_mode);
+	ClassDB::bind_method(D_METHOD("viewport_get_active_scaling_3d_mode", "viewport"), &RenderingServer::viewport_get_active_scaling_3d_mode);
+	ClassDB::bind_method(D_METHOD("is_viewport_scaling_3d_mode_supported", "scaling_3d_mode"), &RenderingServer::is_viewport_scaling_3d_mode_supported);
+	ClassDB::bind_method(D_METHOD("viewport_reset_scaling_3d_history", "viewport"), &RenderingServer::viewport_reset_scaling_3d_history);
 	ClassDB::bind_method(D_METHOD("viewport_set_scaling_3d_scale", "viewport", "scale"), &RenderingServer::viewport_set_scaling_3d_scale);
 	ClassDB::bind_method(D_METHOD("viewport_set_fsr_sharpness", "viewport", "sharpness"), &RenderingServer::viewport_set_fsr_sharpness);
 	ClassDB::bind_method(D_METHOD("viewport_set_texture_mipmap_bias", "viewport", "mipmap_bias"), &RenderingServer::viewport_set_texture_mipmap_bias);

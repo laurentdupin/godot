@@ -33,6 +33,13 @@
 				Returns the first valid [World3D] for this viewport, searching the [member world_3d] property of itself and any Viewport ancestor.
 			</description>
 		</method>
+		<method name="get_active_scaling_3d_mode" qualifiers="const">
+			<return type="int" enum="Viewport.Scaling3DMode" />
+			<description>
+				Returns the mode that is really used for the 3D buffer. It differs from [member scaling_3d_mode] if the device or the renderer doesn't support that one, or if the application lacks its libraries. FSR 4, DLSS and XeSS only start when the viewport is drawn, so check them at least one frame after selecting them.
+				See also [method is_scaling_3d_mode_supported].
+			</description>
+		</method>
 		<method name="get_audio_listener_2d" qualifiers="const">
 			<return type="AudioListener2D" />
 			<description>
@@ -219,6 +226,14 @@
 				If [member handle_input_locally] is set to [code]false[/code], this method will try finding the first parent viewport that is set to handle input locally, and return its value for [method is_input_handled] instead.
 			</description>
 		</method>
+		<method name="is_scaling_3d_mode_supported" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="scaling_3d_mode" type="int" enum="Viewport.Scaling3DMode" />
+			<description>
+				Returns [code]true[/code] if this device and this renderer support the mode, and the application has the libraries that it needs. This can be used to only offer what works in the settings of a game.
+				[b]Note:[/b] The first call for [constant SCALING_3D_MODE_FSR4], [constant SCALING_3D_MODE_DLSS45] or [constant SCALING_3D_MODE_XESS] starts that upscaler for a moment, which can take up to a second. Call it from a loading screen.
+			</description>
+		</method>
 		<method name="notify_mouse_entered">
 			<return type="void" />
 			<description>
@@ -272,6 +287,12 @@
 				If an earlier method marks the input as handled via [method set_input_as_handled], any later method in this list will not be called.
 				If none of the methods handle the event and [member physics_object_picking] is [code]true[/code], the event is used for physics object picking.
 				[b]Note:[/b] This method doesn't propagate input events to embedded [Window]s or [SubViewport]s.
+			</description>
+		</method>
+		<method name="reset_scaling_3d_history">
+			<return type="void" />
+			<description>
+				Makes the temporal upscaler forget the previous frames. Call this when the camera cuts to another place, so that nothing of the previous one stays in the picture. This has no effect without a temporal upscaler, including with only [member use_taa].
 			</description>
 		</method>
 		<method name="set_canvas_cull_mask_bit">
@@ -581,15 +602,15 @@
 		</constant>
 		<constant name="SCALING_3D_MODE_FSR4" value="6" enum="Scaling3DMode">
 			Use AMD FSR 4 temporal upscaling for the viewport's 3D buffer. The amount of scaling can be set using [member scaling_3d_scale]. Values less than [code]1.0[/code] will result in the viewport being upscaled. Values greater than [code]1.0[/code] are not supported and bilinear downsampling will be used instead. A value of [code]1.0[/code] only uses it for antialiasing.
-			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, a supported AMD GPU, and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable. Otherwise, [constant SCALING_3D_MODE_FSR2] is used.
+			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, a supported AMD GPU, and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable or in the editor. It disables 3D MSAA. Otherwise, [constant SCALING_3D_MODE_FSR2] is used.
 		</constant>
 		<constant name="SCALING_3D_MODE_DLSS45" value="7" enum="Scaling3DMode">
 			Use NVIDIA DLSS 4.5 temporal upscaling for the viewport's 3D buffer. The amount of scaling can be set using [member scaling_3d_scale]. Values less than [code]1.0[/code] will result in the viewport being upscaled. Values greater than [code]1.0[/code] are not supported and bilinear downsampling will be used instead. A value of [code]1.0[/code] only uses it for antialiasing.
-			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, an NVIDIA RTX GPU, and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable. Otherwise, [constant SCALING_3D_MODE_FSR2] is used.
+			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, an NVIDIA RTX GPU, and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable or in the editor. It disables 3D MSAA. Otherwise, [constant SCALING_3D_MODE_FSR2] is used.
 		</constant>
 		<constant name="SCALING_3D_MODE_XESS" value="8" enum="Scaling3DMode">
 			Use Intel XeSS temporal upscaling for the viewport's 3D buffer. The amount of scaling can be set using [member scaling_3d_scale]. Values less than [code]1.0[/code] will result in the viewport being upscaled. Values greater than [code]1.0[/code] are not supported and bilinear downsampling will be used instead. A value of [code]1.0[/code] only uses it for antialiasing.
-			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, a GPU supported by XeSS (also from other vendors), and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable. Otherwise, [constant SCALING_3D_MODE_FSR2] is used.
+			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, a GPU supported by XeSS (also from other vendors), and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable or in the editor. It disables 3D MSAA. Otherwise, [constant SCALING_3D_MODE_FSR2] is used.
 		</constant>
 		<constant name="SCALING_3D_MODE_MAX" value="9" enum="Scaling3DMode">
 			Represents the size of the [enum Scaling3DMode] enum.

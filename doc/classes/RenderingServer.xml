@@ -2136,6 +2136,13 @@
 				Returns [code]true[/code] if our code is currently executing on the rendering thread.
 			</description>
 		</method>
+		<method name="is_viewport_scaling_3d_mode_supported" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="scaling_3d_mode" type="int" enum="RenderingServer.ViewportScaling3DMode" />
+			<description>
+				Returns [code]true[/code] if the 3D resolution scaling mode can be used. See [method Viewport.is_scaling_3d_mode_supported].
+			</description>
+		</method>
 		<method name="light_area_set_normalize_energy">
 			<return type="void" />
 			<param index="0" name="light" type="RID" />
@@ -4177,6 +4184,13 @@
 				[b]Note:[/b] The equivalent node is [Viewport].
 			</description>
 		</method>
+		<method name="viewport_get_active_scaling_3d_mode" qualifiers="const">
+			<return type="int" enum="RenderingServer.ViewportScaling3DMode" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Returns the 3D resolution scaling mode that is really used. See [method Viewport.get_active_scaling_3d_mode].
+			</description>
+		</method>
 		<method name="viewport_get_measured_render_time_cpu" qualifiers="const">
 			<return type="float" />
 			<param index="0" name="viewport" type="RID" />
@@ -4244,6 +4258,13 @@
 			<param index="1" name="canvas" type="RID" />
 			<description>
 				Detaches a viewport from a canvas.
+			</description>
+		</method>
+		<method name="viewport_reset_scaling_3d_history">
+			<return type="void" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Makes the temporal upscaler of the viewport forget the previous frames. See [method Viewport.reset_scaling_3d_history].
 			</description>
 		</method>
 		<method name="viewport_set_active">
@@ -5463,15 +5484,15 @@
 		</constant>
 		<constant name="VIEWPORT_SCALING_3D_MODE_FSR4" value="6" enum="ViewportScaling3DMode">
 			Use AMD FSR 4 temporal upscaling for the viewport's 3D buffer. The amount of scaling can be set using [member Viewport.scaling_3d_scale]. Values less than [code]1.0[/code] will result in the viewport being upscaled. Values greater than [code]1.0[/code] are not supported and bilinear downsampling will be used instead. A value of [code]1.0[/code] only uses it for antialiasing.
-			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, a supported AMD GPU, and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable. Otherwise, [constant VIEWPORT_SCALING_3D_MODE_FSR2] is used.
+			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, a supported AMD GPU, and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable or in the editor. It disables 3D MSAA. Otherwise, [constant VIEWPORT_SCALING_3D_MODE_FSR2] is used.
 		</constant>
 		<constant name="VIEWPORT_SCALING_3D_MODE_DLSS45" value="7" enum="ViewportScaling3DMode">
 			Use NVIDIA DLSS 4.5 temporal upscaling for the viewport's 3D buffer. The amount of scaling can be set using [member Viewport.scaling_3d_scale]. Values less than [code]1.0[/code] will result in the viewport being upscaled. Values greater than [code]1.0[/code] are not supported and bilinear downsampling will be used instead. A value of [code]1.0[/code] only uses it for antialiasing.
-			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, an NVIDIA RTX GPU, and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable. Otherwise, [constant VIEWPORT_SCALING_3D_MODE_FSR2] is used.
+			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, an NVIDIA RTX GPU, and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable or in the editor. It disables 3D MSAA. Otherwise, [constant VIEWPORT_SCALING_3D_MODE_FSR2] is used.
 		</constant>
 		<constant name="VIEWPORT_SCALING_3D_MODE_XESS" value="8" enum="ViewportScaling3DMode">
 			Use Intel XeSS temporal upscaling for the viewport's 3D buffer. The amount of scaling can be set using [member Viewport.scaling_3d_scale]. Values less than [code]1.0[/code] will result in the viewport being upscaled. Values greater than [code]1.0[/code] are not supported and bilinear downsampling will be used instead. A value of [code]1.0[/code] only uses it for antialiasing.
-			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, a GPU supported by XeSS (also from other vendors), and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable. Otherwise, [constant VIEWPORT_SCALING_3D_MODE_FSR2] is used.
+			[b]Note:[/b] This requires the Forward+ renderer with Vulkan on Windows, a GPU supported by XeSS (also from other vendors), and the libraries built by [code]misc/upscalers/build.py[/code] next to the executable or in the editor. It disables 3D MSAA. Otherwise, [constant VIEWPORT_SCALING_3D_MODE_FSR2] is used.
 		</constant>
 		<constant name="VIEWPORT_SCALING_3D_MODE_MAX" value="9" enum="ViewportScaling3DMode">
 			Represents the size of the [enum ViewportScaling3DMode] enum.

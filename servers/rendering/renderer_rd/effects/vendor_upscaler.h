@@ -203,7 +203,7 @@ public:
 	}
 
 	// Returns false if it's not available on this device.
-	bool upscale(RSE::ViewportScaling3DMode p_mode, RID p_color, RID p_depth, RID p_velocity, RID p_output, Size2i p_input, Size2i p_target, Vector2 p_jitter, float p_near, float p_far, float p_fovy, float p_delta, uint64_t p_frame) {
+	bool upscale(RSE::ViewportScaling3DMode p_mode, RID p_color, RID p_depth, RID p_velocity, RID p_output, Size2i p_input, Size2i p_target, Vector2 p_jitter, float p_near, float p_far, float p_fovy, float p_delta, uint64_t p_frame, bool p_reset) {
 		if (failed) {
 			return false;
 		}
@@ -219,7 +219,7 @@ public:
 		frame.jitter_x = p_jitter.x;
 		frame.jitter_y = p_jitter.y;
 		frame.milliseconds = p_delta * 1000.0f;
-		frame.reset = !context || last_frame + 1 != p_frame;
+		frame.reset = !context || p_reset || last_frame + 1 != p_frame;
 		last_frame = p_frame;
 		if (!context) {
 			initialize(p_mode, frame);

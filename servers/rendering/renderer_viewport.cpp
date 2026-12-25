@@ -46,6 +46,10 @@
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/storage/texture_storage.h"
 
+#ifdef RD_ENABLED
+#include "servers/rendering/renderer_rd/effects/vendor_upscaler.h"
+#endif
+
 #ifndef XR_DISABLED
 #include "servers/xr/xr_interface.h"
 #include "servers/xr/xr_server.h"
@@ -298,6 +302,7 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 
 			p_viewport->internal_size = Size2(render_width, render_height);
 			p_viewport->jitter_phase_count = jitter_phase_count;
+			p_viewport->active_scaling_3d_mode = scaling_3d_mode;
 
 			// At resolution scales lower than 1.0, use negative texture mipmap bias
 			// to compensate for the loss of sharpness.
@@ -1148,6 +1153,49 @@ void RendererViewport::viewport_set_anisotropic_filtering_level(RID p_viewport, 
 
 	viewport->anisotropic_filtering_level = p_anisotropic_filtering_level;
 	_configure_3d_render_buffers(viewport);
+}
+
+RSE::ViewportScaling3DMode RendererViewport::viewport_get_active_scaling_3d_mode(RID p_viewport) const {
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL_V(viewport, RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR);
+	RSE::ViewportScaling3DMode mode = viewport->active_scaling_3d_mode;
+	if (RSE::is_vendor_upscaler(mode) && viewport->render_buffers.is_valid() && viewport->render_buffers->is_vendor_upscaler_unavailable()) {
+		mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
+	}
+	return mode == RSE::VIEWPORT_SCALING_3D_MODE_OFF ? RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR : mode;
+}
+
+bool RendererViewport::is_viewport_scaling_3d_mode_supported(RSE::ViewportScaling3DMode p_mode) const {
+	const String rendering_method = OS::get_singleton()->get_current_rendering_method();
+	const bool forward_plus = rendering_method == "forward_plus";
+	switch (p_mode) {
+		case RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR:
+		case RSE::VIEWPORT_SCALING_3D_MODE_NEAREST:
+			return true;
+		case RSE::VIEWPORT_SCALING_3D_MODE_FSR:
+		case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
+			return forward_plus;
+#ifdef RD_ENABLED
+		case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL:
+			return rendering_method != "gl_compatibility" && RD::get_singleton() && RD::get_singleton()->has_feature(RD::SUPPORTS_METALFX_SPATIAL);
+		case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
+			return forward_plus && RD::get_singleton()->has_feature(RD::SUPPORTS_METALFX_TEMPORAL);
+		case RSE::VIEWPORT_SCALING_3D_MODE_FSR4:
+		case RSE::VIEWPORT_SCALING_3D_MODE_DLSS45:
+		case RSE::VIEWPORT_SCALING_3D_MODE_XESS:
+			return forward_plus && RendererRD::VendorUpscaler::is_supported(p_mode);
+#endif
+		default:
+			return false;
+	}
+}
+
+void RendererViewport::viewport_reset_scaling_3d_history(RID p_viewport) {
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL(viewport);
+	if (viewport->render_buffers.is_valid()) {
+		viewport->render_buffers->reset_scaling_3d_history();
+	}
 }
 
 void RendererViewport::viewport_set_scaling_3d_scale(RID p_viewport, float p_scaling_3d_scale) {

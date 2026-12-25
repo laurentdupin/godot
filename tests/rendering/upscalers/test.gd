@@ -1,11 +1,26 @@
-# Compares each temporal upscaler with a supersampled picture. The ones that this device doesn't support use FSR 2, so they are tested too.
+# Compares each temporal upscaler with a supersampled picture. The ones that this device doesn't support use FSR 2, which is tested too.
 #
 #     godot --path tests/rendering/upscalers --rendering-driver vulkan --gpu-validation [-- fsr2 fsr4 dlss45 xess]
+# It fails if one of the upscalers that are named here can't run. run_failure_test.py uses "failure" instead.
 # The exit code is the number of failed tests.
 extends Node
 
 const SIZE := 512
 const SPEED := 0.02 # Per frame.
+
+# FSR 4.1.2 has the first ones in its own shaders and images. Any other error fails the test.
+const KNOWN_ERRORS: PackedStringArray = [
+	"Undefined-Value-StorageImage-FormatMismatch-ImageView*\"rw_recurrent_0\"",
+	"VUID-vkCmdDispatch-OpImageWrite-08795*\"rw_history_color\"",
+	"VUID-vkCmdDispatch-OpImageWrite-08795*\"rw_mlsr_output_color\"",
+	"VUID-vkCmdDispatch-OpImageWrite-08795*\"rw_reprojected_color\"",
+	"VUID-VkShaderModuleCreateInfo-pCode-08737*OpFConvert %spirvIntrinsicType",
+	"VUID-VkShaderModuleCreateInfo-pCode-08740*CooperativeMatrixConversionsNV",
+	"VUID-VkShaderModuleCreateInfo-pCode-08742*SPV_NV_cooperative_matrix2",
+	"VUID-StandaloneSpirv-OpTypeImage-06924*Cannot store to OpTypeImage",
+	# Godot creates the 16-bit shaders of FSR 2 without using them on GPUs that lack the feature.
+	"VUID-VkShaderModuleCreateInfo-pCode-08740*Capability Float16 was declared",
+]
 
 var viewport: SubViewport
 var camera: Camera3D
@@ -14,14 +29,19 @@ var validation := ValidationLogger.new()
 var inspector := OutputInspector.new()
 
 
-# Counts the errors about the images of the engine. The SDKs have errors about their own images.
 class ValidationLogger extends Logger:
 	var errors := 0
+	var known := 0
 
 	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
 		var text := code + rationale
-		if "VALIDATION" in text and "RenderBuffer" in text:
-			errors += 1
+		if not "VALIDATION" in text:
+			return
+		for pattern in KNOWN_ERRORS:
+			if text.match("*" + pattern + "*"):
+				known += 1
+				return
+		errors += 1
 
 
 # Gets how the picture that the upscaler writes can be used.
@@ -52,13 +72,27 @@ func _ready() -> void:
 
 	var modes := { "fsr2": Viewport.SCALING_3D_MODE_FSR2, "fsr4": Viewport.SCALING_3D_MODE_FSR4, "dlss45": Viewport.SCALING_3D_MODE_DLSS45, "xess": Viewport.SCALING_3D_MODE_XESS }
 	var names := OS.get_cmdline_user_args()
+	if "failure" in names:
+		await check_failure(reference)
+		finish()
+		return
+	for mode: String in modes:
+		var supported := viewport.is_scaling_3d_mode_supported(modes[mode])
+		viewport.scaling_3d_scale = 0.5
+		viewport.scaling_3d_mode = modes[mode]
+		await capture_frames(2, 0.0)
+		var active := viewport.get_active_scaling_3d_mode()
+		check("Active upscaler with %s" % mode, active, modes[mode] if supported else Viewport.SCALING_3D_MODE_FSR2, modes[mode] if supported else Viewport.SCALING_3D_MODE_FSR2)
+		if mode in names:
+			check("Support of %s" % mode, 1 if supported else 0, 1, 1)
+		elif not supported:
+			print("SKIP: This device doesn't support ", mode)
+	var available := modes.keys().filter(func(mode: String) -> bool: return viewport.is_scaling_3d_mode_supported(modes[mode]) and (names.is_empty() or mode in names))
 	for scale: float in [0.5, 0.6667, 1.0]:
 		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		viewport.scaling_3d_scale = scale
 		var baseline := error(await capture(4, 0.0), reference)
-		for mode: String in modes:
-			if not names.is_empty() and not mode in names:
-				continue
+		for mode: String in available:
 			viewport.scaling_3d_scale = scale
 			viewport.scaling_3d_mode = modes[mode]
 			var still := await capture(100, 0.0)
@@ -66,19 +100,56 @@ func _ready() -> void:
 			# The camera is offset by a part of a pixel in each frame. That must not be visible.
 			check("Flicker of %s at scale %.2f" % [mode, scale], error(await capture(1, 0.0), still) / baseline, 0.0, 0.35)
 			check("Error of %s at scale %.2f compared to bilinear, moving" % [mode, scale], error(await capture(60, SPEED), reference) / baseline, 0.0, 1.1)
+			if scale == 0.5 and mode != "fsr2":
+				viewport.msaa_3d = Viewport.MSAA_2X
+				still = await capture(100, 0.0)
+				check("Error of %s with MSAA compared to bilinear" % mode, error(still, reference) / baseline, 0.0, 1.0)
+				check("Flicker of %s with MSAA" % mode, error(await capture(1, 0.0), still) / baseline, 0.0, 0.35)
+				viewport.msaa_3d = Viewport.MSAA_DISABLED
 
-	for mode: String in modes:
-		if names.is_empty() or mode in names:
-			viewport.scaling_3d_mode = modes[mode]
-			await check_changes(mode)
+	for mode: String in available:
+		viewport.scaling_3d_mode = modes[mode]
+		await check_changes(mode)
+		await check_cut(mode, reference)
+	check("Unknown validation errors", validation.errors, 0, 0)
+	print("Known validation errors: ", validation.known)
+	finish()
 
+
+func finish() -> void:
 	print("UPSCALER TEST: ", "PASSED" if failures == 0 else "%d FAILED" % failures)
 	get_tree().quit(failures)
 
 
+# The device doesn't draw the frame in which an upscaler fails with another one, so that frame has the plain picture.
+func check_failure(reference: PackedFloat32Array) -> void:
+	viewport.scaling_3d_scale = 0.5
+	var baseline := error(await capture(4, 0.0), reference)
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_XESS
+	for i in 3:
+		check("Error in frame %d compared to bilinear" % i, error(await capture(1, 0.0), reference) / baseline, 0.0, 1.5)
+	check("Active upscaler after a failure", viewport.get_active_scaling_3d_mode(), Viewport.SCALING_3D_MODE_FSR2, Viewport.SCALING_3D_MODE_FSR2)
+	check("Unknown validation errors", validation.errors, 0, 0)
+
+
+# After a cut, nothing of the previous place may stay in the picture.
+func check_cut(mode: String, reference: PackedFloat32Array) -> void:
+	viewport.scaling_3d_scale = 0.5
+	var errors := PackedFloat32Array()
+	for reset: bool in [false, true]:
+		var direction := camera.rotation
+		camera.rotation.y = PI # Only the background.
+		await capture(30, 0.0)
+		camera.rotation = direction
+		if reset:
+			viewport.reset_scaling_3d_history()
+		errors.push_back(error(await capture(1, 0.0), reference))
+	print("Error of %s right after a cut: %.4f without a reset, %.4f with one" % [mode, errors[0], errors[1]])
+	check("Error of %s with a reset after a cut" % mode, errors[1] / errors[0], 0.0, 1.05)
+
+
 func check_changes(mode: String) -> void:
 	await capture(4, 0.0)
-	validation.errors = 0
 	# Skipped frames reset the history.
 	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	await capture(3, 0.0)
@@ -93,7 +164,6 @@ func check_changes(mode: String) -> void:
 		slowest = maxi(slowest, Time.get_ticks_msec() - start)
 	viewport.size.x = SIZE
 	check("Milliseconds to resize %s" % mode, slowest, 0, 450)
-	check("Validation errors of %s" % mode, validation.errors, 0, 0)
 	# DLSS sometimes clears its output, too rarely to wait for the validation error.
 	var clearable := inspector.usage & RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
 	check("Output of %s can be cleared" % mode, 1 if clearable else 0, 1, 1)

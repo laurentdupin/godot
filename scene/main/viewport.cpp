@@ -5134,6 +5134,21 @@ Viewport::Scaling3DMode Viewport::get_scaling_3d_mode() const {
 	return scaling_3d_mode;
 }
 
+Viewport::Scaling3DMode Viewport::get_active_scaling_3d_mode() const {
+	ERR_READ_THREAD_GUARD_V(SCALING_3D_MODE_BILINEAR);
+	return Scaling3DMode(RS::get_singleton()->viewport_get_active_scaling_3d_mode(viewport));
+}
+
+bool Viewport::is_scaling_3d_mode_supported(Scaling3DMode p_scaling_3d_mode) const {
+	ERR_READ_THREAD_GUARD_V(false);
+	return RS::get_singleton()->is_viewport_scaling_3d_mode_supported(RSE::ViewportScaling3DMode(p_scaling_3d_mode));
+}
+
+void Viewport::reset_scaling_3d_history() {
+	ERR_MAIN_THREAD_GUARD;
+	RS::get_singleton()->viewport_reset_scaling_3d_history(viewport);
+}
+
 void Viewport::set_scaling_3d_scale(float p_scaling_3d_scale) {
 	ERR_MAIN_THREAD_GUARD;
 	// Clamp to reasonable values that are actually useful.
@@ -5398,6 +5413,9 @@ void Viewport::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_scaling_3d_mode", "scaling_3d_mode"), &Viewport::set_scaling_3d_mode);
 	ClassDB::bind_method(D_METHOD("get_scaling_3d_mode"), &Viewport::get_scaling_3d_mode);
+	ClassDB::bind_method(D_METHOD("get_active_scaling_3d_mode"), &Viewport::get_active_scaling_3d_mode);
+	ClassDB::bind_method(D_METHOD("is_scaling_3d_mode_supported", "scaling_3d_mode"), &Viewport::is_scaling_3d_mode_supported);
+	ClassDB::bind_method(D_METHOD("reset_scaling_3d_history"), &Viewport::reset_scaling_3d_history);
 
 	ClassDB::bind_method(D_METHOD("set_scaling_3d_scale", "scale"), &Viewport::set_scaling_3d_scale);
 	ClassDB::bind_method(D_METHOD("get_scaling_3d_scale"), &Viewport::get_scaling_3d_scale);

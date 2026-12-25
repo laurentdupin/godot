@@ -761,6 +761,9 @@ public:
 	FUNC2(viewport_set_render_direct_to_screen, RID, bool)
 
 	FUNC2(viewport_set_scaling_3d_mode, RID, RSE::ViewportScaling3DMode)
+	FUNC1RC(RSE::ViewportScaling3DMode, viewport_get_active_scaling_3d_mode, RID)
+	FUNC1RC(bool, is_viewport_scaling_3d_mode_supported, RSE::ViewportScaling3DMode)
+	FUNC1(viewport_reset_scaling_3d_history, RID)
 	FUNC2(viewport_set_scaling_3d_scale, RID, float)
 	FUNC2(viewport_set_fsr_sharpness, RID, float)
 	FUNC2(viewport_set_texture_mipmap_bias, RID, float)

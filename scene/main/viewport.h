@@ -611,6 +611,9 @@ public:
 
 	void set_scaling_3d_mode(Scaling3DMode p_scaling_3d_mode);
 	Scaling3DMode get_scaling_3d_mode() const;
+	Scaling3DMode get_active_scaling_3d_mode() const;
+	bool is_scaling_3d_mode_supported(Scaling3DMode p_scaling_3d_mode) const;
+	void reset_scaling_3d_history();
 
 	void set_scaling_3d_scale(float p_scaling_3d_scale);
 	float get_scaling_3d_scale() const;
