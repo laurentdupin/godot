@@ -22,4 +22,4 @@ This downloads the SDK files that are listed in `sdk.sha256`, builds the adapter
 
 An export has the license of each upscaler that it includes. Read them before you distribute it. NVIDIA also asks for its marks on the splash screen, and in the about box and the credits, of an application with DLSS.
 
-All of them use the same directions for the jitter and the motion as FSR 2. `tests/rendering/upscalers` checks this, for those that the GPU supports.
+All of them use the same directions for the jitter and the motion as FSR 2. `tests/rendering/upscalers` checks this, for those that the GPU supports, and `run_failure_test.py` there checks the picture when one fails.

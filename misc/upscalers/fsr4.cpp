@@ -50,7 +50,7 @@ struct Fsr : Context {
 		provider.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
 		status = api.Query(&context, &provider.header);
 		snprintf(message, capacity, "AMD provider %s (0x%llx)", provider.versionName ? provider.versionName : "unknown", provider.versionId);
-		return status == 0 && provider.versionName && strstr(provider.versionName, "4.") != nullptr;
+		return status == 0 && provider.versionName && strncmp(provider.versionName, "4.", 2) == 0;
 	}
 
 	static FfxApiResource resource(const UpscaleImage &i, bool writable = false) {

@@ -3,7 +3,9 @@
 #include "vendor_upscaler_api.h"
 
 #include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "core/templates/local_vector.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_enums.h"
 
@@ -19,9 +21,34 @@ class VendorUpscaler : public RefCounted {
 	inline static Library libraries[RSE::VIEWPORT_SCALING_3D_MODE_MAX];
 	inline static int contexts = 0;
 
+	// Resizing creates a new context while the device still uses the old one.
+	struct Retired {
+		const UpscaleAPI *api;
+		void *context;
+	};
+	inline static LocalVector<Retired> retired;
+
+	static void destroy_retired(uint64_t p_context) {
+		for (uint32_t i = 0; i < retired.size(); i++) {
+			if (uint64_t(retired[i].context) == p_context) {
+				retired[i].api->destroy(retired[i].context);
+				retired.remove_at(i);
+				return;
+			}
+		}
+	}
+
+	enum Support {
+		SUPPORT_UNKNOWN,
+		SUPPORT_NO,
+		SUPPORT_YES,
+	};
+	inline static Support support[RSE::VIEWPORT_SCALING_3D_MODE_MAX] = {};
+
 	const UpscaleAPI *api = nullptr;
 	void *context = nullptr;
 	bool failed = false;
+	bool drawn = false;
 	uint64_t last_frame = 0;
 	String provider;
 	String reason;
@@ -51,7 +78,24 @@ class VendorUpscaler : public RefCounted {
 			uint32_t(p_size.x), uint32_t(p_size.y) };
 	}
 
+	static UpscaleFrame get_device_frame() {
+		RD *rd = RD::get_singleton();
+		UpscaleFrame frame = {};
+		frame.instance = rd->get_driver_resource(RD::DRIVER_RESOURCE_TOPMOST_OBJECT);
+		frame.physical = rd->get_driver_resource(RD::DRIVER_RESOURCE_PHYSICAL_DEVICE);
+		frame.device = rd->get_driver_resource(RD::DRIVER_RESOURCE_LOGICAL_DEVICE);
+		return frame;
+	}
+
 	void initialize(RSE::ViewportScaling3DMode p_mode, const UpscaleFrame &p_frame) {
+		load(p_mode, p_frame);
+		// One that worked can still fail later, such as without enough memory.
+		if (context || support[p_mode] == SUPPORT_UNKNOWN) {
+			support[p_mode] = context ? SUPPORT_YES : SUPPORT_NO;
+		}
+	}
+
+	void load(RSE::ViewportScaling3DMode p_mode, const UpscaleFrame &p_frame) {
 		provider = p_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR4 ? "fsr4" : (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS45 ? "dlss45" : "xess");
 		OS *os = OS::get_singleton();
 #ifdef WINDOWS_ENABLED
@@ -75,6 +119,9 @@ class VendorUpscaler : public RefCounted {
 			data.also_set_library_path = true;
 			if (!FileAccess::exists(path) || os->open_dynamic_library(path, library.handle, &data) != OK) {
 				reason = "Can't load " + path;
+#ifndef TOOLS_ENABLED
+				reason += ". The Export Upscalers option of the export preset can include it";
+#endif
 				return;
 			}
 			void *symbol = nullptr;
@@ -109,14 +156,41 @@ public:
 
 	~VendorUpscaler() {
 		if (context) {
-			api->destroy(context);
 			contexts--;
+			if (!drawn) {
+				api->destroy(context);
+				return;
+			}
+			retired.push_back({ api, context });
+			RD::get_singleton()->external_resource_defer_release(callable_mp_static(&VendorUpscaler::destroy_retired).bind(uint64_t(context)));
 		}
+	}
+
+	// Starts it for a moment the first time, unless it is or was in use.
+	static bool is_supported(RSE::ViewportScaling3DMode p_mode) {
+		if (support[p_mode] == SUPPORT_UNKNOWN) {
+			UpscaleFrame frame = get_device_frame();
+			frame.color.width = 960;
+			frame.color.height = 540;
+			frame.output.width = 1920;
+			frame.output.height = 1080;
+			Ref<VendorUpscaler> upscaler;
+			upscaler.instantiate();
+			upscaler->initialize(p_mode, frame);
+		}
+		return support[p_mode] == SUPPORT_YES;
 	}
 
 	// Once there are no upscalers left, before the device is destroyed.
 	static void shutdown() {
 		ERR_FAIL_COND_MSG(contexts != 0, "Upscalers are still in use.");
+		if (!retired.is_empty()) {
+			retired[0].api->wait(retired[0].context);
+			for (const Retired &old : retired) {
+				old.api->destroy(old.context);
+			}
+			retired.clear();
+		}
 		for (Library &library : libraries) {
 			if (library.api) {
 				library.api->shutdown();
@@ -134,10 +208,7 @@ public:
 			return false;
 		}
 		RD *rd = RD::get_singleton();
-		UpscaleFrame frame = {};
-		frame.instance = rd->get_driver_resource(RD::DRIVER_RESOURCE_TOPMOST_OBJECT);
-		frame.physical = rd->get_driver_resource(RD::DRIVER_RESOURCE_PHYSICAL_DEVICE);
-		frame.device = rd->get_driver_resource(RD::DRIVER_RESOURCE_LOGICAL_DEVICE);
+		UpscaleFrame frame = get_device_frame();
 		frame.color = describe(p_color, p_input);
 		frame.depth = describe(p_depth, p_input);
 		frame.velocity = describe(p_velocity, p_input);
@@ -172,6 +243,7 @@ public:
 			memdelete(job);
 			return false;
 		}
+		drawn = true;
 		return true;
 	}
 };
