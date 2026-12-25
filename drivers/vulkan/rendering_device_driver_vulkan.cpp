@@ -624,6 +624,15 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
 	_register_requested_device_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_NVX_BINARY_IMPORT_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_NVX_IMAGE_VIEW_HANDLE_EXTENSION_NAME, false);
+#elif defined(LINUXBSD_ENABLED)
+	// DLSS is the only one of these upscalers that exists for Linux.
+	VkPhysicalDeviceProperties upscaling_device = {};
+	vkGetPhysicalDeviceProperties(physical_device, &upscaling_device);
+	if (upscaling_device.vendorID == 0x10de) {
+		_register_requested_device_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, false);
+		_register_requested_device_extension(VK_NVX_BINARY_IMPORT_EXTENSION_NAME, false);
+		_register_requested_device_extension(VK_NVX_IMAGE_VIEW_HANDLE_EXTENSION_NAME, false);
+	}
 #endif
 	_register_requested_device_extension(VK_KHR_MULTIVIEW_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME, false);

@@ -62,6 +62,6 @@ struct XeSS : Context {
 	}
 };
 
-extern "C" __declspec(dllexport) const UpscaleAPI *godot_upscale_api(uint32_t version, uint32_t size) {
+UPSCALE_EXPORT const UpscaleAPI *godot_upscale_api(uint32_t version, uint32_t size) {
 	return get_api<XeSS>(version, size);
 }

@@ -7,6 +7,7 @@
 struct Fsr : Context {
 	using Context::Context;
 	HMODULE loader = nullptr;
+	HMODULE upscaler = nullptr;
 	ffxFunctions api = {};
 	ffxContext context = nullptr;
 	ffxCreateBackendVKDesc backend = {};
@@ -18,7 +19,11 @@ struct Fsr : Context {
 			snprintf(message, capacity, "FSR 4 requires a supported AMD device");
 			return false;
 		}
-		loader = LoadLibraryExW(L"amd_fidelityfx_loader_vk.dll", nullptr, LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+		const std::filesystem::path folder = get_adapter_folder();
+		const DWORD search = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+		// The loader looks for this one by name, which finds it if it's already loaded.
+		upscaler = LoadLibraryExW((folder / L"amd_fidelityfx_upscaler_vk.dll").c_str(), nullptr, search);
+		loader = LoadLibraryExW((folder / L"amd_fidelityfx_loader_vk.dll").c_str(), nullptr, search);
 		if (!loader) {
 			snprintf(message, capacity, "Missing AMD Vulkan loader (%lu)", GetLastError());
 			return false;
@@ -31,7 +36,7 @@ struct Fsr : Context {
 		version.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION;
 		version.version = FFX_UPSCALER_VERSION;
 		backend.header = { FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK, &version.header };
-		backend.deviceContext = { device, physical, vkGetDeviceProcAddr };
+		backend.deviceContext = { device, physical, get_device_proc };
 		desc.header = { FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE, &backend.header };
 		desc.flags = FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_DEPTH_INVERTED | FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
 		desc.maxRenderSize = { f.color.width, f.color.height };
@@ -89,9 +94,12 @@ struct Fsr : Context {
 		if (loader) {
 			FreeLibrary(loader);
 		}
+		if (upscaler) {
+			FreeLibrary(upscaler);
+		}
 	}
 };
 
-extern "C" __declspec(dllexport) const UpscaleAPI *godot_upscale_api(uint32_t version, uint32_t size) {
+UPSCALE_EXPORT const UpscaleAPI *godot_upscale_api(uint32_t version, uint32_t size) {
 	return get_api<Fsr>(version, size);
 }

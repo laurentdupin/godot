@@ -12,12 +12,14 @@ import re
 import shlex
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 
 from pathlib import Path
 from typing import Sequence
 
 import android_toolchain
+import dependencies
 import embedded_exports
 
 SCRIPT_DIRECTORY = Path(__file__).resolve().parent
@@ -32,7 +34,7 @@ CACHE_DIRECTORY = SCRIPT_DIRECTORY / ".cache"
 PIP_CACHE_DIRECTORY = CACHE_DIRECTORY / "pip"
 SCONS_CACHE_DIRECTORY = CACHE_DIRECTORY / "scons"
 SETTINGS_PATH = SCRIPT_DIRECTORY / "settings.json"
-SCONS_VERSION = "4.10.1"
+REQUIREMENTS = SCRIPT_DIRECTORY / "requirements.txt"
 SETTINGS_VERSION = 2
 TARGETS = ("editor", "template_debug", "template_release")
 ARCHITECTURES = ("x86_64", "arm64", "x86_32")
@@ -56,6 +58,7 @@ class BuildSettings:
     player_hcsr: str = "static"
     android_exports: str = "none"
     unix_exports: str = "none"
+    upscalers: str = "all"
 
 
 def detect_godot_platform() -> str:
@@ -135,159 +138,61 @@ def virtual_environment_python() -> Path:
     return VIRTUAL_ENVIRONMENT / "bin" / "python"
 
 
-def query_scons_version(python_executable: Path) -> str | None:
-    completed = subprocess.run(
-        [str(python_executable), "-c", "import SCons; print(SCons.__version__)"],
-        cwd=GODOT_ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        return None
-    return completed.stdout.strip()
-
-
-def has_python_module(python_executable: Path, module: str) -> bool:
-    completed = subprocess.run(
-        [str(python_executable), "-c", f"import {module}"],
-        cwd=GODOT_ROOT,
-        capture_output=True,
-        check=False,
-    )
-    return completed.returncode == 0
+def virtual_environment_version() -> tuple[int, ...]:
+    configuration = VIRTUAL_ENVIRONMENT / "pyvenv.cfg"
+    match = re.search(r"^version\s*=\s*(\d+)\.(\d+)", configuration.read_text(encoding="utf-8"), re.MULTILINE) if configuration.is_file() else None
+    return tuple(map(int, match.groups())) if match else (0, 0)
 
 
 def bootstrap_virtual_environment() -> Path:
     python_executable = virtual_environment_python()
-    if not python_executable.is_file():
+    if not python_executable.is_file() or virtual_environment_version() < dependencies.MINIMUM_PYTHON:
+        base_python = dependencies.build_python(detect_godot_platform())
         print(f"Creating Python virtual environment: {VIRTUAL_ENVIRONMENT}", flush=True)
         completed = subprocess.run(
-            [sys.executable, "-m", "venv", str(VIRTUAL_ENVIRONMENT)],
+            [base_python, "-m", "venv", "--clear", str(VIRTUAL_ENVIRONMENT)],
             cwd=GODOT_ROOT,
             check=False,
         )
         if completed.returncode != 0 or not python_executable.is_file():
             raise RuntimeError("Python could not create the local virtual environment.")
 
-    if query_scons_version(python_executable) != SCONS_VERSION:
+    # Every package has a pinned version and digest.
+    requirements = REQUIREMENTS.read_text(encoding="utf-8")
+    stamp = VIRTUAL_ENVIRONMENT / "requirements.txt"
+    if not stamp.is_file() or stamp.read_text(encoding="utf-8") != requirements:
         PIP_CACHE_DIRECTORY.mkdir(parents=True, exist_ok=True)
-        environment = os.environ.copy()
-        environment["PIP_CACHE_DIR"] = str(PIP_CACHE_DIRECTORY)
-        print(f"Installing SCons {SCONS_VERSION} into the local virtual environment.", flush=True)
-        completed = subprocess.run(
-            [
-                str(python_executable),
-                "-m",
-                "pip",
-                "install",
-                "--disable-pip-version-check",
-                f"scons=={SCONS_VERSION}",
-            ],
-            cwd=GODOT_ROOT,
-            env=environment,
-            check=False,
-        )
-        if completed.returncode != 0:
-            raise RuntimeError("SCons installation failed.")
-
-    # Godot's SCons build compresses generated editor data with zstandard.
-    if not has_python_module(python_executable, "zstandard"):
-        PIP_CACHE_DIRECTORY.mkdir(parents=True, exist_ok=True)
-        environment = os.environ.copy()
-        environment["PIP_CACHE_DIR"] = str(PIP_CACHE_DIRECTORY)
-        print("Installing zstandard into the local virtual environment.", flush=True)
-        completed = subprocess.run(
-            [
-                str(python_executable),
-                "-m",
-                "pip",
-                "install",
-                "--disable-pip-version-check",
-                "zstandard",
-            ],
-            cwd=GODOT_ROOT,
-            env=environment,
-            check=False,
-        )
-        if completed.returncode != 0:
-            raise RuntimeError("zstandard installation failed.")
+        environment = dict(os.environ, PIP_CACHE_DIR=str(PIP_CACHE_DIRECTORY))
+        print("Installing SCons, CMake and zstandard into the local virtual environment.", flush=True)
+        command = [
+            str(python_executable), "-m", "pip", "install", "--disable-pip-version-check",
+            "--only-binary=:all:", "--require-hashes", "-r", str(REQUIREMENTS),
+        ]
+        # An older pip takes a lost connection for the end of a file, and then its digest is wrong.
+        for _ in range(3):
+            if subprocess.run(command, cwd=GODOT_ROOT, env=environment, check=False).returncode == 0:
+                break
+        else:
+            raise RuntimeError("Can't install the Python packages in build_script/requirements.txt.")
+        stamp.write_text(requirements, encoding="utf-8")
 
     return python_executable
-
-
-ACCESSKIT_INSTALLER = GODOT_ROOT / "misc" / "scripts" / "install_accesskit.py"
 
 
 def dependency_environment(extra_arguments: Sequence[str] = ()) -> dict[str, str]:
     environment = os.environ.copy()
     # Git Bash/MSYS2 set MSYSTEM, which makes Godot's Windows scripts use the
-    # MinGW cross-compile layout (bin/build_deps) instead of
-    # %LOCALAPPDATA%\Godot\build_deps. This helper builds with MSVC.
+    # MinGW cross-compile layout. This helper builds with MSVC.
     if sys.platform == "win32" and not any(argument.startswith("use_mingw=") for argument in extra_arguments):
         environment.pop("MSYSTEM", None)
     return environment
 
 
-def accesskit_folder() -> Path:
-    local_app_data = os.getenv("LOCALAPPDATA")
-    if sys.platform == "win32" and local_app_data:
-        return Path(local_app_data) / "Godot" / "build_deps" / "accesskit"
-    return GODOT_ROOT / "bin" / "build_deps" / "accesskit"
-
-
-def required_accesskit_version() -> str | None:
-    try:
-        source = ACCESSKIT_INSTALLER.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    match = re.search(r'^ac_version = "([^"]+)"', source, re.MULTILINE)
-    return match.group(1) if match else None
-
-
-def installed_accesskit_version(folder: Path) -> str | None:
-    # Godot's installer records the version since AccessKit 0.23.1; older
-    # installations have no version file and are treated as outdated.
-    try:
-        return (folder / "version").read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-
-
-def accesskit_managed_by_helper(extra_arguments: Sequence[str]) -> bool:
-    for argument in extra_arguments:
-        key, _, value = argument.partition("=")
-        if key == "accesskit" and value.lower() in ("no", "false", "0", "off"):
-            return False
-        if key == "accesskit_sdk_path":
-            return False
-    return True
-
-
-def ensure_accesskit(extra_arguments: Sequence[str]) -> None:
-    """Install the AccessKit version Godot requires, as SCons silently disables it otherwise."""
-    if not accesskit_managed_by_helper(extra_arguments):
-        return
-    required = required_accesskit_version()
-    if required is None:
-        return
-    folder = accesskit_folder()
-    installed = installed_accesskit_version(folder)
-    if installed == required:
-        return
-    found = installed or ("an unversioned installation" if folder.exists() else "nothing")
-    print(f"AccessKit {required} is required; found {found} in {folder}. Running {ACCESSKIT_INSTALLER.name}.", flush=True)
-    completed = subprocess.run(
-        [sys.executable, str(ACCESSKIT_INSTALLER)],
-        cwd=GODOT_ROOT,
-        env=dependency_environment(extra_arguments),
-        check=False,
-    )
-    if completed.returncode != 0 or installed_accesskit_version(folder) != required:
-        raise RuntimeError(
-            f"AccessKit {required} installation failed. Retry, or build without screen reader support "
-            "by passing `-- accesskit=no`."
-        )
+def build_upscalers() -> dict[str, list[str]]:
+    specification = importlib.util.spec_from_file_location("upscalers", GODOT_ROOT / "misc/upscalers/build.py")
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module.build(GODOT_ROOT / "bin")
 
 
 def choose(label: str, values: Sequence[str], current: str) -> str:
@@ -340,6 +245,12 @@ def choose_suffix(current: str) -> str:
     return response
 
 
+def upscalers_supported(settings: BuildSettings, godot_platform: str) -> bool:
+    """FSR 4, DLSS and XeSS on Windows, and DLSS on Linux."""
+    return (godot_platform in ("windows", "linuxbsd") and settings.architecture == "x86_64"
+            and dependencies.host_architecture() == "x86_64")
+
+
 def display_settings(settings: BuildSettings, godot_platform: str) -> None:
     print("\nGodot desktop build settings")
     print(f"  Host platform:  {godot_platform}")
@@ -355,6 +266,8 @@ def display_settings(settings: BuildSettings, godot_platform: str) -> None:
     print(f"  HTML/CSS renderer: {settings.html_css_renderer}")
     if godot_platform == "windows":
         print(f"  ANGLE:          {'included' if settings.angle else 'excluded'}")
+    if upscalers_supported(settings, godot_platform):
+        print(f"  Upscalers:      {settings.upscalers}")
     print(f"  Developer build:{' yes' if settings.developer_build else ' no'}")
     print(f"  Output suffix:  {settings.suffix or 'none'}")
     print(f"  Parallel jobs:  {settings.jobs}")
@@ -383,6 +296,8 @@ def configure_interactively(settings: BuildSettings, godot_platform: str) -> Bui
             print("  E. Build native export templates")
             if godot_platform == "linuxbsd":
                 print("  H. Choose player HCSR linkage")
+        if upscalers_supported(settings, godot_platform):
+            print("  U. Toggle upscalers (FSR 4, DLSS, XeSS)")
         print("  C. Clear output suffix")
         print("  R. Reset defaults")
         print("  B. Save and build")
@@ -423,6 +338,8 @@ def configure_interactively(settings: BuildSettings, godot_platform: str) -> Bui
             settings.android_exports = choose("Android exports", tuple(ANDROID_EXPORTS), settings.android_exports)
         elif response == "h" and godot_platform in ("windows", "linuxbsd"):
             settings.player_hcsr = choose("Player HCSR", ("static", "dynamic"), settings.player_hcsr)
+        elif response == "u" and upscalers_supported(settings, godot_platform):
+            settings.upscalers = "none" if settings.upscalers == "all" else "all"
         elif response == "c":
             settings.suffix = ""
         elif response == "r":
@@ -643,6 +560,7 @@ def parse_arguments() -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--runtime-output", type=Path, help="Also write reusable native runtime directories")
     parser.add_argument("--windows-exports", choices=("none", "debug", "release", "both"))
     parser.add_argument("--player-hcsr", choices=("static", "dynamic"))
+    parser.add_argument("--upscalers", choices=("all", "none"), help="Include FSR 4, DLSS and XeSS where they exist")
     parser.add_argument("--embed-runtime", action="append", type=Path, default=[], help="Import a runtime receipt")
     arguments, extra_arguments = parser.parse_known_args()
     if extra_arguments and extra_arguments[0] == "--":
@@ -655,6 +573,9 @@ def run() -> int:
         raise RuntimeError("Python 3.9 or newer is required.")
 
     arguments, extra_arguments = parse_arguments()
+    if sys.platform.startswith("linux"):
+        renderer = arguments.renderer or load_settings().html_css_renderer
+        dependencies.check_linux_packages(renderer != "none", VIRTUAL_ENVIRONMENT.is_dir())
     python_executable = bootstrap_virtual_environment()
     # A virtual environment's Python executable is commonly a symlink to the
     # base interpreter on POSIX hosts. Comparing resolved executable paths
@@ -684,6 +605,8 @@ def run() -> int:
         settings.windows_exports = arguments.windows_exports
     if arguments.player_hcsr:
         settings.player_hcsr = arguments.player_hcsr
+    if arguments.upscalers:
+        settings.upscalers = arguments.upscalers
     if arguments.suffix is not None:
         settings.suffix = arguments.suffix
 
@@ -696,6 +619,11 @@ def run() -> int:
         display_settings(settings, godot_platform)
 
     validate_settings(settings, godot_platform)
+    packages = dependencies.required(godot_platform, settings.architecture, settings.html_css_renderer != "none",
+                                     settings.mono, settings.angle, extra_arguments)
+    # What the user passes comes last, so it wins.
+    extra_arguments = [*dependencies.scons_arguments(packages), *extra_arguments]
+    android_dependencies = [argument for argument in extra_arguments if argument.startswith("accesskit_sdk_path=")]
     # A macOS Mono bundle copies bin/GodotSharp, which can only be built after
     # the native editor exists and has generated the managed API glue.
     staged_macos_mono_bundle = (
@@ -763,15 +691,25 @@ def run() -> int:
                     player = replace(settings, target="template_" + mode, developer_build=False, suffix="",
                                      architecture=architecture)
                     native_commands.append(("android", build_command(
-                        player, "android", False, ["swappy=no", "generate_android_binaries=no"])))
+                        player, "android", False, [*android_dependencies, "swappy=no", "generate_android_binaries=no"])))
         for _, args in native_commands:
             print("Template command:", format_command(args))
     if arguments.print_command:
         return 0
     save_settings(settings)
 
+    upscalers = {}
     if not arguments.clean:
-        ensure_accesskit(extra_arguments)
+        if settings.html_css_renderer != "none":
+            dependencies.ensure_html_renderer()
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(dependencies.install, packages))
+        if settings.upscalers == "all" and upscalers_supported(settings, godot_platform):
+            upscalers = build_upscalers()
+    # Everything from here on uses the tools that were just installed.
+    os.environ.update(dependencies.environment(dict(os.environ)))
+    if android_environment:
+        android_environment = dependencies.environment(android_environment)
     # Every SCons run rewrites the module list, so describe each target right after building it.
     build_metadata = {}
     for target_platform, args in [("windows", args) for _, args in players] + native_commands:
@@ -829,6 +767,7 @@ def run() -> int:
             target_platform = "linuxbsd" if metadata["platform"] == "linux" else metadata["platform"]
             mode = "all" if target_platform in ("android", "macos") else metadata["configuration"]
             metadata.update(build_metadata[target_platform, mode])
+        bundles.extend(embedded_exports.upscaler_bundles(GODOT_ROOT, godot_platform, upscalers))
         if arguments.runtime_output:
             for bundle in bundles:
                 embedded_exports.write_receipt(arguments.runtime_output, revisions, bundle)

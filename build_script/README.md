@@ -87,12 +87,40 @@ creates its own Python/SCons environment and saves selections in the ignored
 `build_script/settings.json`. New configurations use `hcsr_newest`; existing
 saved renderer selections are preserved.
 
-Before building, the helper compares the installed AccessKit (screen reader
-support) with the version in `misc/scripts/install_accesskit.py` and runs that
-upstream installer when they differ; SCons would otherwise silently build
-without it. Pass `-- accesskit=no` to skip it, or `-- accesskit_sdk_path=...`
-to manage it yourself. On Windows the helper also ignores Git Bash's `MSYSTEM`,
-so builds find dependencies in `%LOCALAPPDATA%\Godot\build_deps` from any shell.
+### What has to be installed
+
+* Windows: Python 3.10 or newer, Git, and Visual Studio or its Build Tools with
+  *Desktop development with C++*.
+* macOS: Xcode or its command line tools. They include Python and Git.
+  Apple's Python is too old for Godot, so the helper downloads a newer one for itself.
+* Linux: Python 3.10 or newer, Git and a few system packages. The helper prints the command
+  that installs those that are missing. It never runs it.
+
+The helper downloads everything else: SCons, CMake, the .NET SDK, LLVM tools,
+AccessKit, the Direct3D 12 libraries, ANGLE, MoltenVK, the upscaler SDKs and the
+HTML renderer submodule. `dependencies.py`, `requirements.txt` and
+`misc/upscalers/sdk.sha256` pin each version and digest. A file with another
+digest is refused.
+
+* All of it goes to `build_script/.deps`, `.venv` and `.cache`. Nothing is
+  installed on the system and PATH doesn't change. Delete these folders to undo
+  it. The exception is NuGet on Windows, which keeps its packages in
+  `%USERPROFILE%\.nuget`.
+* Set `GODOT_BUILD_DEPS` to another folder to share the downloads between checkouts.
+* Later builds work offline.
+* Options after `--` win, for example `-- accesskit=no` or `-- mesa_libs=C:/mesa`.
+* Android exports still need the Android SDK, NDK and a JDK.
+
+### Upscalers
+
+FSR 4, DLSS 4.5 and XeSS on Windows x86_64, and DLSS 4.5 on Linux x86_64, are
+built by default. `--upscalers none` leaves them out. They are separate libraries, so the
+engine works without them. Editors with embedded exports hold them too.
+
+An exported project only gets the one that its *Scaling 3D > Mode* setting
+selects, and most projects get none. Set `binary_format/export_upscalers` in the
+preset to *Yes* if a script chooses the mode, or to *No* to never include them.
+See [their files and licenses](../misc/upscalers/README.md).
 
 To select the newest HCSR architecture and build without a custom suffix:
 

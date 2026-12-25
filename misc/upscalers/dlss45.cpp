@@ -10,22 +10,46 @@ struct Dlss : Context {
 	inline static VkDevice ngx_device = VK_NULL_HANDLE;
 	NVSDK_NGX_DLSS_Create_Params desc = {};
 
+	// NGX writes its logs there.
+	static std::filesystem::path get_data_folder() {
+#ifdef _WIN32
+		wchar_t local[32768] = {};
+		if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, 32768)) {
+			return std::filesystem::path(local) / "Godot";
+		}
+#else
+		const char *data = getenv("XDG_DATA_HOME");
+		if (data && *data == '/') {
+			return std::filesystem::path(data) / "godot";
+		}
+		const char *home = getenv("HOME");
+		if (home && *home) {
+			return std::filesystem::path(home) / ".local/share/godot";
+		}
+#endif
+		return {};
+	}
+
 	bool init(const UpscaleFrame &f, char *message, uint32_t capacity) {
 		if (gpu.vendorID != 0x10de) {
 			snprintf(message, capacity, "DLSS requires an NVIDIA RTX device");
 			return false;
 		}
 		if (!ngx_device) {
-			wchar_t data[MAX_PATH] = {};
-			if (!GetEnvironmentVariableW(L"LOCALAPPDATA", data, MAX_PATH)) {
-				snprintf(message, capacity, "LOCALAPPDATA is not set");
+			const std::filesystem::path data = get_data_folder();
+			if (data.empty()) {
+				snprintf(message, capacity, "There is no folder for the data of the user");
 				return false;
 			}
-			// NGX writes its logs there.
-			wcscat_s(data, L"\\Godot");
-			CreateDirectoryW(data, nullptr);
+			std::error_code error;
+			std::filesystem::create_directories(data, error);
+			const std::wstring data_path = data.wstring();
+			const std::wstring folder = get_adapter_folder().wstring();
+			const wchar_t *folders[] = { folder.c_str() };
+			NVSDK_NGX_FeatureCommonInfo info = {};
+			info.PathListInfo = { folders, 1 };
 			const auto status = NVSDK_NGX_VULKAN_Init_with_ProjectID("52d44625-fcf6-4783-98f2-99d699873df8",
-					NVSDK_NGX_ENGINE_TYPE_CUSTOM, "4.8", data, instance, physical, device, vkGetInstanceProcAddr, vkGetDeviceProcAddr);
+					NVSDK_NGX_ENGINE_TYPE_CUSTOM, "4.8", data_path.c_str(), instance, physical, device, get_instance_proc, get_device_proc, &info);
 			if (NVSDK_NGX_FAILED(status)) {
 				snprintf(message, capacity, "NGX init failed (0x%x)", status);
 				return false;
@@ -107,6 +131,6 @@ struct Dlss : Context {
 	}
 };
 
-extern "C" __declspec(dllexport) const UpscaleAPI *godot_upscale_api(uint32_t version, uint32_t size) {
+UPSCALE_EXPORT const UpscaleAPI *godot_upscale_api(uint32_t version, uint32_t size) {
 	return get_api<Dlss>(version, size);
 }
