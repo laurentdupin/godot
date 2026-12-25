@@ -518,6 +518,8 @@ func test_narrow_streets() -> void:
 # The sun shines between slats that are much thinner than the voxels, on a floor that lights the wall. The camera doesn't see that floor.
 func test_slatted_roof() -> void:
 	new_scene()
+	# Without this, the voxels of the previous test are kept, as Probe GI is not off for a whole frame.
+	await capture(2)
 	var grey := material(Color(0.6, 0.6, 0.6))
 	add_box(Vector3(60, 0.5, 60), Vector3(0, -0.25, 0), grey)
 	add_box(Vector3(24, 6, 1), Vector3(0, 3, -6), grey)
