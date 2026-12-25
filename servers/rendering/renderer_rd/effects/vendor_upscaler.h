@@ -10,9 +10,10 @@
 namespace RendererRD {
 
 class VendorUpscaler : public RefCounted {
+	// GCC and Clang don't accept default values here, because of the static array. It starts with zeros.
 	struct Library {
-		void *handle = nullptr;
-		const UpscaleAPI *api = nullptr;
+		void *handle;
+		const UpscaleAPI *api;
 	};
 	// Loaded once, until shutdown().
 	inline static Library libraries[RSE::VIEWPORT_SCALING_3D_MODE_MAX];
