@@ -45,6 +45,7 @@ private:
 	int chmod_flags = -1;
 
 	Error _unzip_debugsymbols(Ref<DirAccess> &p_da, const String &p_path, const String &p_symbols_path, const String &p_zip_path);
+	Error _export_upscalers(const Ref<EditorExportPreset> &p_preset, const String &p_directory);
 	bool _copy_debugsymbols(Ref<DirAccess> &p_da, const String &p_path, const String &p_symbols_path, Error &r_err);
 
 public:

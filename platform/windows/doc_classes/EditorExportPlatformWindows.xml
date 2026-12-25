@@ -59,6 +59,9 @@
 		<member name="binary_format/embed_pck" type="bool" setter="" getter="">
 			If [code]true[/code], project resources are embedded into the executable.
 		</member>
+		<member name="binary_format/export_upscalers" type="int" setter="" getter="">
+			If set to [code]1[/code], the libraries of all the upscalers that the editor was built with are exported with the application, so that a script can select any of them. If set to [code]0[/code], only the one that [member ProjectSettings.rendering/scaling_3d/mode] selects is exported (FSR 4, DLSS 4.5 or XeSS). If set to [code]2[/code], none is. Their licenses are exported next to them, and may ask for more, such as crediting DLSS in the application.
+		</member>
 		<member name="codesign/custom_options" type="PackedStringArray" setter="" getter="">
 			Array of the additional command line arguments passed to the code signing tool. See [url=https://learn.microsoft.com/en-us/dotnet/framework/tools/signtool-exe]Sign Tool[/url].
 		</member>

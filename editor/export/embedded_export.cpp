@@ -105,7 +105,23 @@ const Archive &archive() {
 constexpr uint64_t CACHE_LIFETIME = 30 * 24 * 60 * 60;
 
 String cache_root() {
-	return EditorPaths::get_singleton()->get_cache_dir().path_join("embedded_exports");
+	String cache;
+	if (EditorPaths::get_singleton()) {
+		cache = EditorPaths::get_singleton()->get_cache_dir();
+	} else {
+		// A project that the editor runs. Use the folder that EditorPaths would.
+		const OS *os = OS::get_singleton();
+		const String executable = os->get_executable_path().get_base_dir();
+		if (FileAccess::exists(executable.path_join("._sc_")) || FileAccess::exists(executable.path_join("_sc_"))) {
+			cache = executable.path_join("editor_data/cache");
+		} else {
+			cache = os->get_cache_path().path_join(os->get_godot_dir_name());
+			if (os->get_cache_path() == os->get_data_path()) {
+				cache = cache.path_join("cache");
+			}
+		}
+	}
+	return cache.path_join("embedded_exports");
 }
 
 String cache_directory(const String &p_name) {
@@ -260,6 +276,9 @@ String summarize(const String &p_os_name) {
 	for (const KeyValue<Variant, Variant> &entry : archive().bundles) {
 		const Dictionary info = entry.value;
 		const String platform = info.get("platform", "");
+		if (info.has("upscaler")) {
+			continue;
+		}
 		if (!p_os_name.is_empty() && platform != p_os_name.to_lower()) {
 			continue;
 		}
@@ -293,6 +312,22 @@ String resolve(const String &p_name, String *r_error) {
 	}
 	ERR_PRINT(message);
 	return String();
+}
+
+String find_library(const String &p_name) {
+	return has(p_name) ? resolve(p_name) : String();
+}
+
+Vector<String> get_upscalers(const String &p_os_name, const String &p_architecture, const String &p_upscaler) {
+	Vector<String> result;
+	for (const KeyValue<Variant, Variant> &entry : archive().bundles) {
+		const Dictionary info = entry.value;
+		if (info.has("upscaler") && (p_upscaler.is_empty() || info["upscaler"] == p_upscaler) &&
+				info.get("platform", "") == p_os_name.to_lower() && info.get("architecture", "") == p_architecture) {
+			result.push_back(entry.key);
+		}
+	}
+	return result;
 }
 
 Error copy_dependencies(const String &p_template, const String &p_destination) {

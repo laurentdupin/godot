@@ -54,14 +54,26 @@ class VendorUpscaler : public RefCounted {
 	void initialize(RSE::ViewportScaling3DMode p_mode, const UpscaleFrame &p_frame) {
 		provider = p_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR4 ? "fsr4" : (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS45 ? "dlss45" : "xess");
 		OS *os = OS::get_singleton();
-		String path = os->get_executable_path().get_base_dir().path_join("godot_" + provider + "_vk.dll");
+#ifdef WINDOWS_ENABLED
+		const String name = "godot_" + provider + "_vk.dll";
+#else
+		const String name = "libgodot_" + provider + "_vk.so";
+#endif
+		String path = os->get_executable_path().get_base_dir().path_join(name);
 		if (os->get_current_rendering_driver_name() != "vulkan") {
 			reason = "It requires Vulkan";
 			return;
 		}
 		Library &library = libraries[p_mode];
 		if (!library.handle) {
-			if (!FileAccess::exists(path) || os->open_dynamic_library(path, library.handle) != OK) {
+			if (find_library && !FileAccess::exists(path)) {
+				const String found = find_library(name);
+				path = found.is_empty() ? path : found;
+			}
+			// The libraries that it needs are beside it.
+			OS::GDExtensionData data;
+			data.also_set_library_path = true;
+			if (!FileAccess::exists(path) || os->open_dynamic_library(path, library.handle, &data) != OK) {
 				reason = "Can't load " + path;
 				return;
 			}
@@ -92,6 +104,9 @@ class VendorUpscaler : public RefCounted {
 	}
 
 public:
+	// Lets the editor provide the libraries that it holds. Returns the path, or an empty string.
+	static inline String (*find_library)(const String &p_name) = nullptr;
+
 	~VendorUpscaler() {
 		if (context) {
 			api->destroy(context);

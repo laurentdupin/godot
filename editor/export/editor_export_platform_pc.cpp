@@ -38,6 +38,7 @@
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
 #include "core/os/shared_object.h"
+#include "servers/rendering/rendering_server_enums.h"
 #include "scene/resources/image_texture.h" // IWYU pragma: keep. Misdetection of `logo`.
 
 void EditorExportPlatformPC::get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const {
@@ -64,6 +65,7 @@ void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) c
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/embed_pck"), false));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/runtime_manifest"), false));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "binary_format/export_upscalers", PROPERTY_HINT_ENUM, "Auto,Yes,No"), 0));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "texture_format/s3tc_bptc"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "texture_format/etc2_astc"), false));
@@ -282,6 +284,45 @@ bool EditorExportPlatformPC::_copy_debugsymbols(Ref<DirAccess> &p_da, const Stri
 	return r_err == OK;
 }
 
+Error EditorExportPlatformPC::_export_upscalers(const Ref<EditorExportPreset> &p_preset, const String &p_directory) {
+	const int option = p_preset->get("binary_format/export_upscalers");
+	if (option == 2) {
+		return OK;
+	}
+	String upscaler;
+	if (option == 0) {
+		// The project may still select another one from a script. The option includes all of them.
+		switch (int(get_project_setting(p_preset, "rendering/scaling_3d/mode"))) {
+			case RSE::VIEWPORT_SCALING_3D_MODE_FSR4: {
+				upscaler = "fsr4";
+			} break;
+			case RSE::VIEWPORT_SCALING_3D_MODE_DLSS45: {
+				upscaler = "dlss45";
+			} break;
+			case RSE::VIEWPORT_SCALING_3D_MODE_XESS: {
+				upscaler = "xess";
+			} break;
+			default: {
+				return OK;
+			}
+		}
+	}
+	const Vector<String> libraries = EmbeddedExport::get_upscalers(get_os_name(), p_preset->get("binary_format/architecture"), upscaler);
+	if (libraries.is_empty()) {
+		add_message(EXPORT_MESSAGE_INFO, TTR("Upscalers"), vformat(TTR("This editor has no %s for this platform. The project will use FSR 2 instead."), upscaler.is_empty() ? TTR("upscaler libraries") : upscaler));
+	}
+	for (const String &library : libraries) {
+		String error;
+		const String path = EmbeddedExport::resolve(library, &error);
+		const Error err = path.is_empty() ? ERR_FILE_CORRUPT : EmbeddedExport::copy_dependencies(path, p_directory);
+		if (err != OK) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Upscalers"), path.is_empty() ? error.strip_edges() : vformat(TTR("Could not copy %s."), library));
+			return err;
+		}
+	}
+	return OK;
+}
+
 Error EditorExportPlatformPC::prepare_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags) {
 	if (!DirAccess::exists(p_path.get_base_dir())) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Template"), TTR("The given export path doesn't exist."));
@@ -318,6 +359,9 @@ Error EditorExportPlatformPC::prepare_template(const Ref<EditorExportPreset> &p_
 	Error err = da->copy(template_path, p_path, get_chmod_flags());
 	if (err == OK) {
 		err = EmbeddedExport::copy_dependencies(template_path, p_path.get_base_dir());
+	}
+	if (err == OK) {
+		err = _export_upscalers(p_preset, p_path.get_base_dir());
 	}
 	if (err == OK && write_manifest) {
 		Ref<FileAccess> manifest = FileAccess::open(p_path.get_base_dir().path_join("godot_runtime.json"), FileAccess::WRITE);

@@ -16,9 +16,12 @@ from android_toolchain import ABIS
 
 MAGIC = b"GDEXP001"
 FOOTER = struct.Struct("<I8s")
-TEMPLATE = re.compile(r"windows_(debug|release)_(x86_64|arm64|x86_32)\.exe|linux_(debug|release)\.(x86_64|arm64|x86_32)|macos\.zip|android_(debug\.apk|release\.apk|source\.zip)|web_\w+\.zip")
+TEMPLATE = re.compile(r"windows_(debug|release)_(x86_64|arm64|x86_32)\.exe|linux_(debug|release)\.(x86_64|arm64|x86_32)|macos\.zip|android_(debug\.apk|release\.apk|source\.zip)|web_\w+\.zip|"
+                      r"godot_\w+_vk\.dll|libgodot_\w+_vk\.so")
 MODES = ("debug", "release")
-OPTIONAL_METADATA = ("precision", "modules", "build_options")
+OPTIONAL_METADATA = ("upscaler", "precision", "modules", "build_options")
+# These say where a dependency is on this computer.
+DEPENDENCY_OPTIONS = ("accesskit_sdk_path=", "pix_path=", "agility_sdk_path=", "vulkan_sdk_path=", "mesa_libs=", "angle_libs=")
 HCSR_DLLS = ("hcsr_scene.dll", "hcsr_render_d3d12.dll", "hcsr_render_vulkan.dll")
 
 
@@ -39,7 +42,7 @@ def uncommitted(root):
 def build_metadata(root, command):
     """Describe the build that just finished. The module header always belongs to the latest one."""
     header = (root / "modules/modules_enabled.gen.h").read_text(encoding="utf-8")
-    local = ("cache_path=", "cache_limit=", "extra_suffix=", "ANDROID_HOME=", "-j")
+    local = ("cache_path=", "cache_limit=", "extra_suffix=", "ANDROID_HOME=", "-j", *DEPENDENCY_OPTIONS)
     options = sorted(argument for argument in command[3:] if not argument.startswith(local))
     double = "precision=double" in options
     return {"precision": "double" if double else "single", "build_options": options,
@@ -194,6 +197,14 @@ def windows_bundle(root, mode, linkage, angle=False):
             files[dll + ".x86_64.dll"] = output / (dll + ".dll")
     return name, files, dict(dependencies=dependencies, platform="windows", architecture="x86_64",
                              configuration=mode, hcsr_linkage=linkage, player_abi=1)
+
+
+def upscaler_bundles(root, platform, installed):
+    """One for each upscaler, so an export unpacks only what it uses. The editor uses them too."""
+    for upscaler, names in installed.items():
+        yield names[0], {name: root / "bin" / name for name in names}, dict(
+            platform="linux" if platform == "linuxbsd" else platform, architecture="x86_64", configuration="both",
+            hcsr_linkage="none", dependencies=names, upscaler=upscaler)
 
 
 def imported_bundle(manifest, revisions):

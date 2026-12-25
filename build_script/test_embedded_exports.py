@@ -70,6 +70,22 @@ class PortableEditorTests(unittest.TestCase):
         self.assertEqual(self.editor.read_bytes(), expected)
         self.assertEqual(exports.editor_size(self.editor), len(b"editor"))
 
+    def test_upscalers(self):
+        installed = {"fsr4": ["godot_fsr4_vk.dll", "amd.dll", "fsr4_license.md"], "xess": ["godot_xess_vk.dll"]}
+        (self.root / "bin").mkdir()
+        for name in sum(installed.values(), []):
+            (self.root / "bin" / name).write_text(name)
+        bundles = list(exports.upscaler_bundles(self.root, "windows", installed))
+        index = exports.pack(self.editor, self.revisions, [self.bundle("release"), *bundles])
+        info = index["bundles"]["godot_fsr4_vk.dll"]
+        self.assertEqual((info["upscaler"], info["platform"], info["architecture"]), ("fsr4", "windows", "x86_64"))
+        # The exporter copies these, and they include the license.
+        self.assertEqual(set(info["dependencies"]), set(info["files"]))
+        exports.write_receipt(self.root / "dist", self.revisions, bundles[0])
+        imported = exports.imported_bundle(self.root / "dist/godot_fsr4_vk.dll/runtime.json", self.revisions)
+        self.assertEqual(imported[2]["upscaler"], "fsr4")
+        exports.pack(self.editor, self.revisions, [imported])
+
     def test_import_identity_and_dependencies(self):
         bundle = self.bundle("release")
         exports.write_receipt(self.root / "dist", self.revisions, bundle)

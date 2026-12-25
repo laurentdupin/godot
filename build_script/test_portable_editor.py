@@ -8,6 +8,7 @@ installed on this computer can stand in for a missing runtime.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -320,7 +321,7 @@ class Tests:
         self.elsewhere.mkdir()
 
     def names(self, platform):
-        return [name for name, info in self.index["bundles"].items() if info["platform"] == platform]
+        return [name for name, info in self.index["bundles"].items() if info["platform"] == platform and "upscaler" not in info]
 
     def skip(self, reason):
         raise Skip(reason)
@@ -356,6 +357,43 @@ class Tests:
         for output, info, mode in self.native("windows", "Windows Desktop", ".exe"):
             if sys.platform == "win32":
                 check_probe(probe([str(output), "--headless", "--", "ünïcode"], self.elsewhere), self.index, mode, info["modules"])
+
+    def test_upscalers(self):
+        """Export upscalers only for the projects that need them"""
+        bundles = {name: info for name, info in self.index["bundles"].items() if "upscaler" in info}
+        if not bundles:
+            self.skip("no upscalers")
+        presets = {"windows": "Windows Desktop", "linux": "Linux"}
+        modes = {"fsr4": 6, "dlss45": 7, "xess": 8}
+        for platform in sorted({info["platform"] for info in bundles.values()}):
+            runtime = next(iter(self.names(platform)), None) or self.skip(f"no {platform} runtime")
+            mode = self.index["bundles"][runtime]["configuration"]
+            available = {info["upscaler"]: set(info["dependencies"]) for info in bundles.values() if info["platform"] == platform}
+            everything = set().union(*available.values())
+            # Mode of the project, option of the preset, and what the export must have.
+            cases = [(0, None, set()), (2, 0, set()), (0, 1, everything)]
+            for upscaler, files in available.items():
+                cases += [(modes[upscaler], None, files), (modes[upscaler], 2, set())]
+
+            def one(case):
+                number, (scaling, option, expected) = case
+                options = {"binary_format/architecture": "x86_64"}
+                if option is not None:
+                    options["binary_format/export_upscalers"] = option
+                project = self.workspace.project(f"upscalers-{platform}-{number}", [(presets[platform], presets[platform], options)])
+                with (project / "project.godot").open("a", encoding="utf-8") as stream:
+                    stream.write(f"\n[rendering]\nscaling_3d/mode={scaling}\n")
+                output = self.root / f"out-upscalers-{platform}-{number}" / "game.exe"
+                code, log = self.workspace.export(project, presets[platform], output, mode)
+                expect(code == 0 and output.is_file(), f"Export failed ({code}):\n{log[-3000:]}")
+                found = {path.name for path in output.parent.iterdir()} & everything
+                expect(found == expected, f"Mode {scaling} with option {option} exported {sorted(found)} instead of {sorted(expected)}")
+                for name in found:
+                    digest = next(info["files"][name]["sha256"] for info in bundles.values() if name in info["files"])
+                    expect(hashlib.sha256((output.parent / name).read_bytes()).hexdigest() == digest, f"{name} is damaged")
+
+            with ThreadPoolExecutor(4) as pool:
+                list(pool.map(one, enumerate(cases)))
 
     def test_linux(self):
         """Export and run every Linux runtime"""

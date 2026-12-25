@@ -44,5 +44,10 @@ String check(const String &p_name, const Vector<String> &p_architectures = Vecto
 String summarize(const String &p_os_name = String());
 
 String resolve(const String &p_name, String *r_error = nullptr);
+// The path of a library that the editor holds, or an empty string.
+String find_library(const String &p_name);
+// The upscaler libraries for a platform. An empty upscaler name returns all of them.
+Vector<String> get_upscalers(const String &p_os_name, const String &p_architecture, const String &p_upscaler = String());
+// Copies the files that p_template needs.
 Error copy_dependencies(const String &p_template, const String &p_destination);
 } // namespace EmbeddedExport
