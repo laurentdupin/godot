@@ -173,7 +173,7 @@ private:
 	String source;
 	Vector<uint8_t> binary_tokens;
 	uint64_t compile_count = 0; // Tells code that was made from this script that it is old.
-	static inline SafeNumeric<uint64_t> recompile_count;
+	static inline SafeNumeric<uint64_t> recompile_count{ 0 }; // GCC 11 needs the value.
 	String path;
 	bool path_valid = false; // False if using default path.
 	StringName local_name; // Inner class identifier or `class_name`.
