@@ -235,6 +235,12 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				use_taa = false;
 			}
 
+			if (msaa_3d != RSE::VIEWPORT_MSAA_DISABLED && RSE::is_vendor_upscaler(scaling_3d_mode)) {
+				// The resolved motion vectors would lack the motion of the camera.
+				WARN_PRINT_ONCE("FSR 4, DLSS and XeSS do not support 3D MSAA. Disabling 3D MSAA internally.");
+				msaa_3d = RSE::VIEWPORT_MSAA_DISABLED;
+			}
+
 			int target_width;
 			int target_height;
 			int render_width;
