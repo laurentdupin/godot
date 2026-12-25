@@ -706,6 +706,12 @@ Error RenderingContextDriverVulkan::_initialize_instance() {
 	app_info.pApplicationName = cs.get_data();
 	app_info.pEngineName = GODOT_VERSION_NAME;
 	app_info.engineVersion = VK_MAKE_VERSION(GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH);
+#ifdef WINDOWS_ENABLED
+	// XeSS Vulkan requires a 1.3 instance on current drivers.
+	if (instance_api_version >= VK_API_VERSION_1_3) {
+		application_api_version = VK_API_VERSION_1_3;
+	}
+#endif
 	app_info.apiVersion = application_api_version;
 
 	TightLocalVector<const char *> enabled_layer_names;

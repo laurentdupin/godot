@@ -28,7 +28,34 @@ func make_material(shader: Shader) -> ShaderMaterial:
 	return mat
 
 
+# Resolve at runtime so older builds can still open the sample at native resolution.
+const UPSCALERS := ["native", "fsr4", "dlss45", "xess"]
+var upscaler := "native"
+
+
+func select_upscaler(mode: String) -> void:
+	var viewport := get_viewport()
+	var key := "SCALING_3D_MODE_" + mode.to_upper()
+	if mode != "native" and not ClassDB.class_has_integer_constant("Viewport", key):
+		push_error("This engine build does not include " + mode)
+		return
+	upscaler = mode
+	if mode == "native":
+		viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+		viewport.scaling_3d_scale = 1.0
+		viewport.msaa_3d = Viewport.MSAA_2X
+	else:
+		viewport.msaa_3d = Viewport.MSAA_DISABLED
+		viewport.scaling_3d_scale = 2.0 / 3.0
+		viewport.scaling_3d_mode = ClassDB.class_get_integer_constant("Viewport", key) as Viewport.Scaling3DMode
+	print("Wind Hills requested ", mode, " at scale ", viewport.scaling_3d_scale)
+
+
 func _ready() -> void:
+	for mode in UPSCALERS:
+		if args.has(mode):
+			select_upscaler(mode)
+			break
 	if args.has("capture"):
 		# Only benchmark captures use a fixed render target.
 		var window := get_window()
@@ -111,6 +138,8 @@ func _ready() -> void:
 			file = "res://direct.png"
 		elif args.has("clear"):
 			file = "res://clear.png"
+		if upscaler != "native":
+			file = file.get_basename() + "_" + upscaler + ".png"
 		var error := image.save_png(file)
 		print("Saved ", image.get_size(), " ", file, " ", error_string(error))
 		get_tree().quit(error)
@@ -370,6 +399,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_pressed() and not event.is_echo():
 		match event.physical_keycode:
+			KEY_F1, KEY_F2, KEY_F3, KEY_F4:
+				select_upscaler(UPSCALERS[event.physical_keycode - KEY_F1])
 			KEY_R:
 				camera.position = CAMERA
 				camera.look_at(Vector3(0, 5.2, -18))

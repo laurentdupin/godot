@@ -31,6 +31,7 @@
 #include "render_forward_clustered.h"
 
 #include "core/config/project_settings.h"
+#include "servers/rendering/renderer_rd/effects/vendor_upscaler.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
@@ -131,6 +132,7 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::free_data() {
 		cluster_builder = nullptr;
 	}
 
+	vendor_context.unref();
 	if (fsr2_context) {
 		memdelete(fsr2_context);
 		fsr2_context = nullptr;
@@ -1927,11 +1929,17 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	enum {
 		SCALE_NONE,
+		SCALE_VENDOR,
 		SCALE_FSR2,
 		SCALE_MFX,
 	} scale_type = SCALE_NONE;
 
 	switch (rb->get_scaling_3d_mode()) {
+		case RSE::VIEWPORT_SCALING_3D_MODE_FSR4:
+		case RSE::VIEWPORT_SCALING_3D_MODE_DLSS45:
+		case RSE::VIEWPORT_SCALING_3D_MODE_XESS:
+			scale_type = SCALE_VENDOR;
+			break;
 		case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
 			scale_type = SCALE_FSR2;
 			break;
@@ -2385,7 +2393,10 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		RD::get_singleton()->draw_command_end_label();
 
 		if (using_motion_pass) {
-			if (scale_type == SCALE_MFX) {
+			if (scale_type == SCALE_MFX || scale_type == SCALE_VENDOR) {
+				if (!motion_vectors_store) {
+					motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
+				}
 				motion_vectors_store->process(rb,
 						p_render_data->scene_data->cam_projection, p_render_data->scene_data->cam_transform,
 						p_render_data->scene_data->prev_cam_projection, p_render_data->scene_data->prev_cam_transform);
@@ -2629,7 +2640,27 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	}
 
 	if (rb_data.is_valid() && (using_upscaling || using_taa)) {
-		if (scale_type == SCALE_FSR2) {
+		if (scale_type == SCALE_VENDOR) {
+			RENDER_TIMESTAMP("Vendor temporal upscaling");
+			const Size2i input = rb->get_internal_size();
+			const Size2i target = rb->get_target_size();
+			const Vector2 jitter = p_render_data->scene_data->taa_jitter * Vector2(input) * 0.5f;
+			const Projection &projection = p_render_data->scene_data->cam_projection;
+			const float fovy = 2.0f * Math::atan(1.0f / Math::abs(projection.columns[1][1]));
+			if (rb_data->vendor_context.is_null()) {
+				rb_data->vendor_context = Ref<RendererRD::VendorUpscaler>(memnew(RendererRD::VendorUpscaler));
+			}
+			auto *upscaler = static_cast<RendererRD::VendorUpscaler *>(rb_data->vendor_context.ptr());
+			// The history is only kept for one view.
+			if (rb->get_view_count() != 1 || !upscaler->upscale(rb->get_scaling_3d_mode(), rb->get_internal_texture(0), rb->get_depth_texture(0), rb->get_velocity_buffer(false, 0), rb->get_upscaled_texture(0), input, target, jitter, p_render_data->scene_data->z_near, p_render_data->scene_data->z_far, fovy, time_step, RSG::rasterizer->get_frame_number())) {
+				// The picture is jittered, so it needs another temporal upscaler.
+				scale_type = SCALE_FSR2;
+			}
+		}
+
+		if (scale_type == SCALE_VENDOR) {
+			// Already done above.
+		} else if (scale_type == SCALE_FSR2) {
 			rb_data->ensure_fsr2(fsr2_effect);
 
 			RID exposure;
@@ -5471,7 +5502,6 @@ RenderForwardClustered::RenderForwardClustered() {
 	fsr2_effect = memnew(RendererRD::FSR2Effect);
 	ss_effects = memnew(RendererRD::SSEffects);
 #ifdef METAL_MFXTEMPORAL_ENABLED
-	motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
 	mfx_temporal_effect = memnew(RendererRD::MFXTemporalEffect);
 #endif
 }
@@ -5498,11 +5528,11 @@ RenderForwardClustered::~RenderForwardClustered() {
 		mfx_temporal_effect = nullptr;
 	}
 
+#endif
 	if (motion_vectors_store) {
 		memdelete(motion_vectors_store);
 		motion_vectors_store = nullptr;
 	}
-#endif
 
 	RD::get_singleton()->free_rid(shadow_sampler);
 	RSG::light_storage->directional_shadow_atlas_set_size(0);

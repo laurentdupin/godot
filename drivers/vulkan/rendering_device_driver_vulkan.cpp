@@ -611,6 +611,20 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
 	enabled_device_extension_names.clear();
 
 	_register_requested_device_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME, true);
+#ifdef WINDOWS_ENABLED
+	_register_requested_device_extension(VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME, false);
+	VkPhysicalDeviceProperties upscaling_device = {};
+	vkGetPhysicalDeviceProperties(physical_device, &upscaling_device);
+	if (upscaling_device.vendorID == 0x1002 && upscaling_device.apiVersion >= VK_API_VERSION_1_3) {
+		_register_requested_device_extension(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME, false);
+		_register_requested_device_extension(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME, false);
+		_register_requested_device_extension("VK_EXT_cooperative_matrix_maintenance1", false);
+		_register_requested_device_extension(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME, false);
+	}
+	_register_requested_device_extension(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME, false);
+	_register_requested_device_extension(VK_NVX_BINARY_IMPORT_EXTENSION_NAME, false);
+	_register_requested_device_extension(VK_NVX_IMAGE_VIEW_HANDLE_EXTENSION_NAME, false);
+#endif
 	_register_requested_device_extension(VK_KHR_MULTIVIEW_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME, false);
 	_register_requested_device_extension(VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME, false);
@@ -1504,6 +1518,64 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 	}
 
 	void *create_info_next = nullptr;
+#ifdef WINDOWS_ENABLED
+	// Query only the extra features used by the Vulkan upscaling providers.
+	// VK_EXT_cooperative_matrix_maintenance1 postdates the bundled Vulkan headers.
+	struct MatrixMaintenance {
+		VkStructureType sType;
+		void *pNext;
+		VkBool32 properties2, reductions, conversions, per_element, coordinates;
+	} maintenance = {};
+	VkPhysicalDeviceCooperativeMatrixFeaturesKHR matrix = {};
+	VkPhysicalDeviceShaderFloat8FeaturesEXT float8 = {};
+	VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR derivatives = {};
+	VkPhysicalDeviceSubgroupSizeControlFeatures subgroup = {};
+	VkPhysicalDeviceSeparateDepthStencilLayoutsFeatures layouts = {};
+	VkPhysicalDeviceVariablePointersFeatures pointers = {};
+	VkPhysicalDeviceDescriptorIndexingFeatures descriptors = {};
+	VkPhysicalDeviceScalarBlockLayoutFeatures scalar_layout = {};
+	VkPhysicalDeviceShaderIntegerDotProductFeatures dot_product = {};
+	VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutable_descriptor = {};
+	if (physical_device_properties.apiVersion >= VK_API_VERSION_1_3) {
+		scalar_layout.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES;
+		dot_product.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES;
+		dot_product.pNext = &scalar_layout;
+		create_info_next = &dot_product;
+		if (enabled_device_extension_names.has(VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME)) {
+			mutable_descriptor.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT;
+			mutable_descriptor.pNext = create_info_next;
+			create_info_next = &mutable_descriptor;
+		}
+		auto chain = [&](auto &p_features, VkStructureType p_type) {
+			p_features.sType = p_type;
+			p_features.pNext = create_info_next;
+			create_info_next = &p_features;
+		};
+		chain(subgroup, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_FEATURES);
+		chain(layouts, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SEPARATE_DEPTH_STENCIL_LAYOUTS_FEATURES);
+		if (enabled_device_extension_names.has(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME)) {
+			chain(matrix, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR);
+			if (enabled_device_extension_names.has("VK_EXT_cooperative_matrix_maintenance1")) {
+				chain(maintenance, VkStructureType(1000659000));
+			}
+			if (enabled_device_extension_names.has(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME)) {
+				chain(float8, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT);
+			}
+		}
+		if (enabled_device_extension_names.has(VK_KHR_COMPUTE_SHADER_DERIVATIVES_EXTENSION_NAME)) {
+			chain(derivatives, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR);
+		}
+		// Query these two separately. They are enabled in the existing structs below.
+		pointers.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VARIABLE_POINTERS_FEATURES;
+		pointers.pNext = create_info_next;
+		descriptors.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
+		descriptors.pNext = &pointers;
+		VkPhysicalDeviceFeatures2 features = {};
+		features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+		features.pNext = &descriptors;
+		vkGetPhysicalDeviceFeatures2(physical_device, &features);
+	}
+#endif
 	VkPhysicalDeviceShaderFloat16Int8FeaturesKHR shader_features = {};
 	shader_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR;
 	shader_features.pNext = create_info_next;
@@ -1524,6 +1596,9 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		descriptor_indexing_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
 		descriptor_indexing_features.pNext = create_info_next;
 		descriptor_indexing_features.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+#ifdef WINDOWS_ENABLED
+		descriptor_indexing_features.descriptorBindingPartiallyBound = descriptors.descriptorBindingPartiallyBound;
+#endif
 		create_info_next = &descriptor_indexing_features;
 	}
 
@@ -1655,8 +1730,10 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		vulkan_1_1_features.multiview = multiview_capabilities.is_supported;
 		vulkan_1_1_features.multiviewGeometryShader = multiview_capabilities.geometry_shader_is_supported;
 		vulkan_1_1_features.multiviewTessellationShader = multiview_capabilities.tessellation_shader_is_supported;
-		vulkan_1_1_features.variablePointersStorageBuffer = 0;
-		vulkan_1_1_features.variablePointers = 0;
+#ifdef WINDOWS_ENABLED
+		vulkan_1_1_features.variablePointersStorageBuffer = pointers.variablePointersStorageBuffer;
+		vulkan_1_1_features.variablePointers = pointers.variablePointers;
+#endif
 		vulkan_1_1_features.protectedMemory = 0;
 		vulkan_1_1_features.samplerYcbcrConversion = 0;
 		vulkan_1_1_features.shaderDrawParameters = 0;

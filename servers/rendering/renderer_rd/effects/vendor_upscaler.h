@@ -1,0 +1,140 @@
+#pragma once
+
+#include "vendor_upscaler_api.h"
+
+#include "core/io/file_access.h"
+#include "core/os/os.h"
+#include "servers/rendering/rendering_device.h"
+#include "servers/rendering/rendering_server_enums.h"
+
+namespace RendererRD {
+
+class VendorUpscaler : public RefCounted {
+	void *library = nullptr;
+	const UpscaleAPI *api = nullptr;
+	void *context = nullptr;
+	bool failed = false;
+	uint64_t last_frame = 0;
+	String provider;
+	String reason;
+
+	struct Job {
+		Ref<VendorUpscaler> owner;
+		UpscaleFrame frame;
+	};
+
+	static void record(RDD *p_driver, RDD::CommandBufferID p_command, void *p_data) {
+		Job *job = static_cast<Job *>(p_data);
+		VendorUpscaler *self = job->owner.ptr();
+		job->frame.command = p_driver->get_resource_native_handle(RD::DRIVER_RESOURCE_COMMAND_BUFFER, p_command.id);
+		const int status = self->api->record(self->context, &job->frame);
+		if (status != 0) {
+			self->failed = true;
+			ERR_PRINT(vformat("%s dispatch failed (%d). Disabling this upscaler for the viewport.", self->provider, status));
+		}
+		memdelete(job);
+	}
+
+	static UpscaleImage describe(RID p_rid, Size2i p_size) {
+		RD *rd = RD::get_singleton();
+		return { rd->get_driver_resource(RD::DRIVER_RESOURCE_TEXTURE, p_rid),
+			rd->get_driver_resource(RD::DRIVER_RESOURCE_TEXTURE_VIEW, p_rid),
+			uint32_t(rd->get_driver_resource(RD::DRIVER_RESOURCE_TEXTURE_DATA_FORMAT, p_rid)),
+			uint32_t(p_size.x), uint32_t(p_size.y) };
+	}
+
+	void initialize(RSE::ViewportScaling3DMode p_mode, const UpscaleFrame &p_frame) {
+		provider = p_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR4 ? "fsr4" : (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS45 ? "dlss45" : "xess");
+		OS *os = OS::get_singleton();
+		String path = os->get_executable_path().get_base_dir().path_join("godot_" + provider + "_vk.dll");
+		if (os->get_current_rendering_driver_name() != "vulkan") {
+			reason = "It requires Vulkan";
+			return;
+		}
+		if (!FileAccess::exists(path) || os->open_dynamic_library(path, library) != OK) {
+			reason = "Can't load " + path;
+			return;
+		}
+		void *symbol = nullptr;
+		if (os->get_dynamic_library_symbol_handle(library, "godot_upscale_api", symbol, true) != OK) {
+			reason = "Not an upscaler: " + path;
+			return;
+		}
+		api = reinterpret_cast<GetUpscaleAPI>(symbol)(UPSCALE_ABI, sizeof(UpscaleFrame));
+		if (api) {
+			char message[512] = {};
+			context = api->create(&p_frame, message, sizeof(message));
+			reason = String::utf8(message);
+			print_verbose(vformat("Upscaler %s: %s", provider, reason));
+		} else {
+			reason = "It was built for another version of the engine: " + path;
+		}
+	}
+
+	// Buffers are created again each time the size changes, so this would be repeated a lot.
+	static void warn_once(RSE::ViewportScaling3DMode p_mode, const String &p_message) {
+		static uint32_t warned = 0;
+		if (!(warned & (1 << p_mode))) {
+			warned |= 1 << p_mode;
+			WARN_PRINT(p_message);
+		}
+	}
+
+public:
+	~VendorUpscaler() {
+		if (context) {
+			api->destroy(context);
+		}
+		if (library) {
+			OS::get_singleton()->close_dynamic_library(library);
+		}
+	}
+
+	// Returns false if it's not available on this device.
+	bool upscale(RSE::ViewportScaling3DMode p_mode, RID p_color, RID p_depth, RID p_velocity, RID p_output, Size2i p_input, Size2i p_target, Vector2 p_jitter, float p_near, float p_far, float p_fovy, float p_delta, uint64_t p_frame) {
+		if (failed) {
+			return false;
+		}
+		RD *rd = RD::get_singleton();
+		UpscaleFrame frame = {};
+		frame.instance = rd->get_driver_resource(RD::DRIVER_RESOURCE_TOPMOST_OBJECT);
+		frame.physical = rd->get_driver_resource(RD::DRIVER_RESOURCE_PHYSICAL_DEVICE);
+		frame.device = rd->get_driver_resource(RD::DRIVER_RESOURCE_LOGICAL_DEVICE);
+		frame.color = describe(p_color, p_input);
+		frame.depth = describe(p_depth, p_input);
+		frame.velocity = describe(p_velocity, p_input);
+		frame.output = describe(p_output, p_target);
+		frame.near_plane = p_near;
+		frame.far_plane = p_far;
+		frame.fov_y = p_fovy;
+		frame.jitter_x = p_jitter.x;
+		frame.jitter_y = p_jitter.y;
+		frame.milliseconds = p_delta * 1000.0f;
+		frame.reset = !context || last_frame + 1 != p_frame;
+		last_frame = p_frame;
+		if (!context) {
+			initialize(p_mode, frame);
+			if (!context) {
+				failed = true;
+				warn_once(p_mode, vformat("The %s upscaler is not available. Falling back to FSR 2 scaling. %s.", provider, reason));
+				return false;
+			}
+		}
+
+		RD::CallbackResource resources[] = {
+			{ p_color, RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
+			{ p_depth, RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
+			{ p_velocity, RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE },
+			{ p_output, RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE },
+		};
+		Job *job = memnew(Job);
+		job->owner = Ref<VendorUpscaler>(this);
+		job->frame = frame;
+		if (rd->driver_callback_add(record, job, VectorView<RD::CallbackResource>(resources, 4)) != OK) {
+			memdelete(job);
+			return false;
+		}
+		return true;
+	}
+};
+} // namespace RendererRD

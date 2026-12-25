@@ -101,6 +101,7 @@ public:
 #endif
 
 	public:
+		Ref<RefCounted> vendor_context;
 		ClusterBuilderRD *cluster_builder = nullptr;
 
 		struct SSEffectsData {

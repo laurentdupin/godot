@@ -19,6 +19,7 @@ Controls use physical key positions. On French AZERTY, fly with Z Q S D, rise wi
 | Space | Freeze or resume the wind and clouds |
 | G | Toggle ProbeGI |
 | C | Toggle clouds and their shadows |
+| F1 / F2 / F3 / F4 | Native / FSR 4 / DLSS 4.5 / XeSS |
 | Esc | Exit |
 
 The interactive window starts at 1280 × 720. Resizing it changes the render resolution and horizontal field of view while preserving the vertical field of view.
@@ -39,6 +40,8 @@ Use one option after `capture`. Omit the option for a 1920 × 1080 hardware or f
 | no-gi | direct.png |
 | clear | clear.png |
 | later | later.png at 7.5 seconds |
+
+Add `fsr4`, `dlss45` or `xess` to start with an upscaler, at 2/3 of the resolution. Its name is added to the captured file. This needs the libraries from `misc/upscalers`. Without them, or if the GPU doesn't support it, FSR 2 is used.
 
 The grass uses instanced tapered ribbons with terrain normals, root-to-tip color and coherent gusts. The camera pushes nearby blades aside. The initial viewpoint has the highest grass density. The hills, trunks and canopies contribute to GI. Individual blades and flowers are omitted from the acceleration structure.
 
